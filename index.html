@@ -441,6 +441,37 @@
           </label>
         </div>
 
+        <div class="appearance-section" id="translate-section" hidden>
+          <span class="section-label" data-i18n="sectionTranslate">Tradução Local (EN → PT-BR)</span>
+          <p class="translate-hint" data-i18n="translateHint">
+            Roda 100% local no navegador (sem chave de API) e salva uma cópia traduzida na biblioteca.
+          </p>
+          <button
+            type="button"
+            class="cta-btn translate-action-btn"
+            id="btn-translate-pt"
+            data-i18n="translateBtn"
+          >
+            Traduzir livro para PT-BR
+          </button>
+          <div class="translate-progress-box" id="translate-progress-box" hidden>
+            <div class="translate-progress-row">
+              <span class="translate-status-text" id="translate-status-text"></span>
+              <button
+                type="button"
+                class="translate-cancel-btn"
+                id="btn-translate-cancel"
+                data-i18n="translateCancelBtn"
+              >
+                Cancelar
+              </button>
+            </div>
+            <div class="translate-progress-track">
+              <div class="translate-progress-fill" id="translate-progress-fill"></div>
+            </div>
+          </div>
+        </div>
+
         <div class="appearance-footer">
           <div class="lang-inline">
             <span data-i18n="langLabel">Idioma</span>

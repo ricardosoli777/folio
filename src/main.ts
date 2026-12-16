@@ -17,7 +17,14 @@ import { extractWordDocument } from './docEngines/wordEngine';
 import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
 import { DriveSyncService } from './driveSync';
 import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
+import { buildTranslatedPdf } from './pdfBuilder';
 import { PdfEngine } from './pdfEngine';
+import {
+  createEnToPtTranslator,
+  translatePlainText,
+  translateReflowBlocks,
+  type LocalTranslationSession
+} from './translator';
 import {
   buildBookId,
   deleteArchivedBook,
@@ -35,7 +42,14 @@ import {
   setLastActiveBookId,
   updateBookProgressInDb
 } from './storage';
-import type { BookMeta, BookProgress, DocFormat, ShelfFilter, StoredBook } from './types';
+import type {
+  BookMeta,
+  BookProgress,
+  DocFormat,
+  ReflowBlock,
+  ShelfFilter,
+  StoredBook
+} from './types';
 import { AppearanceController } from './ui/appearance';
 import { ReaderController } from './ui/reader';
 import { SearchController } from './ui/search';
@@ -75,10 +89,12 @@ class FolioApp {
   private search: SearchController;
 
   private activeBookId: string | null = null;
+  private activeBookName = '';
   private activeBookFormat: DocFormat | null = null;
   private activeDriveFileId: string | undefined = undefined;
   private activeProgress: BookProgress = { lastPage: 1, markedPage: null, bookmarks: [] };
   private activeStructuredCleanup: (() => void) | null = null;
+  private translateAbort: AbortController | null = null;
 
   private activeFilter: ShelfFilter = 'all';
   private libraryQuery = '';
@@ -128,6 +144,12 @@ class FolioApp {
   private btnDriveConnect = document.getElementById('btn-drive-connect')!;
   private btnDriveSyncNow = document.getElementById('btn-drive-sync-now')!;
   private btnDriveDisconnect = document.getElementById('btn-drive-disconnect')!;
+
+  private btnTranslatePt = document.getElementById('btn-translate-pt') as HTMLButtonElement;
+  private translateProgressBox = document.getElementById('translate-progress-box')!;
+  private translateStatusText = document.getElementById('translate-status-text')!;
+  private translateProgressFill = document.getElementById('translate-progress-fill')!;
+  private btnTranslateCancel = document.getElementById('btn-translate-cancel')!;
 
   constructor() {
     applyStaticTranslations();
@@ -218,6 +240,13 @@ class FolioApp {
     });
 
     this.bookmarkBtn.addEventListener('click', () => this.markCurrentPageAsStopped());
+
+    this.btnTranslatePt.addEventListener('click', () => {
+      void this.translateActiveBookToPortuguese();
+    });
+    this.btnTranslateCancel.addEventListener('click', () => {
+      this.translateAbort?.abort();
+    });
 
     document.getElementById('btn-fullscreen')!.addEventListener('click', () => {
       void this.toggleFullscreen();
@@ -549,14 +578,15 @@ class FolioApp {
     openNow: boolean,
     remoteDriveId?: string,
     remoteLastPage?: number,
-    remoteMarkedPage?: number | null
+    remoteMarkedPage?: number | null,
+    overrideCoverDataUrl?: string | null
   ): Promise<void> {
     const existing = await getArchivedBook(id);
     const progress = loadBookProgress(id);
     const now = Date.now();
 
     let numPages = 1;
-    let coverDataUrl: string | null = existing?.coverDataUrl ?? null;
+    let coverDataUrl: string | null = overrideCoverDataUrl ?? existing?.coverDataUrl ?? null;
     let subtitle = existing?.subtitle;
     let isNfe = existing?.isNfe;
     let excerpt = existing?.excerpt;
@@ -565,7 +595,9 @@ class FolioApp {
       const tempEngine = new PdfEngine();
       try {
         numPages = await tempEngine.loadFromBuffer(buffer);
-        coverDataUrl = (await tempEngine.renderCoverThumbnail(1, 360)) ?? coverDataUrl;
+        if (!overrideCoverDataUrl) {
+          coverDataUrl = (await tempEngine.renderCoverThumbnail(1, 360)) ?? coverDataUrl;
+        }
       } finally {
         await tempEngine.destroy();
       }
@@ -651,6 +683,7 @@ class FolioApp {
 
     try {
       this.activeBookId = record.id;
+      this.activeBookName = record.name;
       this.activeBookFormat = format;
       this.activeDriveFileId = record.driveFileId;
       setLastActiveBookId(record.id);
@@ -763,6 +796,7 @@ class FolioApp {
   }
 
   private closeBookToLibrary(): void {
+    this.translateAbort?.abort();
     this.search.reset();
     this.sidebar.clear();
     this.appearance.close();
@@ -772,6 +806,7 @@ class FolioApp {
     void this.pdfEngine.destroy();
 
     this.activeBookId = null;
+    this.activeBookName = '';
     this.activeBookFormat = null;
     this.activeDriveFileId = undefined;
 
@@ -903,6 +938,122 @@ class FolioApp {
       }
     } catch {
       // ignore if unsupported
+    }
+  }
+
+  private async translateActiveBookToPortuguese(): Promise<void> {
+    if (this.translateAbort || !this.activeBookId) return;
+    if (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') return;
+
+    const sourceId = this.activeBookId;
+    const sourceFormat = this.activeBookFormat;
+    const baseTitle = formatDisplayTitle(this.activeBookName) || 'Documento';
+
+    const controller = new AbortController();
+    this.translateAbort = controller;
+    this.btnTranslatePt.disabled = true;
+    this.translateProgressBox.hidden = false;
+    this.translateProgressFill.style.width = '0%';
+    this.translateStatusText.textContent = t('translatePreparing');
+
+    let session: LocalTranslationSession | null = null;
+
+    try {
+      session = await createEnToPtTranslator((progress) => {
+        if (progress.phase === 'downloading') {
+          this.translateStatusText.textContent = t('translateDownloading', {
+            pct: progress.percent
+          });
+          this.translateProgressFill.style.width = `${progress.percent}%`;
+        } else {
+          this.translateStatusText.textContent = t('translatePreparing');
+        }
+      }, controller.signal);
+
+      const sourceRecord = await getArchivedBook(sourceId);
+      const rawBlocks: ReflowBlock[] = [];
+
+      if (sourceFormat === 'pdf') {
+        const totalPages = this.pdfEngine.numPages;
+        for (let p = 1; p <= totalPages; p++) {
+          if (controller.signal.aborted) {
+            throw new DOMException('Translation aborted', 'AbortError');
+          }
+          this.translateStatusText.textContent = t('translateExtracting', {
+            done: p,
+            total: totalPages
+          });
+          const data = await this.pdfEngine.extractPageFlowBlocks(p);
+          for (const block of data.blocks) {
+            rawBlocks.push(block);
+          }
+        }
+      } else if (sourceRecord) {
+        this.translateStatusText.textContent = t('translateExtracting', { done: 1, total: 1 });
+        const extracted = await extractWordDocument(sourceRecord.data);
+        for (const block of extracted.blocks) {
+          rawBlocks.push(block);
+        }
+      }
+
+      if (rawBlocks.length === 0) {
+        this.showToast(t('translateEmptyToast'));
+        return;
+      }
+
+      const translatedTitle =
+        (await translatePlainText(baseTitle, session, controller.signal)) || baseTitle;
+
+      const translatedBlocks = await translateReflowBlocks(
+        rawBlocks,
+        session,
+        (progress) => {
+          this.translateStatusText.textContent = t('translateRunning', {
+            done: progress.done ?? 0,
+            total: progress.total ?? rawBlocks.length,
+            pct: progress.percent
+          });
+          this.translateProgressFill.style.width = `${progress.percent}%`;
+        },
+        controller.signal
+      );
+
+      this.translateStatusText.textContent = t('translateBuildingPdf');
+      this.translateProgressFill.style.width = '100%';
+
+      const pdfBytes = buildTranslatedPdf(translatedTitle, translatedBlocks);
+      const pdfBuffer = pdfBytes.slice(0).buffer;
+      const cleanTranslatedBase = translatedTitle.replace(/[\\/:*?"<>|]/g, '').trim() || baseTitle;
+      const translatedFileName = `${cleanTranslatedBase} (PT-BR).pdf`;
+      const translatedId = `${sourceId.replace(/__pt-br$/i, '')}__pt-br`;
+
+      this.appearance.close();
+      await this.archiveDocument(
+        translatedId,
+        translatedFileName,
+        pdfBuffer.byteLength,
+        'pdf',
+        pdfBuffer,
+        true,
+        undefined,
+        1,
+        null,
+        sourceRecord?.coverDataUrl ?? null
+      );
+
+      this.showToast(t('translateDoneToast', { name: cleanTranslatedBase }));
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        this.showToast(t('translateCancelledToast'));
+      } else {
+        this.showToast(t('translateErrorToast'));
+      }
+    } finally {
+      session?.destroy();
+      this.translateAbort = null;
+      this.btnTranslatePt.disabled = false;
+      this.translateProgressBox.hidden = true;
+      this.translateProgressFill.style.width = '0%';
     }
   }
 

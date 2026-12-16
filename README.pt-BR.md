@@ -52,6 +52,9 @@ Todos os arquivos enviados ficam arquivados no aparelho do usuário dentro do **
   - **Biblioteca local permanente:** salva tudo no IndexedDB do aparelho sem depender de servidor.
   - **PWA Instalável:** Service Worker com precache automático (`Network-First` na navegação + fallback offline), **`file_handlers`** no PC (*Abrir com → Folio*) e **`share_target`** no Android.
   - **Google Drive Opcional Multi-Usuário:** cada pessoa conecta a própria conta Google; seus arquivos e o progresso de página sincronizam em uma pasta privada `Folio` no Drive dela (15 GB gratuitos por conta).
+- **Tradução Local de Livros EN → PT-BR (Sem Chave de API):**
+  - Abra qualquer livro **PDF** (com texto selecionável) ou **Word (`.docx`)** → toque em **Papel** (`Aa`) → **Traduzir livro para PT-BR**.
+  - Utiliza a API nativa `Translator` embutida no Google Chrome (baixando o pacote de idioma localmente) com fallback automático para modelo local direto no navegador, salvando uma cópia `(PT-BR).pdf` pronta para leitura offline no IndexedDB.
 - **Bilíngue (`pt-BR` / `en`):** alterne o idioma dentro das configurações **Papel / Fonte & Papel**.
 
 ---
@@ -227,10 +230,12 @@ folio/
 │   ├── driveSync.ts             # Sincronização opcional via Google Drive API v3
 │   ├── i18n.ts                  # Traduções Português (pt-BR) e Inglês (en)
 │   ├── main.ts                  # Orquestração da biblioteca, leitura e PWA
+│   ├── pdfBuilder.ts            # Gerador de PDF WinAnsi multipágina para livros traduzidos
 │   ├── pdfEngine.ts             # Wrapper pdf.js, extração de texto e capas
 │   ├── samplePdf.ts             # Gerador de PDF de exemplo
 │   ├── storage.ts               # IndexedDB (folio-reader-db) e progresso de leitura
 │   ├── themes.ts                # Definição dos 6 temas de papel e 4 fontes
+│   ├── translator.ts            # Tradutor local sem API (Chrome Translator + fallback)
 │   ├── types.ts                 # Tipos TypeScript compartilhados
 │   └── vite-env.d.ts            # Tipagens do Vite
 ├── .env.example                 # Modelo de variável VITE_GOOGLE_CLIENT_ID

@@ -52,6 +52,9 @@ Every imported file is archived permanently on the user's device inside **Indexe
   - **Permanent local library:** stored locally in IndexedDB with zero server upload required.
   - **Installable PWA:** includes Service Worker precaching (`Network-First` navigation + offline fallback), desktop **`file_handlers`** (*Open with → Folio*), and Android **`share_target`** integration.
   - **Optional Multi-User Google Drive Sync:** each user signs in with their own Google account; files and reading progress sync inside their private `Folio` folder (15 GB free quota per user).
+- **Local EN → PT-BR Book Translation (Zero API Key):**
+  - Open any selectable-text **PDF** or **Word (`.docx`)** book → tap **Paper** (`Aa`) → **Translate book to PT-BR**.
+  - Uses Chrome's built-in on-device `Translator` API (downloading the offline language pack locally) with automatic fallback to a client-side browser translation model, and archives a ready-to-read `(PT-BR).pdf` copy directly into IndexedDB.
 - **Bilingual UI:** switch between **English (`en`)** and **Portuguese (`pt-BR`)** inside **Paper / Font** settings.
 
 ---
@@ -221,10 +224,12 @@ folio/
 │   ├── driveSync.ts             # Optional Google Drive API v3 OAuth sync
 │   ├── i18n.ts                  # English (en) & Brazilian Portuguese (pt-BR) dictionaries
 │   ├── main.ts                  # Application shell, library, OS launch & event wiring
+│   ├── pdfBuilder.ts            # Multi-page WinAnsi PDF builder for translated books
 │   ├── pdfEngine.ts             # pdf.js wrapper + text extraction & cover thumbnails
 │   ├── samplePdf.ts             # Offline sample PDF generator helper
 │   ├── storage.ts               # IndexedDB (folio-reader-db) + reading progress storage
 │   ├── themes.ts                # 6 book-paper themes & 4 font definitions
+│   ├── translator.ts            # Local zero-API Chrome Translator + fallback engine
 │   ├── types.ts                 # Shared TypeScript interfaces
 │   └── vite-env.d.ts            # Vite client & env typings
 ├── .env.example                 # Template for optional VITE_GOOGLE_CLIENT_ID

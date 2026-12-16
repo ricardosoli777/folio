@@ -1,0 +1,292 @@
+import type { ReflowBlock } from './types';
+
+const WIN_ANSI_EXTRAS: Record<number, number> = {
+  0x20ac: 0x80,
+  0x201a: 0x82,
+  0x0192: 0x83,
+  0x201e: 0x84,
+  0x2026: 0x85,
+  0x2020: 0x86,
+  0x2021: 0x87,
+  0x02c6: 0x88,
+  0x2030: 0x89,
+  0x0160: 0x8a,
+  0x2039: 0x8b,
+  0x0152: 0x8c,
+  0x017d: 0x8e,
+  0x2018: 0x91,
+  0x2019: 0x92,
+  0x201c: 0x93,
+  0x201d: 0x94,
+  0x2022: 0x95,
+  0x2013: 0x96,
+  0x2014: 0x97,
+  0x02dc: 0x98,
+  0x2122: 0x99,
+  0x0161: 0x9a,
+  0x203a: 0x9b,
+  0x0153: 0x9c,
+  0x017e: 0x9e,
+  0x0178: 0x9f
+};
+
+function normalizePdfText(raw: string): string {
+  return raw
+    .replace(/\uFB01/g, 'fi')
+    .replace(/\uFB02/g, 'fl')
+    .replace(/\uFB03/g, 'ffi')
+    .replace(/\uFB04/g, 'ffl')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function encodeWinAnsiPdfLiteral(text: string): Uint8Array {
+  const bytes: number[] = [0x28]; // '('
+  for (let i = 0; i < text.length; i++) {
+    const code = text.charCodeAt(i);
+    let b: number;
+    if (code >= 0x20 && code <= 0xff) {
+      b = code;
+    } else if (code in WIN_ANSI_EXTRAS) {
+      b = WIN_ANSI_EXTRAS[code];
+    } else {
+      b = 0x20;
+    }
+    if (b === 0x28 || b === 0x29 || b === 0x5c) {
+      bytes.push(0x5c, b);
+    } else {
+      bytes.push(b);
+    }
+  }
+  bytes.push(0x29); // ')'
+  return new Uint8Array(bytes);
+}
+
+function asciiBytes(str: string): Uint8Array {
+  const out = new Uint8Array(str.length);
+  for (let i = 0; i < str.length; i++) {
+    out[i] = str.charCodeAt(i) & 0xff;
+  }
+  return out;
+}
+
+function concatBytes(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((acc, c) => acc + c.length, 0);
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    out.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return out;
+}
+
+function wrapLines(text: string, maxChars: number): string[] {
+  const clean = normalizePdfText(text);
+  if (!clean) return [];
+
+  const words = clean.split(' ');
+  const lines: string[] = [];
+  let line = '';
+
+  for (const word of words) {
+    if (word.length > maxChars) {
+      if (line) {
+        lines.push(line);
+        line = '';
+      }
+      for (let i = 0; i < word.length; i += maxChars) {
+        lines.push(word.slice(i, i + maxChars));
+      }
+      continue;
+    }
+    if (!line) {
+      line = word;
+    } else if (line.length + 1 + word.length <= maxChars) {
+      line += ' ' + word;
+    } else {
+      lines.push(line);
+      line = word;
+    }
+  }
+  if (line) lines.push(line);
+  return lines;
+}
+
+interface TextCmd {
+  font: 'F1' | 'F2' | 'F3';
+  size: number;
+  x: number;
+  y: number;
+  text: string;
+}
+
+function buildContentStream(commands: TextCmd[]): Uint8Array {
+  const parts: Uint8Array[] = [];
+  for (const cmd of commands) {
+    parts.push(
+      asciiBytes(`BT /${cmd.font} ${cmd.size} Tf 1 0 0 1 ${cmd.x} ${cmd.y} Tm 0.14 0.11 0.08 rg `),
+      encodeWinAnsiPdfLiteral(cmd.text),
+      asciiBytes(' Tj ET\n')
+    );
+  }
+  return concatBytes(parts);
+}
+
+/**
+ * Generates a clean multi-page A4 WinAnsi PDF from translated headings & paragraphs
+ * so Folio stores, renders thumbnails, searches text, and paginates natively.
+ */
+export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8Array {
+  const pageWidth = 595;
+  const pageHeight = 842;
+  const marginX = 56;
+  const topY = 776;
+  const bottomY = 64;
+
+  const pages: TextCmd[][] = [];
+  let current: TextCmd[] = [];
+  let y = topY;
+
+  const pushPage = () => {
+    if (current.length > 0) {
+      pages.push(current);
+      current = [];
+    }
+    y = topY;
+  };
+
+  const ensureSpace = (neededHeight: number) => {
+    if (y - neededHeight < bottomY) {
+      pushPage();
+    }
+  };
+
+  const titleLines = wrapLines(title, 44);
+  for (const line of titleLines) {
+    ensureSpace(24);
+    current.push({ font: 'F2', size: 17, x: marginX, y, text: line });
+    y -= 23;
+  }
+  if (titleLines.length > 0) {
+    y -= 10;
+  }
+
+  for (const block of blocks) {
+    const clean = normalizePdfText(block.text);
+    if (!clean) continue;
+
+    if (block.kind === 'heading') {
+      y -= 6;
+      const lines = wrapLines(clean, 50);
+      ensureSpace(Math.min(lines.length * 20 + 18, 120));
+      for (const line of lines) {
+        ensureSpace(20);
+        current.push({ font: 'F2', size: 14.5, x: marginX, y, text: line });
+        y -= 20;
+      }
+      y -= 6;
+    } else if (block.kind === 'subheading') {
+      y -= 4;
+      const lines = wrapLines(clean, 58);
+      ensureSpace(Math.min(lines.length * 18 + 14, 90));
+      for (const line of lines) {
+        ensureSpace(18);
+        current.push({ font: 'F2', size: 12.5, x: marginX, y, text: line });
+        y -= 18;
+      }
+      y -= 4;
+    } else {
+      const lines = wrapLines(clean, 76);
+      for (const line of lines) {
+        ensureSpace(16.5);
+        current.push({ font: 'F1', size: 11.5, x: marginX, y, text: line });
+        y -= 16.5;
+      }
+      y -= 8;
+    }
+  }
+
+  pushPage();
+  if (pages.length === 0) {
+    pages.push([{ font: 'F1', size: 11.5, x: marginX, y: topY, text: title || 'Folio PT-BR' }]);
+  }
+
+  // Object numbering:
+  // 1: Catalog, 2: Pages, 3..5: Fonts F1..F3
+  // 6 + i*2: Page, 7 + i*2: Stream
+  const objects: Uint8Array[] = [];
+  const pageCount = pages.length;
+  const kidsRefs = pages.map((_, i) => `${6 + i * 2} 0 R`).join(' ');
+
+  objects.push(asciiBytes('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
+  objects.push(
+    asciiBytes(`2 0 obj\n<< /Type /Pages /Kids [${kidsRefs}] /Count ${pageCount} >>\nendobj\n`)
+  );
+  objects.push(
+    asciiBytes(
+      '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>\nendobj\n'
+    )
+  );
+  objects.push(
+    asciiBytes(
+      '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Bold /Encoding /WinAnsiEncoding >>\nendobj\n'
+    )
+  );
+  objects.push(
+    asciiBytes(
+      '5 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Times-Italic /Encoding /WinAnsiEncoding >>\nendobj\n'
+    )
+  );
+
+  const fontDict = '/F1 3 0 R /F2 4 0 R /F3 5 0 R';
+
+  for (let i = 0; i < pageCount; i++) {
+    const pageObjNum = 6 + i * 2;
+    const contentObjNum = 7 + i * 2;
+    const cmds = pages[i];
+    cmds.push({
+      font: 'F3',
+      size: 9.5,
+      x: Math.round(pageWidth / 2 - 12),
+      y: 34,
+      text: `${i + 1}`
+    });
+    const streamBytes = buildContentStream(cmds);
+
+    objects.push(
+      asciiBytes(
+        `${pageObjNum} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageWidth} ${pageHeight}] /Resources << /Font << ${fontDict} >> >> /Contents ${contentObjNum} 0 R >>\nendobj\n`
+      )
+    );
+    objects.push(
+      concatBytes([
+        asciiBytes(`${contentObjNum} 0 obj\n<< /Length ${streamBytes.length} >>\nstream\n`),
+        streamBytes,
+        asciiBytes('\nendstream\nendobj\n')
+      ])
+    );
+  }
+
+  const header = asciiBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const offsets: number[] = [0];
+  let cursor = header.length;
+
+  for (const obj of objects) {
+    offsets.push(cursor);
+    cursor += obj.length;
+  }
+
+  const totalObjs = objects.length + 1;
+  const xrefLines = [`xref\n0 ${totalObjs}\n`, '0000000000 65535 f \n'];
+  for (let i = 1; i < offsets.length; i++) {
+    xrefLines.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+
+  const trailer = asciiBytes(
+    `${xrefLines.join('')}trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${cursor}\n%%EOF\n`
+  );
+
+  return concatBytes([header, ...objects, trailer]);
+}

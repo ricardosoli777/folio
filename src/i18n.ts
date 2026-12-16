@@ -239,6 +239,22 @@ const PT_BR = {
     'Tudo fica salvo localmente no IndexedDB de cada aparelho e funciona 100% offline.',
   closeLabel: 'Fechar',
 
+  // Local Translation
+  sectionTranslate: 'Tradução Local (EN → PT-BR)',
+  translateBtn: 'Traduzir livro para PT-BR',
+  translateHint:
+    'Roda 100% local no navegador (sem chave de API) e salva uma cópia traduzida na biblioteca.',
+  translatePreparing: 'Preparando tradutor local...',
+  translateDownloading: 'Baixando pacote de idioma ({pct}%)...',
+  translateExtracting: 'Lendo páginas ({done}/{total})...',
+  translateRunning: 'Traduzindo ({done}/{total} blocos · {pct}%)...',
+  translateBuildingPdf: 'Gerando livro em PT-BR...',
+  translateCancelBtn: 'Cancelar',
+  translateDoneToast: 'Tradução concluída! "{name}" salvo na biblioteca.',
+  translateEmptyToast: 'Não foi possível extrair texto deste documento (PDF escaneado/imagem).',
+  translateCancelledToast: 'Tradução cancelada.',
+  translateErrorToast: 'Não foi possível traduzir neste navegador. Tente novamente no Chrome.',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -468,6 +484,21 @@ const EN: Record<I18nKey, string> = {
   installOfflineNote:
     'Everything stays stored locally in IndexedDB on each device and works 100% offline.',
   closeLabel: 'Close',
+
+  sectionTranslate: 'Local Translation (EN → PT-BR)',
+  translateBtn: 'Translate book to PT-BR',
+  translateHint:
+    'Runs 100% locally in your browser (no API key) and saves a translated copy to your library.',
+  translatePreparing: 'Preparing local translator...',
+  translateDownloading: 'Downloading language pack ({pct}%)...',
+  translateExtracting: 'Reading pages ({done}/{total})...',
+  translateRunning: 'Translating ({done}/{total} blocks · {pct}%)...',
+  translateBuildingPdf: 'Building PT-BR book...',
+  translateCancelBtn: 'Cancel',
+  translateDoneToast: 'Translation complete! "{name}" saved to library.',
+  translateEmptyToast: 'No selectable text found in this document (scanned/image PDF).',
+  translateCancelledToast: 'Translation cancelled.',
+  translateErrorToast: 'Could not translate in this browser. Try again in Chrome.',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',
