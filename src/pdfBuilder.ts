@@ -135,15 +135,15 @@ function buildContentStream(commands: TextCmd[]): Uint8Array {
 }
 
 /**
- * Generates a clean multi-page A4 WinAnsi PDF from translated headings & paragraphs
- * so Folio stores, renders thumbnails, searches text, and paginates natively.
+ * Generates a clean multi-page A4 WinAnsi PDF preserving 1-to-1 source page breaks
+ * while overflowing cleanly onto extra pages whenever a translated page grows longer.
  */
-export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8Array {
+export function buildTranslatedPdfFromPages(title: string, pagesBlocks: ReflowBlock[][]): Uint8Array {
   const pageWidth = 595;
   const pageHeight = 842;
-  const marginX = 56;
-  const topY = 776;
-  const bottomY = 64;
+  const marginX = 64;
+  const topY = 772;
+  const bottomY = 66;
 
   const pages: TextCmd[][] = [];
   let current: TextCmd[] = [];
@@ -163,54 +163,62 @@ export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8A
     }
   };
 
-  const titleLines = wrapLines(title, 44);
+  const titleLines = wrapLines(title, 42);
   for (const line of titleLines) {
     ensureSpace(24);
     current.push({ font: 'F2', size: 17, x: marginX, y, text: line });
-    y -= 23;
+    y -= 24;
   }
   if (titleLines.length > 0) {
     y -= 10;
   }
 
-  for (const block of blocks) {
-    const clean = normalizePdfText(block.text);
-    if (!clean) continue;
+  const nonEmptyPages = pagesBlocks.filter((p) => p.some((b) => normalizePdfText(b.text).length > 0));
 
-    if (block.kind === 'heading') {
-      y -= 6;
-      const lines = wrapLines(clean, 50);
-      ensureSpace(Math.min(lines.length * 20 + 18, 120));
-      for (const line of lines) {
-        ensureSpace(20);
-        current.push({ font: 'F2', size: 14.5, x: marginX, y, text: line });
-        y -= 20;
+  for (let pageIdx = 0; pageIdx < nonEmptyPages.length; pageIdx++) {
+    if (pageIdx > 0 && current.length > 0) {
+      pushPage();
+    }
+
+    for (const block of nonEmptyPages[pageIdx]) {
+      const clean = normalizePdfText(block.text);
+      if (!clean) continue;
+
+      if (block.kind === 'heading') {
+        y -= 6;
+        const lines = wrapLines(clean, 46);
+        ensureSpace(Math.min(lines.length * 22 + 18, 120));
+        for (const line of lines) {
+          ensureSpace(22);
+          current.push({ font: 'F2', size: 15.5, x: marginX, y, text: line });
+          y -= 22;
+        }
+        y -= 8;
+      } else if (block.kind === 'subheading') {
+        y -= 4;
+        const lines = wrapLines(clean, 54);
+        ensureSpace(Math.min(lines.length * 19 + 14, 96));
+        for (const line of lines) {
+          ensureSpace(19);
+          current.push({ font: 'F2', size: 13, x: marginX, y, text: line });
+          y -= 19;
+        }
+        y -= 5;
+      } else {
+        const lines = wrapLines(clean, 64);
+        for (const line of lines) {
+          ensureSpace(18.5);
+          current.push({ font: 'F1', size: 12.5, x: marginX, y, text: line });
+          y -= 18.5;
+        }
+        y -= 9;
       }
-      y -= 6;
-    } else if (block.kind === 'subheading') {
-      y -= 4;
-      const lines = wrapLines(clean, 58);
-      ensureSpace(Math.min(lines.length * 18 + 14, 90));
-      for (const line of lines) {
-        ensureSpace(18);
-        current.push({ font: 'F2', size: 12.5, x: marginX, y, text: line });
-        y -= 18;
-      }
-      y -= 4;
-    } else {
-      const lines = wrapLines(clean, 76);
-      for (const line of lines) {
-        ensureSpace(16.5);
-        current.push({ font: 'F1', size: 11.5, x: marginX, y, text: line });
-        y -= 16.5;
-      }
-      y -= 8;
     }
   }
 
   pushPage();
   if (pages.length === 0) {
-    pages.push([{ font: 'F1', size: 11.5, x: marginX, y: topY, text: title || 'Folio PT-BR' }]);
+    pages.push([{ font: 'F1', size: 12.5, x: marginX, y: topY, text: title || 'Folio PT-BR' }]);
   }
 
   // Object numbering:
@@ -289,4 +297,11 @@ export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8A
   );
 
   return concatBytes([header, ...objects, trailer]);
+}
+
+/**
+ * Generates a flowing multi-page A4 WinAnsi PDF from flat ReflowBlock[] (e.g. Word docs).
+ */
+export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8Array {
+  return buildTranslatedPdfFromPages(title, [blocks]);
 }

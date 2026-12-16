@@ -219,9 +219,14 @@ export class PdfEngine {
     }
   }
 
-  async extractPageFlowBlocks(pageNum: number): Promise<ReflowPageData> {
-    const cached = this.reflowCache.get(pageNum);
-    if (cached) return cached;
+  async extractPageFlowBlocks(
+    pageNum: number,
+    includeShortPages = false
+  ): Promise<ReflowPageData> {
+    if (!includeShortPages) {
+      const cached = this.reflowCache.get(pageNum);
+      if (cached) return cached;
+    }
     if (!this.doc) {
       return { pageNum, blocks: [], isImageOnly: true };
     }
@@ -248,9 +253,12 @@ export class PdfEngine {
     }
 
     const totalChars = rawItems.reduce((sum, i) => sum + i.str.replace(/\s+/g, '').length, 0);
-    if (totalChars < 25) {
+    const minChars = includeShortPages ? 1 : 25;
+    if (totalChars < minChars) {
       const result: ReflowPageData = { pageNum, blocks: [], isImageOnly: true };
-      this.reflowCache.set(pageNum, result);
+      if (!includeShortPages) {
+        this.reflowCache.set(pageNum, result);
+      }
       return result;
     }
 
@@ -376,7 +384,9 @@ export class PdfEngine {
     flushPara();
 
     const result: ReflowPageData = { pageNum, blocks, isImageOnly: false };
-    this.reflowCache.set(pageNum, result);
+    if (!includeShortPages || totalChars >= 25) {
+      this.reflowCache.set(pageNum, result);
+    }
     return result;
   }
 

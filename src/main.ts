@@ -17,7 +17,7 @@ import { extractWordDocument } from './docEngines/wordEngine';
 import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
 import { DriveSyncService } from './driveSync';
 import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
-import { buildTranslatedPdf } from './pdfBuilder';
+import { buildTranslatedPdf, buildTranslatedPdfFromPages } from './pdfBuilder';
 import { PdfEngine } from './pdfEngine';
 import {
   createEnToPtTranslator,
@@ -297,7 +297,7 @@ class FolioApp {
     });
     brandMenuBackdrop.addEventListener('click', closeBrandMenu);
 
-    // PWA Install prompt + modal (desktop header + Folio hamburger menu)
+    // PWA Install prompt + modal (Folio menu on desktop & mobile)
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this.deferredInstallPrompt = e as BeforeInstallPromptEvent;
@@ -316,7 +316,6 @@ class FolioApp {
       this.installModal.hidden = false;
       this.installBackdrop.hidden = false;
     };
-    document.getElementById('btn-install-app')!.addEventListener('click', handleInstallClick);
     document.getElementById('btn-install-app-menu')!.addEventListener('click', handleInstallClick);
 
     const closeInstall = () => {
@@ -971,10 +970,14 @@ class FolioApp {
       }, controller.signal);
 
       const sourceRecord = await getArchivedBook(sourceId);
-      const rawBlocks: ReflowBlock[] = [];
+      let pdfBytes: Uint8Array;
+      let translatedTitle = baseTitle;
 
       if (sourceFormat === 'pdf') {
         const totalPages = this.pdfEngine.numPages;
+        const pagesRaw: ReflowBlock[][] = [];
+        let totalBlocks = 0;
+
         for (let p = 1; p <= totalPages; p++) {
           if (controller.signal.aborted) {
             throw new DOMException('Translation aborted', 'AbortError');
@@ -983,45 +986,84 @@ class FolioApp {
             done: p,
             total: totalPages
           });
-          const data = await this.pdfEngine.extractPageFlowBlocks(p);
-          for (const block of data.blocks) {
+          const data = await this.pdfEngine.extractPageFlowBlocks(p, true);
+          if (data.blocks.length > 0) {
+            pagesRaw.push(data.blocks);
+            totalBlocks += data.blocks.length;
+          }
+        }
+
+        if (totalBlocks === 0) {
+          this.showToast(t('translateEmptyToast'));
+          return;
+        }
+
+        translatedTitle =
+          (await translatePlainText(baseTitle, session, controller.signal)) || baseTitle;
+
+        const translatedPages: ReflowBlock[][] = [];
+        let doneSoFar = 0;
+
+        for (const pageBlocks of pagesRaw) {
+          const translatedPage = await translateReflowBlocks(
+            pageBlocks,
+            session,
+            (progress) => {
+              const globalDone = doneSoFar + (progress.done ?? 0);
+              const pct = Math.min(100, Math.round((globalDone / Math.max(1, totalBlocks)) * 100));
+              this.translateStatusText.textContent = t('translateRunning', {
+                done: globalDone,
+                total: totalBlocks,
+                pct
+              });
+              this.translateProgressFill.style.width = `${pct}%`;
+            },
+            controller.signal
+          );
+          doneSoFar += pageBlocks.length;
+          translatedPages.push(translatedPage);
+        }
+
+        this.translateStatusText.textContent = t('translateBuildingPdf');
+        this.translateProgressFill.style.width = '100%';
+        pdfBytes = buildTranslatedPdfFromPages(translatedTitle, translatedPages);
+      } else {
+        const rawBlocks: ReflowBlock[] = [];
+        if (sourceRecord) {
+          this.translateStatusText.textContent = t('translateExtracting', { done: 1, total: 1 });
+          const extracted = await extractWordDocument(sourceRecord.data);
+          for (const block of extracted.blocks) {
             rawBlocks.push(block);
           }
         }
-      } else if (sourceRecord) {
-        this.translateStatusText.textContent = t('translateExtracting', { done: 1, total: 1 });
-        const extracted = await extractWordDocument(sourceRecord.data);
-        for (const block of extracted.blocks) {
-          rawBlocks.push(block);
+
+        if (rawBlocks.length === 0) {
+          this.showToast(t('translateEmptyToast'));
+          return;
         }
+
+        translatedTitle =
+          (await translatePlainText(baseTitle, session, controller.signal)) || baseTitle;
+
+        const translatedBlocks = await translateReflowBlocks(
+          rawBlocks,
+          session,
+          (progress) => {
+            this.translateStatusText.textContent = t('translateRunning', {
+              done: progress.done ?? 0,
+              total: progress.total ?? rawBlocks.length,
+              pct: progress.percent
+            });
+            this.translateProgressFill.style.width = `${progress.percent}%`;
+          },
+          controller.signal
+        );
+
+        this.translateStatusText.textContent = t('translateBuildingPdf');
+        this.translateProgressFill.style.width = '100%';
+        pdfBytes = buildTranslatedPdf(translatedTitle, translatedBlocks);
       }
 
-      if (rawBlocks.length === 0) {
-        this.showToast(t('translateEmptyToast'));
-        return;
-      }
-
-      const translatedTitle =
-        (await translatePlainText(baseTitle, session, controller.signal)) || baseTitle;
-
-      const translatedBlocks = await translateReflowBlocks(
-        rawBlocks,
-        session,
-        (progress) => {
-          this.translateStatusText.textContent = t('translateRunning', {
-            done: progress.done ?? 0,
-            total: progress.total ?? rawBlocks.length,
-            pct: progress.percent
-          });
-          this.translateProgressFill.style.width = `${progress.percent}%`;
-        },
-        controller.signal
-      );
-
-      this.translateStatusText.textContent = t('translateBuildingPdf');
-      this.translateProgressFill.style.width = '100%';
-
-      const pdfBytes = buildTranslatedPdf(translatedTitle, translatedBlocks);
       const pdfBuffer = pdfBytes.slice(0).buffer;
       const cleanTranslatedBase = translatedTitle.replace(/[\\/:*?"<>|]/g, '').trim() || baseTitle;
       const translatedFileName = `${cleanTranslatedBase} (PT-BR).pdf`;
