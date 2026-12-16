@@ -10,9 +10,6 @@
   </p>
 
   <p>
-    <a href="https://leitor-pdf-papel.vercel.app">
-      <img src="https://img.shields.io/badge/App%20Online-leitor--pdf--papel.vercel.app-8F4A24?style=for-the-badge" alt="App Online" />
-    </a>
     <img src="https://img.shields.io/badge/PWA%20Offline-IndexedDB%20%2B%20SW-366B46?style=for-the-badge" alt="PWA Offline" />
     <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Vite-6.2-646CFF?style=for-the-badge" alt="Vite" />
@@ -61,19 +58,19 @@ Todos os arquivos enviados ficam arquivados no aparelho do usuário dentro do **
 
 ## Como Instalar no Celular e no PC (Uso Direto)
 
-Você pode abrir o Folio diretamente em **[leitor-pdf-papel.vercel.app](https://leitor-pdf-papel.vercel.app)** ou instalá-lo como aplicativo offline:
+Após publicar a sua própria instância (por exemplo na Vercel) ou rodar `npm run preview`, você pode instalar o Folio como aplicativo offline:
 
 ### Android (Chrome)
-1. Acesse `https://leitor-pdf-papel.vercel.app` no Chrome.
+1. Acesse a URL onde você publicou o Folio (ex.: `https://seu-app.vercel.app`) no Chrome.
 2. Toque em **Folio ▾** no canto superior esquerdo → **Instalar App** (ou menu **⋮ → Instalar aplicativo**).
 3. Depois de instalado, ele funciona offline e aparece no menu **Compartilhar** do Android para abrir `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` direto do WhatsApp, e-mail ou gerenciador de arquivos.
 
 ### iPhone / iPad (Safari)
-1. Acesse `https://leitor-pdf-papel.vercel.app` no Safari.
+1. Acesse a URL onde você publicou o Folio no Safari.
 2. Toque em **Compartilhar** (`□↑`) → **Adicionar à Tela de Início**.
 
 ### Computador — Windows / macOS / Linux (Chrome ou Edge)
-1. Acesse `https://leitor-pdf-papel.vercel.app` pelo Chrome ou Edge.
+1. Acesse a URL onde você publicou o Folio pelo Chrome ou Edge.
 2. Clique em **Instalar App** no cabeçalho (ou no ícone de instalação na barra de endereços).
 3. Em sistemas compatíveis, clique com o botão direito em qualquer `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` → **Abrir com → Folio** (podendo marcar como padrão).
 

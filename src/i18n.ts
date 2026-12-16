@@ -64,7 +64,7 @@ const PT_BR = {
   driveClientIdLabel: 'Google OAuth Client ID',
   driveClientIdPlaceholder: 'xxxxxxxx.apps.googleusercontent.com',
   driveClientIdHint:
-    'Cole aqui o ID do cliente OAuth (Aplicativo da Web) do Google Cloud com a Google Drive API ativa e origem https://leitor-pdf-papel.vercel.app.',
+    'Cole aqui o ID do cliente OAuth (Aplicativo da Web) do Google Cloud com a Google Drive API ativa e a URL do seu app em Origens JavaScript autorizadas.',
   driveSyncedToast: 'Sincronizado com o Drive ({down} baixados, {up} enviados).',
   driveUploadedToast: 'Salvo no Google Drive.',
   driveNeedClientIdToast: 'Informe o Google OAuth Client ID para conectar.',
@@ -306,7 +306,7 @@ const EN: Record<I18nKey, string> = {
   driveClientIdLabel: 'Google OAuth Client ID',
   driveClientIdPlaceholder: 'xxxxxxxx.apps.googleusercontent.com',
   driveClientIdHint:
-    'Paste your Google Cloud Web OAuth Client ID with Google Drive API enabled and origin https://leitor-pdf-papel.vercel.app.',
+    'Paste your Google Cloud Web OAuth Client ID with Google Drive API enabled and your app origin URL authorized.',
   driveSyncedToast: 'Synced with Drive ({down} downloaded, {up} uploaded).',
   driveUploadedToast: 'Saved to Google Drive.',
   driveNeedClientIdToast: 'Enter a Google OAuth Client ID to connect.',

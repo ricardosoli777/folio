@@ -10,9 +10,6 @@
   </p>
 
   <p>
-    <a href="https://leitor-pdf-papel.vercel.app">
-      <img src="https://img.shields.io/badge/Live%20App-leitor--pdf--papel.vercel.app-8F4A24?style=for-the-badge" alt="Live App" />
-    </a>
     <img src="https://img.shields.io/badge/Offline%20PWA-IndexedDB%20%2B%20SW-366B46?style=for-the-badge" alt="Offline PWA" />
     <img src="https://img.shields.io/badge/TypeScript-5.8-3178C6?style=for-the-badge" alt="TypeScript" />
     <img src="https://img.shields.io/badge/Vite-6.2-646CFF?style=for-the-badge" alt="Vite" />
@@ -61,19 +58,19 @@ Every imported file is archived permanently on the user's device inside **Indexe
 
 ## Using & Installing as an App (End Users)
 
-You can use Folio directly at **[leitor-pdf-papel.vercel.app](https://leitor-pdf-papel.vercel.app)** or install it natively on your device:
+After deploying your own instance (for example on Vercel) or running `npm run preview`, you can install Folio natively on your device:
 
 ### Android (Chrome)
-1. Open `https://leitor-pdf-papel.vercel.app` in Chrome.
+1. Open your deployed Folio URL (e.g., `https://your-folio-app.vercel.app`) in Chrome.
 2. Tap **Folio ▾** in the top-left header → **Install App** (or Chrome's **⋮ → Add to Home screen / Install app**).
 3. Once installed, Folio appears as a standalone offline app—and you can share `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls`, or `.csv` files directly to **Folio** from WhatsApp, email, or your file manager.
 
 ### iPhone / iPad (Safari)
-1. Open `https://leitor-pdf-papel.vercel.app` in Safari.
+1. Open your deployed Folio URL in Safari.
 2. Tap the **Share** button (`□↑`) → **Add to Home Screen**.
 
 ### Windows / macOS / Linux (Chrome or Edge)
-1. Open `https://leitor-pdf-papel.vercel.app` in Chrome or Edge.
+1. Open your deployed Folio URL in Chrome or Edge.
 2. Click **Install App** in the top bar (or the install icon in the browser address bar).
 3. On desktop OSs supporting PWA File Handlers, right-click a `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls`, or `.csv` file → **Open with → Folio** (and optionally set as default).
 
