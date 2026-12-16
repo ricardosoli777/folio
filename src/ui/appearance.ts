@@ -54,6 +54,7 @@ export class AppearanceController {
   private fontSection = document.getElementById('typography-font-section')!;
   private lineHeightRow = document.getElementById('row-line-height')!;
   private translateSection = document.getElementById('translate-section')!;
+  private rowLiveTranslate = document.getElementById('row-live-translate')!;
 
   constructor(options: AppearanceControllerOptions) {
     this.settings = { ...options.initial };
@@ -262,6 +263,7 @@ export class AppearanceController {
     this.fontSection.hidden = isStructured || (isPdf && !isReflow);
     this.lineHeightRow.hidden = isStructured || (isPdf && !isReflow);
     this.translateSection.hidden = fmt !== 'pdf' && fmt !== 'word';
+    this.rowLiveTranslate.hidden = fmt !== 'pdf';
 
     document.querySelectorAll<HTMLButtonElement>('[data-engine]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.engine === this.settings.readingEngine);

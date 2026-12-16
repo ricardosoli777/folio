@@ -18,6 +18,8 @@ export interface ReaderControllerOptions {
   onRequestSearch: () => void;
   onRequestMarkStopped: () => void;
   onRequestFullscreen: () => void;
+  resolveReflowBlocks?: (pageNum: number, blocks: ReflowBlock[]) => Promise<ReflowBlock[]>;
+  onAfterReflowPage?: (pageNum: number) => void;
 }
 
 interface PageSlot {
@@ -40,6 +42,8 @@ export class ReaderController {
   private onRequestSearch: () => void;
   private onRequestMarkStopped: () => void;
   private onRequestFullscreen: () => void;
+  private resolveReflowBlocks?: (pageNum: number, blocks: ReflowBlock[]) => Promise<ReflowBlock[]>;
+  private onAfterReflowPage?: (pageNum: number) => void;
 
   private scrollEl = document.getElementById('reader-scroll')!;
   private containerEl = document.getElementById('pages-container')!;
@@ -81,6 +85,8 @@ export class ReaderController {
     this.onRequestSearch = options.onRequestSearch;
     this.onRequestMarkStopped = options.onRequestMarkStopped;
     this.onRequestFullscreen = options.onRequestFullscreen;
+    this.resolveReflowBlocks = options.resolveReflowBlocks;
+    this.onAfterReflowPage = options.onAfterReflowPage;
 
     this.bindInteractions();
   }
@@ -307,6 +313,12 @@ export class ReaderController {
     this.zoomMode = 'custom';
     this.customScale = next;
     void this.rebuildLayout(this.currentPage, 0, 'none');
+  }
+
+  async reloadCurrentView(): Promise<void> {
+    if (this.numPages === 0) return;
+    this.paginator.clearCache();
+    await this.rebuildLayout(this.currentPage, 0, 'none');
   }
 
   private repaginateWordPreservingRatio(): void {
@@ -660,7 +672,16 @@ export class ReaderController {
       this.mountLeafWithTurn(leafEl, direction);
       this.onPageChange(pageNum, this.numPages, 0, 1);
     } else {
-      const leaves = this.paginator.paginate(pageNum, data.blocks, box.width, box.height, fontKey);
+      const blocksToRender = this.resolveReflowBlocks
+        ? await this.resolveReflowBlocks(pageNum, data.blocks)
+        : data.blocks;
+      if (gen !== this.renderGeneration) return;
+
+      const cacheTag =
+        blocksToRender !== data.blocks
+          ? `${fontKey}:tr:${blocksToRender.length}:${blocksToRender[0]?.text.slice(0, 12) ?? ''}`
+          : fontKey;
+      const leaves = this.paginator.paginate(pageNum, blocksToRender, box.width, box.height, cacheTag);
       this.currentLeaves = leaves;
 
       let targetLeafIdx = 0;
@@ -699,6 +720,7 @@ export class ReaderController {
 
       this.mountLeafWithTurn(leafEl, direction);
       this.onPageChange(pageNum, this.numPages, targetLeafIdx, leaves.length);
+      this.onAfterReflowPage?.(pageNum);
     }
 
     if (pageNum < this.numPages) {

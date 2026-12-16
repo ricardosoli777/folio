@@ -21,6 +21,7 @@ import { buildTranslatedPdf, buildTranslatedPdfFromPages } from './pdfBuilder';
 import { PdfEngine } from './pdfEngine';
 import {
   createEnToPtTranslator,
+  hasCachedTranslator,
   translatePlainText,
   translateReflowBlocks,
   type LocalTranslationSession
@@ -95,6 +96,10 @@ class FolioApp {
   private activeProgress: BookProgress = { lastPage: 1, markedPage: null, bookmarks: [] };
   private activeStructuredCleanup: (() => void) | null = null;
   private translateAbort: AbortController | null = null;
+  private liveTranslateEnabled = false;
+  private liveTranslateCache = new Map<string, Map<number, ReflowBlock[]>>();
+  private liveTranslateInflight = new Map<string, Promise<ReflowBlock[]>>();
+  private livePrefetchAbort: AbortController | null = null;
 
   private activeFilter: ShelfFilter = 'all';
   private libraryQuery = '';
@@ -146,6 +151,7 @@ class FolioApp {
   private btnDriveDisconnect = document.getElementById('btn-drive-disconnect')!;
 
   private btnTranslatePt = document.getElementById('btn-translate-pt') as HTMLButtonElement;
+  private toggleLiveTranslate = document.getElementById('toggle-live-translate') as HTMLInputElement;
   private translateProgressBox = document.getElementById('translate-progress-box')!;
   private translateStatusText = document.getElementById('translate-status-text')!;
   private translateProgressFill = document.getElementById('translate-progress-fill')!;
@@ -190,7 +196,9 @@ class FolioApp {
       onToggleEngine: () => this.toggleReadingEngine(),
       onRequestSearch: () => this.search.open(),
       onRequestMarkStopped: () => this.markCurrentPageAsStopped(),
-      onRequestFullscreen: () => void this.toggleFullscreen()
+      onRequestFullscreen: () => void this.toggleFullscreen(),
+      resolveReflowBlocks: (pageNum, blocks) => this.resolveLiveReflowBlocks(pageNum, blocks),
+      onAfterReflowPage: (pageNum) => this.prefetchNextTranslatedPage(pageNum)
     });
 
     this.bindGlobalEvents();
@@ -243,6 +251,9 @@ class FolioApp {
 
     this.btnTranslatePt.addEventListener('click', () => {
       void this.translateActiveBookToPortuguese();
+    });
+    this.toggleLiveTranslate.addEventListener('change', () => {
+      void this.handleLiveTranslateToggle();
     });
     this.btnTranslateCancel.addEventListener('click', () => {
       this.translateAbort?.abort();
@@ -685,6 +696,10 @@ class FolioApp {
       this.activeBookName = record.name;
       this.activeBookFormat = format;
       this.activeDriveFileId = record.driveFileId;
+      this.livePrefetchAbort?.abort();
+      this.livePrefetchAbort = null;
+      this.liveTranslateEnabled = false;
+      this.toggleLiveTranslate.checked = false;
       setLastActiveBookId(record.id);
 
       this.activeProgress = {
@@ -796,6 +811,10 @@ class FolioApp {
 
   private closeBookToLibrary(): void {
     this.translateAbort?.abort();
+    this.livePrefetchAbort?.abort();
+    this.livePrefetchAbort = null;
+    this.liveTranslateEnabled = false;
+    this.toggleLiveTranslate.checked = false;
     this.search.reset();
     this.sidebar.clear();
     this.appearance.close();
@@ -937,6 +956,194 @@ class FolioApp {
       }
     } catch {
       // ignore if unsupported
+    }
+  }
+
+  private getLiveBookCache(bookId: string): Map<number, ReflowBlock[]> {
+    let bookMap = this.liveTranslateCache.get(bookId);
+    if (bookMap) return bookMap;
+
+    bookMap = new Map<number, ReflowBlock[]>();
+    try {
+      const raw = localStorage.getItem(`folio.livept.v1.${bookId}`);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Record<string, ReflowBlock[]>;
+        for (const [k, v] of Object.entries(parsed)) {
+          const p = Number(k);
+          if (Number.isFinite(p) && Array.isArray(v)) {
+            bookMap.set(p, v);
+          }
+        }
+      }
+    } catch {
+      // ignore corrupted or unavailable localStorage
+    }
+    this.liveTranslateCache.set(bookId, bookMap);
+    return bookMap;
+  }
+
+  private persistLivePage(bookId: string, pageNum: number, blocks: ReflowBlock[]): void {
+    const bookMap = this.getLiveBookCache(bookId);
+    bookMap.set(pageNum, blocks);
+    try {
+      const obj: Record<string, ReflowBlock[]> = {};
+      for (const [p, b] of bookMap.entries()) {
+        obj[String(p)] = b;
+      }
+      localStorage.setItem(`folio.livept.v1.${bookId}`, JSON.stringify(obj));
+    } catch {
+      // Quota exceeded; keep in-memory cache intact
+    }
+  }
+
+  private async translateSinglePageBlocks(
+    bookId: string,
+    pageNum: number,
+    rawBlocks: ReflowBlock[],
+    showNotice: boolean,
+    signal?: AbortSignal
+  ): Promise<ReflowBlock[]> {
+    const bookMap = this.getLiveBookCache(bookId);
+    const cached = bookMap.get(pageNum);
+    if (cached) return cached;
+
+    const inflightKey = `${bookId}:${pageNum}`;
+    const existingPromise = this.liveTranslateInflight.get(inflightKey);
+    if (existingPromise) {
+      return existingPromise;
+    }
+
+    const task = (async (): Promise<ReflowBlock[]> => {
+      if (showNotice) {
+        this.showToast(t('translateLivePageToast', { page: pageNum }));
+      }
+      const session = await createEnToPtTranslator(() => undefined, signal);
+      const translated = await translateReflowBlocks(rawBlocks, session, () => undefined, signal);
+      this.persistLivePage(bookId, pageNum, translated);
+      return translated;
+    })();
+
+    this.liveTranslateInflight.set(inflightKey, task);
+    try {
+      return await task;
+    } finally {
+      this.liveTranslateInflight.delete(inflightKey);
+    }
+  }
+
+  private async resolveLiveReflowBlocks(
+    pageNum: number,
+    blocks: ReflowBlock[]
+  ): Promise<ReflowBlock[]> {
+    if (
+      !this.liveTranslateEnabled ||
+      !this.activeBookId ||
+      this.activeBookFormat !== 'pdf' ||
+      blocks.length === 0
+    ) {
+      return blocks;
+    }
+
+    try {
+      return await this.translateSinglePageBlocks(this.activeBookId, pageNum, blocks, true);
+    } catch {
+      return blocks;
+    }
+  }
+
+  private prefetchNextTranslatedPage(pageNum: number): void {
+    if (
+      !this.liveTranslateEnabled ||
+      !this.activeBookId ||
+      this.activeBookFormat !== 'pdf' ||
+      pageNum >= this.pdfEngine.numPages
+    ) {
+      return;
+    }
+
+    const bookId = this.activeBookId;
+    const nextPage = pageNum + 1;
+    if (this.getLiveBookCache(bookId).has(nextPage)) return;
+
+    this.livePrefetchAbort?.abort();
+    const controller = new AbortController();
+    this.livePrefetchAbort = controller;
+
+    void this.pdfEngine
+      .extractPageFlowBlocks(nextPage)
+      .then((nextData) => {
+        if (controller.signal.aborted || nextData.blocks.length === 0) return;
+        return this.translateSinglePageBlocks(
+          bookId,
+          nextPage,
+          nextData.blocks,
+          false,
+          controller.signal
+        );
+      })
+      .catch(() => undefined);
+  }
+
+  private async handleLiveTranslateToggle(): Promise<void> {
+    if (this.activeBookFormat !== 'pdf') {
+      this.toggleLiveTranslate.checked = false;
+      return;
+    }
+
+    if (!this.toggleLiveTranslate.checked) {
+      this.liveTranslateEnabled = false;
+      this.livePrefetchAbort?.abort();
+      this.livePrefetchAbort = null;
+      this.showToast(t('translateLiveOffToast'));
+      await this.reader.reloadCurrentView();
+      return;
+    }
+
+    const controller = new AbortController();
+    const needInitProgress = !hasCachedTranslator();
+    if (needInitProgress) {
+      this.translateProgressBox.hidden = false;
+      this.translateProgressFill.style.width = '0%';
+      this.translateStatusText.textContent = t('translatePreparing');
+      this.translateAbort = controller;
+    }
+
+    try {
+      await createEnToPtTranslator((progress) => {
+        if (!needInitProgress) return;
+        if (progress.phase === 'downloading') {
+          this.translateStatusText.textContent = t('translateDownloading', {
+            pct: progress.percent
+          });
+          this.translateProgressFill.style.width = `${progress.percent}%`;
+        } else {
+          this.translateStatusText.textContent = t('translatePreparing');
+        }
+      }, controller.signal);
+
+      this.liveTranslateEnabled = true;
+      this.appearance.close();
+      this.showToast(t('translateLiveOnToast'));
+
+      if (this.appearance.current.readingEngine !== 'reflow') {
+        this.appearance.update({ readingEngine: 'reflow' });
+      } else {
+        await this.reader.reloadCurrentView();
+      }
+    } catch (err) {
+      this.liveTranslateEnabled = false;
+      this.toggleLiveTranslate.checked = false;
+      if ((err as { name?: string })?.name === 'AbortError') {
+        this.showToast(t('translateCancelledToast'));
+      } else {
+        this.showToast(t('translateErrorToast'));
+      }
+    } finally {
+      if (needInitProgress) {
+        this.translateAbort = null;
+        this.translateProgressBox.hidden = true;
+        this.translateProgressFill.style.width = '0%';
+      }
     }
   }
 

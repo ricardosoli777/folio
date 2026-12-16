@@ -2310,6 +2310,14 @@ html[data-dark='true'] .page-curl-fold {
   color: var(--ui-muted);
 }
 
+.translate-live-row {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  font-weight: 600;
+}
+
 .translate-action-btn {
   width: 100%;
   min-height: 40px;

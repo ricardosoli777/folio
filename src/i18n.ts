@@ -241,7 +241,11 @@ const PT_BR = {
 
   // Local Translation
   sectionTranslate: 'Tradução Local (EN → PT-BR)',
-  translateBtn: 'Traduzir livro para PT-BR',
+  translateLiveLabel: 'Traduzir ao ler (rápido no celular)',
+  translateLivePageToast: 'Traduzindo pág. {page}...',
+  translateLiveOnToast: 'Tradução ao ler ativada (próxima página pré-carrega sozinha).',
+  translateLiveOffToast: 'Voltando ao texto original.',
+  translateBtn: 'Gerar PDF completo em PT-BR',
   translateHint:
     'Roda 100% local no navegador (sem chave de API) e salva uma cópia traduzida na biblioteca.',
   translatePreparing: 'Preparando tradutor local...',
@@ -486,7 +490,11 @@ const EN: Record<I18nKey, string> = {
   closeLabel: 'Close',
 
   sectionTranslate: 'Local Translation (EN → PT-BR)',
-  translateBtn: 'Translate book to PT-BR',
+  translateLiveLabel: 'Translate while reading (fast on mobile)',
+  translateLivePageToast: 'Translating p. {page}...',
+  translateLiveOnToast: 'Live translation on (next page prefetches automatically).',
+  translateLiveOffToast: 'Switched back to original text.',
+  translateBtn: 'Export full book PDF in PT-BR',
   translateHint:
     'Runs 100% locally in your browser (no API key) and saves a translated copy to your library.',
   translatePreparing: 'Preparing local translator...',
