@@ -1,0 +1,316 @@
+import { DEFAULT_APPEARANCE } from './themes';
+import type { AppearanceSettings, BookMeta, BookProgress, DocFormat, StoredBook } from './types';
+
+const SETTINGS_KEY = 'folio.settings.v2';
+const PROGRESS_PREFIX = 'folio.progress.v1.';
+const LAST_BOOK_KEY = 'folio.lastBookId.v1';
+const DB_NAME = 'folio-reader-db';
+const DB_VERSION = 1;
+const STORE_NAME = 'books';
+
+export function detectDocFormat(fileName: string, mimeType = ''): DocFormat | null {
+  const lower = fileName.toLowerCase();
+  const mime = mimeType.toLowerCase();
+
+  if (lower.endsWith('.pdf') || mime === 'application/pdf') return 'pdf';
+  if (lower.endsWith('.xml') || mime === 'text/xml' || mime === 'application/xml') return 'xml';
+  if (
+    lower.endsWith('.docx') ||
+    mime === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+  ) {
+    return 'word';
+  }
+  if (
+    lower.endsWith('.xlsx') ||
+    lower.endsWith('.xls') ||
+    lower.endsWith('.csv') ||
+    mime === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' ||
+    mime === 'application/vnd.ms-excel' ||
+    mime === 'text/csv'
+  ) {
+    return 'excel';
+  }
+  return null;
+}
+
+export function loadSettings(): AppearanceSettings {
+  try {
+    const raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_APPEARANCE };
+    const parsed = JSON.parse(raw) as Partial<AppearanceSettings>;
+    return {
+      ...DEFAULT_APPEARANCE,
+      ...parsed
+    };
+  } catch {
+    return { ...DEFAULT_APPEARANCE };
+  }
+}
+
+export function saveSettings(settings: AppearanceSettings): void {
+  try {
+    localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+export function getLastActiveBookId(): string | null {
+  try {
+    return localStorage.getItem(LAST_BOOK_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setLastActiveBookId(id: string | null): void {
+  try {
+    if (id) {
+      localStorage.setItem(LAST_BOOK_KEY, id);
+    } else {
+      localStorage.removeItem(LAST_BOOK_KEY);
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function loadBookProgress(bookId: string): BookProgress {
+  try {
+    const raw = localStorage.getItem(PROGRESS_PREFIX + bookId);
+    if (!raw) return { lastPage: 1, markedPage: null, bookmarks: [] };
+    const parsed = JSON.parse(raw) as Partial<BookProgress>;
+    return {
+      lastPage: typeof parsed.lastPage === 'number' && parsed.lastPage >= 1 ? parsed.lastPage : 1,
+      markedPage:
+        typeof parsed.markedPage === 'number' && parsed.markedPage >= 1 ? parsed.markedPage : null,
+      bookmarks: Array.isArray(parsed.bookmarks)
+        ? parsed.bookmarks.filter((n): n is number => typeof n === 'number' && n >= 1)
+        : [],
+      zoomMode: parsed.zoomMode,
+      customScale: parsed.customScale
+    };
+  } catch {
+    return { lastPage: 1, markedPage: null, bookmarks: [] };
+  }
+}
+
+export function saveBookProgress(bookId: string, progress: BookProgress): void {
+  try {
+    localStorage.setItem(PROGRESS_PREFIX + bookId, JSON.stringify(progress));
+  } catch {
+    // Ignore storage quota / private mode failures
+  }
+}
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === 'undefined') {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(DB_NAME, DB_VERSION);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains(STORE_NAME)) {
+          db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        }
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+async function requestPersistentStorage(): Promise<void> {
+  try {
+    if (navigator.storage?.persist) {
+      await navigator.storage.persist();
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export async function saveArchivedBook(book: StoredBook): Promise<void> {
+  void requestPersistentStorage();
+  const db = await openDb();
+  if (!db) return;
+
+  const safeRecord: StoredBook = {
+    ...book,
+    format: book.format ?? 'pdf',
+    data: book.data.slice(0)
+  };
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).put(safeRecord);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function updateBookProgressInDb(
+  id: string,
+  lastPage: number,
+  markedPage?: number | null
+): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredBook | undefined;
+        if (existing) {
+          existing.lastPage = lastPage;
+          existing.lastOpened = Date.now();
+          if (markedPage !== undefined) {
+            existing.markedPage = markedPage;
+          }
+          store.put(existing);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function listArchivedBooks(): Promise<BookMeta[]> {
+  const db = await openDb();
+  if (!db) return [];
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.getAll();
+      req.onsuccess = () => {
+        const items = (req.result as StoredBook[])
+          .map((item) => ({
+            id: item.id,
+            name: item.name,
+            size: item.size,
+            numPages: item.numPages,
+            addedAt: item.addedAt ?? item.lastOpened,
+            lastOpened: item.lastOpened,
+            lastPage: item.lastPage ?? 1,
+            markedPage: item.markedPage ?? null,
+            coverDataUrl: item.coverDataUrl ?? null,
+            format: item.format ?? 'pdf',
+            subtitle: item.subtitle,
+            isNfe: item.isNfe,
+            excerpt: item.excerpt,
+            driveFileId: item.driveFileId
+          }))
+          .sort((a, b) => b.lastOpened - a.lastOpened);
+        resolve(items);
+      };
+      req.onerror = () => resolve([]);
+    } catch {
+      resolve([]);
+    }
+  });
+}
+
+export async function getArchivedBook(id: string): Promise<StoredBook | null> {
+  const db = await openDb();
+  if (!db) return null;
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readonly');
+      const store = tx.objectStore(STORE_NAME);
+      const req = store.get(id);
+      req.onsuccess = () => {
+        const book = req.result as StoredBook | undefined;
+        if (!book) {
+          resolve(null);
+          return;
+        }
+        resolve({
+          ...book,
+          addedAt: book.addedAt ?? book.lastOpened,
+          markedPage: book.markedPage ?? null,
+          coverDataUrl: book.coverDataUrl ?? null,
+          format: book.format ?? 'pdf',
+          subtitle: book.subtitle,
+          isNfe: book.isNfe,
+          excerpt: book.excerpt,
+          driveFileId: book.driveFileId,
+          data: book.data.slice(0)
+        });
+      };
+      req.onerror = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+}
+
+export async function setBookDriveFileId(
+  id: string,
+  driveFileId: string | undefined
+): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      const store = tx.objectStore(STORE_NAME);
+      const getReq = store.get(id);
+      getReq.onsuccess = () => {
+        const existing = getReq.result as StoredBook | undefined;
+        if (existing) {
+          existing.driveFileId = driveFileId;
+          store.put(existing);
+        }
+      };
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function deleteArchivedBook(id: string): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(STORE_NAME, 'readwrite');
+      tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export function buildBookId(name: string, size: number): string {
+  return `${name}::${size}`;
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${kb.toFixed(0)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
+}

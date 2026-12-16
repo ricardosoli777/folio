@@ -1,0 +1,25 @@
+{
+  "name": "folio-leitor-pdf",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview --host",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@fontsource/atkinson-hyperlegible": "^5.0.0",
+    "@fontsource/eb-garamond": "^5.0.0",
+    "@fontsource/inter": "^5.0.0",
+    "@fontsource/literata": "^5.0.0",
+    "mammoth": "^1.9.0",
+    "pdfjs-dist": "^5.2.133",
+    "xlsx": "^0.18.5"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

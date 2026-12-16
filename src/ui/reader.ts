@@ -1,0 +1,1187 @@
+import { t } from '../i18n';
+import type { PdfEngine } from '../pdfEngine';
+import type { AppearanceSettings, ReflowBlock, ViewMode, ZoomMode } from '../types';
+import { BookPaginator, type BookLeaf } from './bookPaginator';
+
+export interface ReaderControllerOptions {
+  engine: PdfEngine;
+  getSettings: () => AppearanceSettings;
+  onPageChange: (
+    page: number,
+    numPages: number,
+    leafIndex?: number,
+    totalLeaves?: number
+  ) => void;
+  onToggleImmersive: () => void;
+  onAdjustFontSize: (delta: number) => void;
+  onToggleEngine: () => void;
+  onRequestSearch: () => void;
+  onRequestMarkStopped: () => void;
+  onRequestFullscreen: () => void;
+}
+
+interface PageSlot {
+  page: number;
+  sheet: HTMLElement;
+  canvas: HTMLCanvasElement;
+  textLayer: HTMLElement;
+  renderedScale: number | null;
+}
+
+type TurnDirection = 'next' | 'prev' | 'none';
+
+export class ReaderController {
+  private engine: PdfEngine;
+  private getSettings: () => AppearanceSettings;
+  private onPageChange: ReaderControllerOptions['onPageChange'];
+  private onToggleImmersive: () => void;
+  private onAdjustFontSize: (delta: number) => void;
+  private onToggleEngine: () => void;
+  private onRequestSearch: () => void;
+  private onRequestMarkStopped: () => void;
+  private onRequestFullscreen: () => void;
+
+  private scrollEl = document.getElementById('reader-scroll')!;
+  private containerEl = document.getElementById('pages-container')!;
+  private stageEl = document.getElementById('reader-stage')!;
+
+  private paginator = new BookPaginator();
+  private docKind: 'pdf' | 'word' = 'pdf';
+  private wordBlocks: ReflowBlock[] = [];
+  private numPages = 0;
+  private currentPage = 1;
+  private currentLeafIndex = 0;
+  private currentLeaves: BookLeaf[] = [];
+  private viewMode: ViewMode = 'single';
+  private zoomMode: ZoomMode = 'fit-page';
+  private customScale = 1;
+
+  private bookStageEl: HTMLElement | null = null;
+  private activeLeafEl: HTMLElement | null = null;
+  private activeTurnCleanup: (() => void) | null = null;
+
+  private slots = new Map<number, PageSlot>();
+  private observer: IntersectionObserver | null = null;
+  private resizeObserver: ResizeObserver | null = null;
+  private renderGeneration = 0;
+  private scrollTrackRaf: number | null = null;
+  private resizeDebounce: number | null = null;
+  private lastTapTime = 0;
+  private pinchStartDist = 0;
+  private pinchBaseScale = 1;
+  private isPinching = false;
+
+  constructor(options: ReaderControllerOptions) {
+    this.engine = options.engine;
+    this.getSettings = options.getSettings;
+    this.onPageChange = options.onPageChange;
+    this.onToggleImmersive = options.onToggleImmersive;
+    this.onAdjustFontSize = options.onAdjustFontSize;
+    this.onToggleEngine = options.onToggleEngine;
+    this.onRequestSearch = options.onRequestSearch;
+    this.onRequestMarkStopped = options.onRequestMarkStopped;
+    this.onRequestFullscreen = options.onRequestFullscreen;
+
+    this.bindInteractions();
+  }
+
+  get page(): number {
+    return this.currentPage;
+  }
+
+  get total(): number {
+    return this.numPages;
+  }
+
+  async openDocument(
+    numPages: number,
+    startPage: number,
+    viewMode: ViewMode,
+    zoomMode: ZoomMode,
+    customScale: number
+  ): Promise<void> {
+    this.docKind = 'pdf';
+    this.wordBlocks = [];
+    this.numPages = numPages;
+    this.currentPage = Math.max(1, Math.min(numPages, startPage));
+    this.currentLeafIndex = 0;
+    this.currentLeaves = [];
+    this.paginator.clearCache();
+    this.viewMode = viewMode;
+    this.zoomMode = zoomMode;
+    this.customScale = customScale;
+
+    await this.rebuildLayout(this.currentPage, 0, 'none');
+  }
+
+  openWordDocument(blocks: ReflowBlock[], startPage = 1): number {
+    this.docKind = 'word';
+    this.wordBlocks = blocks;
+    this.paginator.clearCache();
+    this.scrollEl.classList.remove('engine-pdf');
+    this.scrollEl.classList.add('book-paginated');
+    this.containerEl.className = 'pages-container reflow-mode';
+
+    const stage = this.ensureBookStage();
+    const box = this.measureReflowLeafBox(stage);
+    const settings = this.getSettings();
+    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+
+    const leaves = this.paginator.paginate(1, blocks, box.width, box.height, fontKey);
+    this.currentLeaves = leaves;
+    this.numPages = Math.max(1, leaves.length);
+    this.currentPage = Math.max(1, Math.min(this.numPages, startPage));
+    this.currentLeafIndex = this.currentPage - 1;
+
+    this.renderWordLeaf(this.currentLeafIndex, 'none');
+    return this.numPages;
+  }
+
+  clear(): void {
+    this.renderGeneration++;
+    this.finishPendingTurn();
+    this.observer?.disconnect();
+    this.observer = null;
+    this.slots.clear();
+    this.paginator.clearCache();
+    this.bookStageEl = null;
+    this.activeLeafEl = null;
+    this.containerEl.innerHTML = '';
+    this.docKind = 'pdf';
+    this.wordBlocks = [];
+    this.numPages = 0;
+    this.currentPage = 1;
+    this.currentLeafIndex = 0;
+    this.currentLeaves = [];
+    this.scrollEl.classList.remove('book-paginated', 'engine-pdf');
+  }
+
+  async refreshForSettingsChange(changedKeys: Array<keyof AppearanceSettings>): Promise<void> {
+    if (this.numPages === 0) return;
+
+    const settings = this.getSettings();
+    if (this.docKind === 'word') {
+      if (
+        changedKeys.includes('fontSize') ||
+        changedKeys.includes('fontFamily') ||
+        changedKeys.includes('lineHeight')
+      ) {
+        this.repaginateWordPreservingRatio();
+      }
+      return;
+    }
+
+    const needsFullRebuild =
+      changedKeys.includes('readingEngine') ||
+      changedKeys.includes('viewMode') ||
+      changedKeys.includes('zoomMode') ||
+      changedKeys.includes('customScale');
+
+    if (needsFullRebuild) {
+      this.viewMode = settings.viewMode;
+      this.zoomMode = settings.zoomMode;
+      this.customScale = settings.customScale;
+      await this.rebuildLayout(this.currentPage, 0, 'none');
+      return;
+    }
+
+    if (
+      settings.readingEngine === 'reflow' &&
+      (changedKeys.includes('fontSize') ||
+        changedKeys.includes('fontFamily') ||
+        changedKeys.includes('lineHeight'))
+    ) {
+      const ratio =
+        this.currentLeaves.length > 1
+          ? this.currentLeafIndex / Math.max(1, this.currentLeaves.length)
+          : 0;
+      this.paginator.clearCache();
+      await this.renderReflowPage(this.currentPage, ratio, 'none');
+    }
+  }
+
+  async goToPage(page: number, direction: TurnDirection = 'none'): Promise<void> {
+    if (this.numPages === 0) return;
+    const target = Math.max(1, Math.min(this.numPages, Math.round(page)));
+
+    if (this.docKind === 'word') {
+      const dir =
+        direction !== 'none'
+          ? direction
+          : target > this.currentPage
+            ? 'next'
+            : target < this.currentPage
+              ? 'prev'
+              : 'none';
+      this.renderWordLeaf(target - 1, dir);
+      return;
+    }
+
+    this.currentPage = target;
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow') {
+      await this.renderReflowPage(target, 0, direction);
+      return;
+    }
+
+    if (this.effectivePdfViewMode() === 'scroll') {
+      this.onPageChange(target, this.numPages, 0, 1);
+      const slot = this.slots.get(target);
+      if (slot) {
+        slot.sheet.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      } else {
+        await this.rebuildLayout(target, 0, 'none');
+      }
+    } else {
+      await this.rebuildLayout(target, 0, direction);
+    }
+  }
+
+  stepPage(delta: number): void {
+    if (this.numPages === 0) return;
+    const direction: TurnDirection = delta > 0 ? 'next' : 'prev';
+
+    if (this.docKind === 'word') {
+      const nextLeaf = this.currentLeafIndex + delta;
+      if (nextLeaf >= 0 && nextLeaf < this.numPages) {
+        this.renderWordLeaf(nextLeaf, direction);
+      }
+      return;
+    }
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow') {
+      if (delta > 0) {
+        if (this.currentLeafIndex + 1 < this.currentLeaves.length) {
+          void this.renderReflowPage(
+            this.currentPage,
+            this.currentLeafIndex + 1,
+            'next',
+            true
+          );
+          return;
+        }
+        if (this.currentPage < this.numPages) {
+          void this.renderReflowPage(this.currentPage + 1, 0, 'next', true);
+        }
+      } else {
+        if (this.currentLeafIndex > 0) {
+          void this.renderReflowPage(
+            this.currentPage,
+            this.currentLeafIndex - 1,
+            'prev',
+            true
+          );
+          return;
+        }
+        if (this.currentPage > 1) {
+          void this.renderReflowPage(this.currentPage - 1, 1, 'prev', false);
+        }
+      }
+      return;
+    }
+
+    if (this.effectivePdfViewMode() === 'spread') {
+      const pair = this.getSpreadPages(this.currentPage);
+      const next = delta > 0 ? pair[pair.length - 1] + 1 : Math.max(1, pair[0] - 2);
+      if (next !== this.currentPage && next >= 1 && next <= this.numPages) {
+        void this.goToPage(next, direction);
+      }
+      return;
+    }
+
+    const nextPage = this.currentPage + delta;
+    if (nextPage >= 1 && nextPage <= this.numPages) {
+      void this.goToPage(nextPage, direction);
+    }
+  }
+
+  adjustZoom(factor: number): void {
+    const settings = this.getSettings();
+    if (this.docKind === 'word' || settings.readingEngine === 'reflow') {
+      this.onAdjustFontSize(factor > 1 ? 1 : -1);
+      return;
+    }
+    const next = Math.max(0.45, Math.min(3.5, this.customScale * factor));
+    this.zoomMode = 'custom';
+    this.customScale = next;
+    void this.rebuildLayout(this.currentPage, 0, 'none');
+  }
+
+  private repaginateWordPreservingRatio(): void {
+    const ratio = this.numPages > 1 ? this.currentLeafIndex / Math.max(1, this.numPages) : 0;
+    const stage = this.ensureBookStage();
+    const box = this.measureReflowLeafBox(stage);
+    const settings = this.getSettings();
+    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+    this.paginator.clearCache();
+
+    const leaves = this.paginator.paginate(1, this.wordBlocks, box.width, box.height, fontKey);
+    this.currentLeaves = leaves;
+    this.numPages = Math.max(1, leaves.length);
+    const targetIdx = Math.max(0, Math.min(this.numPages - 1, Math.round(ratio * this.numPages)));
+    this.renderWordLeaf(targetIdx, 'none');
+  }
+
+  private renderWordLeaf(leafIdx: number, direction: TurnDirection): void {
+    this.ensureBookStage();
+    const safeIdx = Math.max(0, Math.min(Math.max(0, this.currentLeaves.length - 1), leafIdx));
+    this.currentLeafIndex = safeIdx;
+    this.currentPage = safeIdx + 1;
+
+    const leafEl = this.createLeafShell('reflow-leaf');
+    const column = document.createElement('div');
+    column.className = 'reflow-leaf-column';
+    const body = document.createElement('div');
+    body.className = 'reflow-leaf-body';
+
+    const leafData = this.currentLeaves[safeIdx];
+    if (!leafData || leafData.blocks.length === 0) {
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'reflow-empty-box';
+      const p = document.createElement('p');
+      p.textContent = t('wordEmptyDoc');
+      emptyBox.appendChild(p);
+      body.appendChild(emptyBox);
+    } else {
+      for (const block of leafData.blocks) {
+        if (block.kind === 'heading') {
+          const h = document.createElement('h2');
+          h.className = 'reflow-heading';
+          h.textContent = block.text;
+          body.appendChild(h);
+        } else if (block.kind === 'subheading') {
+          const h = document.createElement('h3');
+          h.className = 'reflow-subheading';
+          h.textContent = block.text;
+          body.appendChild(h);
+        } else {
+          const p = document.createElement('p');
+          p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
+          p.textContent = block.text;
+          body.appendChild(p);
+        }
+      }
+    }
+
+    column.append(body);
+    leafEl.appendChild(column);
+
+    this.mountLeafWithTurn(leafEl, direction);
+    this.onPageChange(this.currentPage, this.numPages, 0, 1);
+  }
+
+  private effectivePdfViewMode(): ViewMode {
+    if (this.viewMode === 'spread' && window.innerWidth < 900) {
+      return 'single';
+    }
+    return this.viewMode;
+  }
+
+  private ensureBookStage(): HTMLElement {
+    if (this.bookStageEl && this.bookStageEl.isConnected) {
+      return this.bookStageEl;
+    }
+
+    this.containerEl.innerHTML = '';
+    const stage = document.createElement('div');
+    stage.className = 'book-stage';
+    this.containerEl.appendChild(stage);
+
+    this.bookStageEl = stage;
+    this.activeLeafEl = null;
+    return stage;
+  }
+
+  private finishPendingTurn(): void {
+    if (this.activeTurnCleanup) {
+      const cleanup = this.activeTurnCleanup;
+      this.activeTurnCleanup = null;
+      cleanup();
+    }
+  }
+
+  private mountLeafWithTurn(nextLeaf: HTMLElement, direction: TurnDirection): void {
+    const stage = this.bookStageEl;
+    if (!stage) return;
+
+    this.finishPendingTurn();
+    const prevLeaf = this.activeLeafEl;
+
+    if (!prevLeaf || !prevLeaf.isConnected || direction === 'none') {
+      if (prevLeaf) prevLeaf.remove();
+      nextLeaf.classList.add('active-leaf');
+      stage.appendChild(nextLeaf);
+      this.activeLeafEl = nextLeaf;
+      return;
+    }
+
+    const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reducedMotion) {
+      prevLeaf.remove();
+      nextLeaf.classList.add('active-leaf');
+      stage.appendChild(nextLeaf);
+      this.activeLeafEl = nextLeaf;
+      return;
+    }
+
+    const curlOverlay = document.createElement('div');
+    curlOverlay.className = `page-curl-overlay ${direction === 'next' ? 'curl-next' : 'curl-prev'}`;
+    const curlFold = document.createElement('div');
+    curlFold.className = 'page-curl-fold';
+    curlOverlay.appendChild(curlFold);
+
+    if (direction === 'next') {
+      nextLeaf.classList.add('under-leaf');
+      stage.appendChild(nextLeaf);
+
+      prevLeaf.classList.remove('active-leaf', 'under-leaf');
+      prevLeaf.classList.add('peeling-next');
+      stage.appendChild(prevLeaf);
+      stage.appendChild(curlOverlay);
+
+      this.activeLeafEl = nextLeaf;
+
+      const finish = () => {
+        if (this.activeTurnCleanup === finish) {
+          this.activeTurnCleanup = null;
+        }
+        window.clearTimeout(fallbackTimer);
+        prevLeaf.removeEventListener('animationend', finish);
+        prevLeaf.remove();
+        curlOverlay.remove();
+        nextLeaf.classList.remove('under-leaf');
+        nextLeaf.classList.add('active-leaf');
+      };
+
+      const fallbackTimer = window.setTimeout(finish, 520);
+      prevLeaf.addEventListener('animationend', finish, { once: true });
+      this.activeTurnCleanup = finish;
+    } else {
+      prevLeaf.classList.remove('active-leaf');
+      prevLeaf.classList.add('under-leaf');
+
+      nextLeaf.classList.add('peeling-prev');
+      stage.appendChild(nextLeaf);
+      stage.appendChild(curlOverlay);
+
+      this.activeLeafEl = nextLeaf;
+
+      const finish = () => {
+        if (this.activeTurnCleanup === finish) {
+          this.activeTurnCleanup = null;
+        }
+        window.clearTimeout(fallbackTimer);
+        nextLeaf.removeEventListener('animationend', finish);
+        prevLeaf.remove();
+        curlOverlay.remove();
+        nextLeaf.classList.remove('peeling-prev');
+        nextLeaf.classList.add('active-leaf');
+      };
+
+      const fallbackTimer = window.setTimeout(finish, 500);
+      nextLeaf.addEventListener('animationend', finish, { once: true });
+      this.activeTurnCleanup = finish;
+    }
+  }
+
+  private async rebuildLayout(
+    targetPage: number,
+    targetLeafOrRatio = 0,
+    direction: TurnDirection = 'none'
+  ): Promise<void> {
+    const gen = ++this.renderGeneration;
+    this.observer?.disconnect();
+    this.observer = null;
+    this.slots.clear();
+
+    if (this.numPages === 0) {
+      this.containerEl.innerHTML = '';
+      return;
+    }
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow') {
+      this.scrollEl.classList.remove('engine-pdf');
+      this.scrollEl.classList.add('book-paginated');
+      this.containerEl.className = 'pages-container reflow-mode';
+      this.ensureBookStage();
+      await this.renderReflowPage(targetPage, targetLeafOrRatio, direction, false, gen);
+      return;
+    }
+
+    this.scrollEl.classList.add('engine-pdf');
+    const mode = this.effectivePdfViewMode();
+    if (mode === 'scroll') {
+      this.finishPendingTurn();
+      this.bookStageEl = null;
+      this.activeLeafEl = null;
+      this.containerEl.innerHTML = '';
+      this.scrollEl.classList.remove('book-paginated');
+      this.containerEl.className = 'pages-container pdf-mode mode-scroll';
+      await this.buildScrollLayout(targetPage, gen);
+    } else {
+      this.scrollEl.classList.add('book-paginated');
+      this.containerEl.className = `pages-container pdf-mode mode-${mode}`;
+      const isSpread = mode === 'spread';
+      this.ensureBookStage();
+      const pages = isSpread ? this.getSpreadPages(targetPage) : [targetPage];
+      await this.buildPaginatedPdfLeaf(pages, isSpread, direction, gen);
+    }
+  }
+
+  private measureReflowLeafBox(stage: HTMLElement): { width: number; height: number } {
+    const stageW = stage.clientWidth || window.innerWidth;
+    const stageH = stage.clientHeight || window.innerHeight;
+
+    const probeCol = document.createElement('div');
+    probeCol.className = 'reflow-leaf-column';
+    probeCol.style.position = 'fixed';
+    probeCol.style.visibility = 'hidden';
+    probeCol.style.pointerEvents = 'none';
+    probeCol.style.width = `${stageW}px`;
+    probeCol.style.height = `${stageH}px`;
+
+    const probeBody = document.createElement('div');
+    probeBody.className = 'reflow-leaf-body';
+    probeCol.append(probeBody);
+    document.body.appendChild(probeCol);
+
+    const bodyRect = probeBody.getBoundingClientRect();
+    probeCol.remove();
+
+    return {
+      width: Math.max(200, Math.floor(bodyRect.width)),
+      height: Math.max(160, Math.floor(bodyRect.height))
+    };
+  }
+
+  private createLeafShell(extraClass = ''): HTMLElement {
+    const leaf = document.createElement('div');
+    leaf.className = `book-leaf ${extraClass}`.trim();
+
+    const warmth = document.createElement('div');
+    warmth.className = 'paper-warmth-overlay';
+
+    const grain = document.createElement('div');
+    grain.className = 'paper-grain-overlay';
+
+    leaf.append(warmth, grain);
+    return leaf;
+  }
+
+  private async renderReflowPage(
+    pageNum: number,
+    leafIndexOrRatio = 0,
+    direction: TurnDirection = 'none',
+    isExactLeafIndex = false,
+    genOverride?: number
+  ): Promise<void> {
+    const gen = genOverride ?? ++this.renderGeneration;
+    this.scrollEl.scrollTop = 0;
+
+    const stage = this.ensureBookStage();
+    const data = await this.engine.extractPageFlowBlocks(pageNum);
+    if (gen !== this.renderGeneration) return;
+
+    this.currentPage = pageNum;
+    const settings = this.getSettings();
+    const box = this.measureReflowLeafBox(stage);
+    const fontKey = `${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+
+    const leafEl = this.createLeafShell('reflow-leaf');
+    const column = document.createElement('div');
+    column.className = 'reflow-leaf-column';
+    const body = document.createElement('div');
+    body.className = 'reflow-leaf-body';
+
+    if (data.isImageOnly) {
+      this.currentLeaves = [];
+      this.currentLeafIndex = 0;
+
+      const wrap = document.createElement('div');
+      wrap.className = 'reflow-image-wrap';
+
+      const dims = await this.engine.getPageDimensions(pageNum);
+      if (gen !== this.renderGeneration) return;
+
+      const wScale = (box.width - 8) / dims.width;
+      const hScale = (box.height - 32) / dims.height;
+      const scale = Math.max(0.28, Math.min(wScale, hScale, 2.2));
+
+      const sheet = this.createPageSheet(pageNum, dims.width * scale, dims.height * scale);
+      const canvas = sheet.querySelector('canvas')!;
+      const textLayer = sheet.querySelector<HTMLElement>('.textLayer');
+
+      wrap.appendChild(sheet);
+
+      const note = document.createElement('span');
+      note.className = 'reflow-image-note';
+      note.textContent = t('imagePageNotice');
+      wrap.appendChild(note);
+
+      body.appendChild(wrap);
+      column.append(body);
+      leafEl.appendChild(column);
+
+      this.mountLeafWithTurn(leafEl, direction);
+      this.onPageChange(pageNum, this.numPages, 0, 1);
+
+      await this.engine.renderPageToElements(
+        pageNum,
+        scale,
+        canvas,
+        textLayer,
+        () => gen === this.renderGeneration
+      );
+    } else if (data.blocks.length === 0) {
+      this.currentLeaves = [];
+      this.currentLeafIndex = 0;
+
+      const emptyBox = document.createElement('div');
+      emptyBox.className = 'reflow-empty-box';
+      const p = document.createElement('p');
+      p.textContent = t('emptyPageText');
+      const switchBtn = document.createElement('button');
+      switchBtn.type = 'button';
+      switchBtn.className = 'secondary-btn small';
+      switchBtn.textContent = t('switchToPdfBtn');
+      switchBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onToggleEngine();
+      });
+      emptyBox.append(p, switchBtn);
+      body.appendChild(emptyBox);
+
+      column.append(body);
+      leafEl.appendChild(column);
+
+      this.mountLeafWithTurn(leafEl, direction);
+      this.onPageChange(pageNum, this.numPages, 0, 1);
+    } else {
+      const leaves = this.paginator.paginate(pageNum, data.blocks, box.width, box.height, fontKey);
+      this.currentLeaves = leaves;
+
+      let targetLeafIdx = 0;
+      if (isExactLeafIndex) {
+        targetLeafIdx = Math.max(0, Math.min(leaves.length - 1, Math.round(leafIndexOrRatio)));
+      } else if (leafIndexOrRatio >= 1) {
+        targetLeafIdx = leaves.length - 1;
+      } else if (leafIndexOrRatio > 0) {
+        targetLeafIdx = Math.min(leaves.length - 1, Math.round(leafIndexOrRatio * leaves.length));
+      }
+
+      this.currentLeafIndex = targetLeafIdx;
+      const chosenLeaf = leaves[targetLeafIdx];
+
+      for (const block of chosenLeaf.blocks) {
+        if (block.kind === 'heading') {
+          const h = document.createElement('h2');
+          h.className = 'reflow-heading';
+          h.textContent = block.text;
+          body.appendChild(h);
+        } else if (block.kind === 'subheading') {
+          const h = document.createElement('h3');
+          h.className = 'reflow-subheading';
+          h.textContent = block.text;
+          body.appendChild(h);
+        } else {
+          const p = document.createElement('p');
+          p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
+          p.textContent = block.text;
+          body.appendChild(p);
+        }
+      }
+
+      column.append(body);
+      leafEl.appendChild(column);
+
+      this.mountLeafWithTurn(leafEl, direction);
+      this.onPageChange(pageNum, this.numPages, targetLeafIdx, leaves.length);
+    }
+
+    if (pageNum < this.numPages) {
+      void this.engine.extractPageFlowBlocks(pageNum + 1);
+    }
+  }
+
+  private async computeScaleForPage(
+    pageNum: number,
+    spreadCount = 1,
+    fitBox?: { width: number; height: number }
+  ): Promise<number> {
+    if (this.zoomMode === 'custom') {
+      return this.customScale;
+    }
+
+    const dims = await this.engine.getPageDimensions(pageNum);
+    const stageWidth = fitBox
+      ? fitBox.width
+      : Math.max(260, (this.scrollEl.clientWidth || window.innerWidth) - 28);
+    const stageHeight = fitBox
+      ? fitBox.height
+      : Math.max(260, (this.scrollEl.clientHeight || window.innerHeight) - 36);
+
+    if (this.zoomMode === 'fit-page') {
+      const wScale = stageWidth / spreadCount / dims.width;
+      const hScale = stageHeight / dims.height;
+      return Math.max(0.28, Math.min(wScale, hScale, 2.3));
+    }
+
+    const maxReadableWidth = spreadCount === 2 ? stageWidth : Math.min(stageWidth, 940);
+    return Math.max(0.28, Math.min(maxReadableWidth / spreadCount / dims.width, 2.5));
+  }
+
+  private createPageSheet(
+    pageNum: number,
+    width: number,
+    height: number,
+    extraClass = ''
+  ): HTMLElement {
+    const sheet = document.createElement('div');
+    sheet.className = `page-sheet ${extraClass}`.trim();
+    sheet.dataset.page = String(pageNum);
+    sheet.style.width = `${width}px`;
+    sheet.style.height = `${height}px`;
+
+    const canvas = document.createElement('canvas');
+    canvas.className = 'pdf-canvas';
+    canvas.style.width = `${width}px`;
+    canvas.style.height = `${height}px`;
+
+    const warmth = document.createElement('div');
+    warmth.className = 'paper-warmth-overlay';
+
+    const grain = document.createElement('div');
+    grain.className = 'paper-grain-overlay';
+
+    const textLayer = document.createElement('div');
+    textLayer.className = 'textLayer';
+
+    sheet.append(canvas, warmth, grain, textLayer);
+    return sheet;
+  }
+
+  private async buildPaginatedPdfLeaf(
+    pages: number[],
+    isSpread: boolean,
+    direction: TurnDirection,
+    gen: number
+  ): Promise<void> {
+    const stage = this.ensureBookStage();
+    const stageW = stage.clientWidth || window.innerWidth;
+    const stageH = stage.clientHeight || window.innerHeight;
+    const fitBox = {
+      width: Math.max(240, stageW - 24),
+      height: Math.max(240, stageH - 36)
+    };
+
+    const scale = await this.computeScaleForPage(pages[0], pages.length, fitBox);
+    if (gen !== this.renderGeneration) return;
+    this.customScale = scale;
+
+    const leaf = this.createLeafShell(isSpread ? 'pdf-leaf is-spread' : 'pdf-leaf');
+    const inner = document.createElement('div');
+    inner.className = 'pdf-leaf-inner';
+
+    const row = document.createElement('div');
+    row.className = isSpread && pages.length === 2 ? 'spread-row' : 'single-row';
+
+    const slotsToRender: PageSlot[] = [];
+    for (let i = 0; i < pages.length; i++) {
+      const p = pages[i];
+      const dims = await this.engine.getPageDimensions(p);
+      if (gen !== this.renderGeneration) return;
+
+      const extraClass =
+        isSpread && pages.length === 2 ? (i === 0 ? 'left-page' : 'right-page') : '';
+      const sheet = this.createPageSheet(p, dims.width * scale, dims.height * scale, extraClass);
+      const canvas = sheet.querySelector('canvas')!;
+      const textLayer = sheet.querySelector<HTMLElement>('.textLayer')!;
+      const slot: PageSlot = { page: p, sheet, canvas, textLayer, renderedScale: null };
+      this.slots.set(p, slot);
+      slotsToRender.push(slot);
+      row.appendChild(sheet);
+    }
+
+    inner.appendChild(row);
+    leaf.appendChild(inner);
+
+    this.mountLeafWithTurn(leaf, direction);
+    this.onPageChange(this.currentPage, this.numPages, 0, 1);
+
+    for (const slot of slotsToRender) {
+      await this.ensureSlotRendered(slot, scale, gen);
+    }
+  }
+
+  private async buildScrollLayout(targetPage: number, gen: number): Promise<void> {
+    const scale = await this.computeScaleForPage(1, 1);
+    if (gen !== this.renderGeneration) return;
+    this.customScale = scale;
+
+    const baseDims = await this.engine.getPageDimensions(1);
+    if (gen !== this.renderGeneration) return;
+
+    const fragment = document.createDocumentFragment();
+    for (let page = 1; page <= this.numPages; page++) {
+      const sheet = this.createPageSheet(page, baseDims.width * scale, baseDims.height * scale);
+      const canvas = sheet.querySelector('canvas')!;
+      const textLayer = sheet.querySelector<HTMLElement>('.textLayer')!;
+      this.slots.set(page, { page, sheet, canvas, textLayer, renderedScale: null });
+      fragment.appendChild(sheet);
+    }
+
+    this.containerEl.appendChild(fragment);
+
+    const targetSlot = this.slots.get(targetPage);
+    if (targetSlot) {
+      targetSlot.sheet.scrollIntoView({ block: 'start' });
+    }
+
+    this.observer = new IntersectionObserver(
+      (entries) => {
+        if (gen !== this.renderGeneration) return;
+        for (const entry of entries) {
+          const sheet = entry.target as HTMLElement;
+          const pageNum = Number(sheet.dataset.page);
+          const slot = this.slots.get(pageNum);
+          if (!slot) continue;
+
+          if (entry.isIntersecting) {
+            void this.ensureSlotRendered(slot, scale, gen);
+          }
+        }
+        this.releaseFarCanvases();
+      },
+      { root: this.scrollEl, rootMargin: '700px 0px' }
+    );
+
+    for (const slot of this.slots.values()) {
+      this.observer.observe(slot.sheet);
+    }
+
+    this.onPageChange(targetPage, this.numPages, 0, 1);
+  }
+
+  private async ensureSlotRendered(slot: PageSlot, scale: number, gen: number): Promise<void> {
+    if (slot.renderedScale === scale) return;
+    slot.renderedScale = scale;
+
+    const dims = await this.engine.getPageDimensions(slot.page);
+    if (gen !== this.renderGeneration) return;
+
+    const w = dims.width * scale;
+    const h = dims.height * scale;
+    slot.sheet.style.width = `${w}px`;
+    slot.sheet.style.height = `${h}px`;
+
+    await this.engine.renderPageToElements(
+      slot.page,
+      scale,
+      slot.canvas,
+      slot.textLayer,
+      () => gen === this.renderGeneration && slot.renderedScale === scale
+    );
+  }
+
+  private releaseFarCanvases(): void {
+    for (const slot of this.slots.values()) {
+      if (Math.abs(slot.page - this.currentPage) > 6 && slot.renderedScale !== null) {
+        this.engine.cancelCanvasRender(slot.canvas);
+        slot.canvas.width = 0;
+        slot.canvas.height = 0;
+        slot.textLayer.innerHTML = '';
+        slot.renderedScale = null;
+      }
+    }
+  }
+
+  private getSpreadPages(page: number): number[] {
+    if (page <= 1) return [1];
+    const left = page % 2 === 0 ? page : page - 1;
+    const pages = [left];
+    if (left + 1 <= this.numPages) pages.push(left + 1);
+    return pages;
+  }
+
+  private bindInteractions(): void {
+    this.scrollEl.addEventListener('scroll', () => {
+      if (
+        this.docKind !== 'pdf' ||
+        this.getSettings().readingEngine !== 'pdf' ||
+        this.effectivePdfViewMode() !== 'scroll'
+      ) {
+        return;
+      }
+      if (this.scrollTrackRaf !== null) return;
+      this.scrollTrackRaf = window.requestAnimationFrame(() => {
+        this.scrollTrackRaf = null;
+        this.detectVisiblePage();
+      });
+    });
+
+    this.resizeObserver = new ResizeObserver(() => {
+      if (this.numPages === 0) return;
+      if (this.resizeDebounce !== null) window.clearTimeout(this.resizeDebounce);
+      this.resizeDebounce = window.setTimeout(() => {
+        if (this.docKind === 'word') {
+          this.repaginateWordPreservingRatio();
+          return;
+        }
+        const settings = this.getSettings();
+        if (settings.readingEngine === 'reflow') {
+          const ratio =
+            this.currentLeaves.length > 1
+              ? this.currentLeafIndex / Math.max(1, this.currentLeaves.length)
+              : 0;
+          void this.renderReflowPage(this.currentPage, ratio, 'none');
+        } else if (this.zoomMode !== 'custom') {
+          void this.rebuildLayout(this.currentPage, 0, 'none');
+        }
+      }, 120);
+    });
+    this.resizeObserver.observe(this.scrollEl);
+
+    let downX = 0;
+    let downY = 0;
+    this.scrollEl.addEventListener('pointerdown', (e) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    });
+
+    this.scrollEl.addEventListener('click', (e) => {
+      if (this.numPages === 0 || this.isPinching) return;
+      const target = e.target as HTMLElement;
+      if (target.closest('button, a, input')) return;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
+
+      const sel = window.getSelection();
+      if (sel && sel.toString().trim().length > 0) return;
+
+      const settings = this.getSettings();
+      const isPaginated =
+        this.docKind === 'word' ||
+        settings.readingEngine === 'reflow' ||
+        this.effectivePdfViewMode() !== 'scroll';
+
+      if (this.docKind === 'pdf' && settings.readingEngine === 'pdf') {
+        const now = Date.now();
+        if (e.pointerType === 'touch' && now - this.lastTapTime < 280) {
+          this.lastTapTime = 0;
+          if (this.zoomMode === 'custom') {
+            this.zoomMode = 'fit-page';
+          } else {
+            this.zoomMode = 'custom';
+            this.customScale = Math.min(2.4, this.customScale * 1.55);
+          }
+          void this.rebuildLayout(this.currentPage, 0, 'none');
+          return;
+        }
+        this.lastTapTime = now;
+      }
+
+      if (isPaginated) {
+        const rect = this.scrollEl.getBoundingClientRect();
+        const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
+        if (relX <= 0.3) {
+          this.stepPage(-1);
+          return;
+        }
+        if (relX >= 0.7) {
+          this.stepPage(1);
+          return;
+        }
+      }
+    });
+
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let swipeTracking = false;
+
+    this.scrollEl.addEventListener(
+      'touchstart',
+      (e) => {
+        if (
+          e.touches.length === 2 &&
+          this.docKind === 'pdf' &&
+          this.getSettings().readingEngine === 'pdf'
+        ) {
+          this.isPinching = true;
+          this.pinchStartDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          this.pinchBaseScale = this.customScale;
+          swipeTracking = false;
+        } else if (e.touches.length === 1) {
+          swipeStartX = e.touches[0].clientX;
+          swipeStartY = e.touches[0].clientY;
+          swipeTracking = true;
+        }
+      },
+      { passive: true }
+    );
+
+    this.scrollEl.addEventListener(
+      'touchmove',
+      (e) => {
+        if (this.isPinching && e.touches.length === 2) {
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          if (this.pinchStartDist > 0) {
+            const ratio = dist / this.pinchStartDist;
+            this.containerEl.style.transform = `scale(${Math.max(0.6, Math.min(2.2, ratio))})`;
+            this.containerEl.style.transformOrigin = 'center center';
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    this.scrollEl.addEventListener(
+      'touchend',
+      (e) => {
+        if (this.isPinching && e.touches.length < 2) {
+          const match = /scale\(([^)]+)\)/.exec(this.containerEl.style.transform);
+          this.containerEl.style.transform = '';
+          this.isPinching = false;
+          if (match) {
+            const ratio = Number(match[1]);
+            if (Number.isFinite(ratio) && Math.abs(ratio - 1) > 0.08) {
+              this.zoomMode = 'custom';
+              this.customScale = Math.max(0.45, Math.min(3.5, this.pinchBaseScale * ratio));
+              void this.rebuildLayout(this.currentPage, 0, 'none');
+            }
+          }
+          return;
+        }
+
+        if (swipeTracking && e.changedTouches.length === 1) {
+          swipeTracking = false;
+          const dx = e.changedTouches[0].clientX - swipeStartX;
+          const dy = e.changedTouches[0].clientY - swipeStartY;
+          const settings = this.getSettings();
+          const allowSwipe =
+            this.docKind === 'word' ||
+            settings.readingEngine === 'reflow' ||
+            this.effectivePdfViewMode() !== 'scroll';
+          if (allowSwipe && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+            const sel = window.getSelection();
+            if (!sel || sel.toString().length === 0) {
+              this.stepPage(dx < 0 ? 1 : -1);
+            }
+          }
+        }
+      },
+      { passive: true }
+    );
+
+    this.scrollEl.addEventListener(
+      'wheel',
+      (e) => {
+        if (e.ctrlKey || e.metaKey) {
+          e.preventDefault();
+          this.adjustZoom(e.deltaY < 0 ? 1.12 : 0.89);
+        }
+      },
+      { passive: false }
+    );
+
+    window.addEventListener('keydown', (e) => {
+      if (this.numPages === 0) return;
+      const active = document.activeElement;
+      const inInput =
+        active &&
+        (active.tagName === 'INPUT' ||
+          active.tagName === 'TEXTAREA' ||
+          (active as HTMLElement).isContentEditable);
+
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f') {
+        if (this.docKind === 'pdf') {
+          e.preventDefault();
+          this.onRequestSearch();
+        }
+        return;
+      }
+
+      if (inInput) return;
+
+      switch (e.key) {
+        case 'ArrowRight':
+        case 'PageDown':
+          e.preventDefault();
+          this.stepPage(1);
+          break;
+        case 'ArrowLeft':
+        case 'PageUp':
+          e.preventDefault();
+          this.stepPage(-1);
+          break;
+        case ' ':
+          e.preventDefault();
+          this.stepPage(e.shiftKey ? -1 : 1);
+          break;
+        case '+':
+        case '=':
+          e.preventDefault();
+          this.adjustZoom(1.12);
+          break;
+        case '-':
+        case '_':
+          e.preventDefault();
+          this.adjustZoom(0.89);
+          break;
+        case 'h':
+        case 'H':
+        case 'm':
+        case 'M':
+          e.preventDefault();
+          this.onToggleImmersive();
+          break;
+        case 'b':
+        case 'B':
+          e.preventDefault();
+          this.onRequestMarkStopped();
+          break;
+        case 'f':
+        case 'F':
+          e.preventDefault();
+          this.onRequestFullscreen();
+          break;
+        default:
+          break;
+      }
+    });
+
+    this.stageEl.setAttribute('aria-live', 'off');
+  }
+
+  private detectVisiblePage(): void {
+    const viewMid = this.scrollEl.scrollTop + this.scrollEl.clientHeight * 0.35;
+    let bestPage = this.currentPage;
+    let bestDist = Infinity;
+
+    for (const slot of this.slots.values()) {
+      const top = slot.sheet.offsetTop;
+      const bottom = top + slot.sheet.offsetHeight;
+      if (viewMid >= top && viewMid <= bottom) {
+        bestPage = slot.page;
+        break;
+      }
+      const dist = Math.abs(top - viewMid);
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestPage = slot.page;
+      }
+    }
+
+    if (bestPage !== this.currentPage) {
+      this.currentPage = bestPage;
+      this.onPageChange(bestPage, this.numPages, 0, 1);
+    }
+  }
+}

@@ -1,0 +1,1186 @@
+import '@fontsource/literata/latin-400.css';
+import '@fontsource/literata/latin-700.css';
+import '@fontsource/literata/latin-400-italic.css';
+import '@fontsource/eb-garamond/latin-400.css';
+import '@fontsource/eb-garamond/latin-700.css';
+import '@fontsource/eb-garamond/latin-400-italic.css';
+import '@fontsource/inter/latin-400.css';
+import '@fontsource/inter/latin-600.css';
+import '@fontsource/inter/latin-700.css';
+import '@fontsource/atkinson-hyperlegible/latin-400.css';
+import '@fontsource/atkinson-hyperlegible/latin-700.css';
+import '@fontsource/atkinson-hyperlegible/latin-400-italic.css';
+import './styles/main.css';
+
+import { inspectExcelMetadata, renderExcelViewer } from './docEngines/excelEngine';
+import { extractWordDocument } from './docEngines/wordEngine';
+import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
+import { DriveSyncService } from './driveSync';
+import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
+import { PdfEngine } from './pdfEngine';
+import {
+  buildBookId,
+  deleteArchivedBook,
+  detectDocFormat,
+  formatBytes,
+  getArchivedBook,
+  getLastActiveBookId,
+  listArchivedBooks,
+  loadBookProgress,
+  loadSettings,
+  saveArchivedBook,
+  saveBookProgress,
+  saveSettings,
+  setBookDriveFileId,
+  setLastActiveBookId,
+  updateBookProgressInDb
+} from './storage';
+import type { BookMeta, BookProgress, DocFormat, ShelfFilter, StoredBook } from './types';
+import { AppearanceController } from './ui/appearance';
+import { ReaderController } from './ui/reader';
+import { SearchController } from './ui/search';
+import { SidebarController } from './ui/sidebar';
+
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
+}
+
+interface LaunchQueueConsumer {
+  files: Array<{ getFile: () => Promise<File> }>;
+}
+
+declare global {
+  interface Window {
+    launchQueue?: {
+      setConsumer: (cb: (params: LaunchQueueConsumer) => void) => void;
+    };
+  }
+}
+
+function formatDisplayTitle(fileName: string): string {
+  return fileName
+    .replace(/\.(pdf|xml|docx|xlsx|xls|csv)$/i, '')
+    .replace(/_/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+class FolioApp {
+  private pdfEngine = new PdfEngine();
+  private driveSync = new DriveSyncService();
+  private appearance: AppearanceController;
+  private reader: ReaderController;
+  private sidebar: SidebarController;
+  private search: SearchController;
+
+  private activeBookId: string | null = null;
+  private activeBookFormat: DocFormat | null = null;
+  private activeDriveFileId: string | undefined = undefined;
+  private activeProgress: BookProgress = { lastPage: 1, markedPage: null, bookmarks: [] };
+  private activeStructuredCleanup: (() => void) | null = null;
+
+  private activeFilter: ShelfFilter = 'all';
+  private libraryQuery = '';
+
+  private deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
+  private toastTimer: number | null = null;
+  private dbSaveTimer: number | null = null;
+  private driveProgressTimer: number | null = null;
+
+  // DOM references
+  private libraryView = document.getElementById('library-view')!;
+  private readerScroll = document.getElementById('reader-scroll')!;
+  private docViewerHost = document.getElementById('doc-viewer-host')!;
+  private progressTrack = document.getElementById('progress-track')!;
+  private progressBar = document.getElementById('progress-bar')!;
+  private docMeta = document.getElementById('doc-meta')!;
+  private docTitle = document.getElementById('doc-title')!;
+  private bottomPageLabel = document.getElementById('b-page-label')!;
+  private appearanceBtnLabel = document.getElementById('appearance-btn-label')!;
+  private bookmarkBtn = document.getElementById('btn-bookmark')!;
+  private fileInput = document.getElementById('file-input') as HTMLInputElement;
+  private dropOverlay = document.getElementById('drop-overlay')!;
+  private toastEl = document.getElementById('toast')!;
+
+  private shelfToolbar = document.getElementById('shelf-toolbar')!;
+  private shelfTabs = document.getElementById('shelf-tabs')!;
+  private shelfGrid = document.getElementById('shelf-grid')!;
+  private shelfEmpty = document.getElementById('shelf-empty')!;
+  private shelfEmptyTitle = document.getElementById('shelf-empty-title')!;
+  private shelfEmptyDesc = document.getElementById('shelf-empty-desc')!;
+  private shelfEmptyActions = document.getElementById('shelf-empty-actions')!;
+  private shelfCount = document.getElementById('shelf-count')!;
+  private librarySearch = document.getElementById('library-search') as HTMLInputElement;
+
+  private installModal = document.getElementById('install-modal')!;
+  private installBackdrop = document.getElementById('install-backdrop')!;
+
+  // Drive DOM references
+  private btnDriveSync = document.getElementById('btn-drive-sync')!;
+  private driveBtnLabel = document.getElementById('drive-btn-label')!;
+  private driveModal = document.getElementById('drive-modal')!;
+  private driveBackdrop = document.getElementById('drive-backdrop')!;
+  private driveStatusBox = document.getElementById('drive-status-box')!;
+  private driveConnectedEmail = document.getElementById('drive-connected-email')!;
+  private driveClientIdBox = document.getElementById('drive-clientid-box')!;
+  private inputDriveClientId = document.getElementById('input-drive-clientid') as HTMLInputElement;
+  private btnDriveConnect = document.getElementById('btn-drive-connect')!;
+  private btnDriveSyncNow = document.getElementById('btn-drive-sync-now')!;
+  private btnDriveDisconnect = document.getElementById('btn-drive-disconnect')!;
+
+  constructor() {
+    applyStaticTranslations();
+    document.documentElement.lang = getLocale();
+    document.title = t('appTitle');
+
+    const initialSettings = loadSettings();
+
+    this.appearance = new AppearanceController({
+      initial: initialSettings,
+      onChange: (next, changedKeys) => {
+        saveSettings(next);
+        void this.reader.refreshForSettingsChange(changedKeys);
+      }
+    });
+
+    this.sidebar = new SidebarController({
+      engine: this.pdfEngine,
+      onJumpToPage: (page) => void this.reader.goToPage(page),
+      onToggleBookmark: (page) => this.toggleBookmarkForPage(page)
+    });
+
+    this.search = new SearchController({
+      engine: this.pdfEngine,
+      onJumpToPage: (page) => void this.reader.goToPage(page)
+    });
+
+    this.reader = new ReaderController({
+      engine: this.pdfEngine,
+      getSettings: () => this.appearance.current,
+      onPageChange: (page, numPages, leafIndex, totalLeaves) =>
+        this.handlePageChange(page, numPages, leafIndex, totalLeaves),
+      onToggleImmersive: () => this.toggleImmersive(),
+      onAdjustFontSize: (delta) => {
+        this.appearance.adjustFontSize(delta);
+        this.showToast(`${this.appearance.current.fontSize}px`);
+      },
+      onToggleEngine: () => this.toggleReadingEngine(),
+      onRequestSearch: () => this.search.open(),
+      onRequestMarkStopped: () => this.markCurrentPageAsStopped(),
+      onRequestFullscreen: () => void this.toggleFullscreen()
+    });
+
+    this.bindGlobalEvents();
+    this.syncDriveUi();
+    this.registerServiceWorker();
+    this.setupOsLaunchIntegrations();
+    void this.refreshLibrary();
+
+    onLocaleChange(() => {
+      this.appearance.refreshTranslations();
+      this.syncDriveUi();
+      void this.refreshLibrary();
+    });
+  }
+
+  private bindGlobalEvents(): void {
+    const triggerPick = () => this.fileInput.click();
+    document.getElementById('btn-open-file')!.addEventListener('click', triggerPick);
+    document.getElementById('btn-welcome-open')!.addEventListener('click', triggerPick);
+
+    this.fileInput.addEventListener('change', () => {
+      const files = Array.from(this.fileInput.files ?? []);
+      this.fileInput.value = '';
+      if (files.length > 0) {
+        void this.importFiles(files);
+      }
+    });
+
+    this.shelfTabs.querySelectorAll<HTMLButtonElement>('.shelf-tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const filter = (btn.dataset.filter as ShelfFilter) || 'all';
+        this.activeFilter = filter;
+        this.shelfTabs.querySelectorAll('.shelf-tab').forEach((b) => {
+          b.classList.toggle('active', b === btn);
+        });
+        void this.refreshLibrary();
+      });
+    });
+
+    this.librarySearch.addEventListener('input', () => {
+      this.libraryQuery = this.librarySearch.value;
+      void this.refreshLibrary();
+    });
+
+    document.getElementById('btn-back-library')!.addEventListener('click', () => {
+      this.closeBookToLibrary();
+    });
+
+    this.bookmarkBtn.addEventListener('click', () => this.markCurrentPageAsStopped());
+
+    document.getElementById('btn-fullscreen')!.addEventListener('click', () => {
+      void this.toggleFullscreen();
+    });
+
+    document.getElementById('b-btn-size-down')!.addEventListener('click', () => {
+      if (this.activeBookFormat === 'word' || this.appearance.current.readingEngine === 'reflow') {
+        this.appearance.adjustFontSize(-1);
+        this.showToast(`${this.appearance.current.fontSize}px`);
+      } else {
+        this.reader.adjustZoom(0.89);
+      }
+    });
+    document.getElementById('b-btn-size-up')!.addEventListener('click', () => {
+      if (this.activeBookFormat === 'word' || this.appearance.current.readingEngine === 'reflow') {
+        this.appearance.adjustFontSize(1);
+        this.showToast(`${this.appearance.current.fontSize}px`);
+      } else {
+        this.reader.adjustZoom(1.12);
+      }
+    });
+    document.getElementById('b-btn-page-jump')!.addEventListener('click', () => {
+      const total = this.reader.total;
+      if (!total) return;
+      const raw = window.prompt(t('jumpPrompt', { total }), String(this.reader.page));
+      if (!raw) return;
+      const num = Number(raw.trim());
+      if (Number.isFinite(num) && num >= 1 && num <= total) {
+        void this.reader.goToPage(num);
+      }
+    });
+
+    const btnBrandMenu = document.getElementById('btn-brand-menu')!;
+    const brandMenuPanel = document.getElementById('brand-menu-panel')!;
+    const brandMenuBackdrop = document.getElementById('brand-menu-backdrop')!;
+
+    const closeBrandMenu = () => {
+      brandMenuPanel.hidden = true;
+      brandMenuBackdrop.hidden = true;
+      btnBrandMenu.setAttribute('aria-expanded', 'false');
+    };
+
+    btnBrandMenu.addEventListener('click', () => {
+      const opening = brandMenuPanel.hidden;
+      brandMenuPanel.hidden = !opening;
+      brandMenuBackdrop.hidden = !opening;
+      btnBrandMenu.setAttribute('aria-expanded', String(opening));
+    });
+    brandMenuBackdrop.addEventListener('click', closeBrandMenu);
+
+    // PWA Install prompt + modal (desktop header + Folio hamburger menu)
+    window.addEventListener('beforeinstallprompt', (e) => {
+      e.preventDefault();
+      this.deferredInstallPrompt = e as BeforeInstallPromptEvent;
+    });
+
+    const handleInstallClick = async () => {
+      closeBrandMenu();
+      if (this.deferredInstallPrompt) {
+        await this.deferredInstallPrompt.prompt();
+        const choice = await this.deferredInstallPrompt.userChoice;
+        if (choice.outcome === 'accepted') {
+          this.deferredInstallPrompt = null;
+        }
+        return;
+      }
+      this.installModal.hidden = false;
+      this.installBackdrop.hidden = false;
+    };
+    document.getElementById('btn-install-app')!.addEventListener('click', handleInstallClick);
+    document.getElementById('btn-install-app-menu')!.addEventListener('click', handleInstallClick);
+
+    const closeInstall = () => {
+      this.installModal.hidden = true;
+      this.installBackdrop.hidden = true;
+    };
+    document.getElementById('btn-install-close')!.addEventListener('click', closeInstall);
+    this.installBackdrop.addEventListener('click', closeInstall);
+
+    // Google Drive Modal
+    const openDriveModal = () => {
+      closeBrandMenu();
+      this.syncDriveUi();
+      this.driveModal.hidden = false;
+      this.driveBackdrop.hidden = false;
+    };
+    const closeDriveModal = () => {
+      this.driveModal.hidden = true;
+      this.driveBackdrop.hidden = true;
+    };
+    this.btnDriveSync.addEventListener('click', openDriveModal);
+    document.getElementById('btn-drive-close')!.addEventListener('click', closeDriveModal);
+    this.driveBackdrop.addEventListener('click', closeDriveModal);
+
+    this.inputDriveClientId.addEventListener('change', () => {
+      this.driveSync.setClientId(this.inputDriveClientId.value);
+    });
+
+    this.btnDriveConnect.addEventListener('click', async () => {
+      if (!this.driveSync.hasEnvClientId()) {
+        this.driveSync.setClientId(this.inputDriveClientId.value);
+      }
+      if (!this.driveSync.getClientId()) {
+        this.showToast(t('driveNeedClientIdToast'));
+        this.inputDriveClientId.focus();
+        return;
+      }
+      try {
+        this.driveBtnLabel.textContent = t('driveSyncing');
+        await this.driveSync.connect();
+        this.syncDriveUi();
+        await this.runFullDriveSync();
+        closeDriveModal();
+      } catch {
+        this.syncDriveUi();
+        this.showToast(t('driveErrorToast'));
+      }
+    });
+
+    this.btnDriveSyncNow.addEventListener('click', async () => {
+      await this.runFullDriveSync();
+    });
+
+    this.btnDriveDisconnect.addEventListener('click', () => {
+      this.driveSync.disconnect();
+      this.syncDriveUi();
+      closeDriveModal();
+    });
+
+    // Drag & Drop multi-format
+    let dragDepth = 0;
+    window.addEventListener('dragenter', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        dragDepth++;
+        this.dropOverlay.hidden = false;
+      }
+    });
+    window.addEventListener('dragleave', () => {
+      dragDepth = Math.max(0, dragDepth - 1);
+      if (dragDepth === 0) this.dropOverlay.hidden = true;
+    });
+    window.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) {
+        e.preventDefault();
+      }
+    });
+    window.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dragDepth = 0;
+      this.dropOverlay.hidden = true;
+      const files = Array.from(e.dataTransfer?.files ?? []).filter(
+        (f) => detectDocFormat(f.name, f.type) !== null
+      );
+      if (files.length > 0) {
+        void this.importFiles(files);
+      } else if ((e.dataTransfer?.files?.length ?? 0) > 0) {
+        this.showToast(t('unsupportedFormatToast'));
+      }
+    });
+
+    window.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      if (!brandMenuPanel.hidden) {
+        closeBrandMenu();
+      } else if (!this.driveModal.hidden) {
+        closeDriveModal();
+      } else if (!this.installModal.hidden) {
+        closeInstall();
+      } else if (this.appearance.isOpen()) {
+        this.appearance.close();
+      } else if (this.search.isOpen()) {
+        this.search.close();
+      } else if (this.sidebar.isOpen()) {
+        this.sidebar.close();
+      }
+    });
+  }
+
+  private syncDriveUi(): void {
+    const connected = this.driveSync.isConnected();
+    const hasEnv = this.driveSync.hasEnvClientId();
+
+    this.btnDriveSync.classList.toggle('connected', connected);
+    this.driveBtnLabel.textContent = connected ? t('driveConnected') : t('driveBtn');
+
+    this.driveStatusBox.hidden = !connected;
+    this.driveConnectedEmail.textContent =
+      this.driveSync.getUserEmail() || t('driveConnected');
+
+    this.driveClientIdBox.hidden = connected || hasEnv;
+    if (!hasEnv) {
+      this.inputDriveClientId.value = this.driveSync.getClientId();
+    }
+
+    this.btnDriveConnect.hidden = connected;
+    this.btnDriveSyncNow.hidden = !connected;
+    this.btnDriveDisconnect.hidden = !connected;
+  }
+
+  private async runFullDriveSync(): Promise<void> {
+    if (!this.driveSync.isConnected()) return;
+    this.driveBtnLabel.textContent = t('driveSyncing');
+    try {
+      const localBooks = await listArchivedBooks();
+      const result = await this.driveSync.syncLibrary(
+        localBooks,
+        (id) => getArchivedBook(id),
+        async (name, mime, buffer, driveFileId, lastPage, markedPage) => {
+          const fmt = detectDocFormat(name, mime);
+          if (!fmt) return;
+          const id = buildBookId(name, buffer.byteLength);
+          await this.archiveDocument(
+            id,
+            name,
+            buffer.byteLength,
+            fmt,
+            buffer,
+            false,
+            driveFileId,
+            lastPage,
+            markedPage
+          );
+        },
+        async (localId, driveFileId) => {
+          await setBookDriveFileId(localId, driveFileId);
+        }
+      );
+      this.showToast(
+        t('driveSyncedToast', { down: result.downloaded, up: result.uploaded })
+      );
+      await this.refreshLibrary();
+    } catch {
+      this.showToast(t('driveErrorToast'));
+    } finally {
+      this.syncDriveUi();
+    }
+  }
+
+  private setupOsLaunchIntegrations(): void {
+    if (window.launchQueue?.setConsumer) {
+      window.launchQueue.setConsumer((params) => {
+        if (!params.files?.length) return;
+        void (async () => {
+          const files: File[] = [];
+          for (const handle of params.files) {
+            try {
+              files.push(await handle.getFile());
+            } catch {
+              // ignore
+            }
+          }
+          if (files.length > 0) {
+            await this.importFiles(files);
+          }
+        })();
+      });
+    }
+
+    if (window.location.search.includes('shared=1')) {
+      void this.consumeSharedInbox();
+    }
+  }
+
+  private async consumeSharedInbox(): Promise<void> {
+    try {
+      window.history.replaceState({}, '', window.location.pathname);
+      if (typeof caches === 'undefined') return;
+      const inbox = await caches.open('folio-shared-inbox');
+      const keys = await inbox.keys();
+      if (keys.length === 0) return;
+
+      const files: File[] = [];
+      for (const req of keys) {
+        const res = await inbox.match(req);
+        if (res) {
+          const rawName = res.headers.get('X-Filename');
+          const name = rawName ? decodeURIComponent(rawName) : 'documento';
+          const type = res.headers.get('Content-Type') || '';
+          const buf = await res.arrayBuffer();
+          files.push(new File([buf], name, { type }));
+        }
+        await inbox.delete(req);
+      }
+      if (files.length > 0) {
+        await this.importFiles(files);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private async importFiles(files: File[]): Promise<void> {
+    let importedCount = 0;
+    for (const file of files) {
+      const format = detectDocFormat(file.name, file.type);
+      if (!format) {
+        this.showToast(t('unsupportedFormatToast'));
+        continue;
+      }
+      try {
+        const buffer = await file.arrayBuffer();
+        const id = buildBookId(file.name, file.size);
+        await this.archiveDocument(
+          id,
+          file.name,
+          file.size,
+          format,
+          buffer,
+          files.length === 1
+        );
+        importedCount++;
+      } catch {
+        this.showToast(t('loadError'));
+      }
+    }
+
+    if (files.length > 1 && importedCount > 0) {
+      await this.refreshLibrary();
+      this.showToast(t('bookArchivedToast', { name: formatDisplayTitle(files[0].name) }));
+    }
+  }
+
+  private async archiveDocument(
+    id: string,
+    name: string,
+    size: number,
+    format: DocFormat,
+    buffer: ArrayBuffer,
+    openNow: boolean,
+    remoteDriveId?: string,
+    remoteLastPage?: number,
+    remoteMarkedPage?: number | null
+  ): Promise<void> {
+    const existing = await getArchivedBook(id);
+    const progress = loadBookProgress(id);
+    const now = Date.now();
+
+    let numPages = 1;
+    let coverDataUrl: string | null = existing?.coverDataUrl ?? null;
+    let subtitle = existing?.subtitle;
+    let isNfe = existing?.isNfe;
+    let excerpt = existing?.excerpt;
+
+    if (format === 'pdf') {
+      const tempEngine = new PdfEngine();
+      try {
+        numPages = await tempEngine.loadFromBuffer(buffer);
+        coverDataUrl = (await tempEngine.renderCoverThumbnail(1, 360)) ?? coverDataUrl;
+      } finally {
+        await tempEngine.destroy();
+      }
+    } else if (format === 'xml') {
+      const meta = inspectXmlMetadata(buffer);
+      isNfe = meta.isNfe;
+      subtitle = meta.subtitle;
+      excerpt = meta.excerpt;
+      numPages = 1;
+    } else if (format === 'word') {
+      const meta = await extractWordDocument(buffer);
+      subtitle = meta.subtitle;
+      excerpt = meta.excerpt;
+      numPages = meta.estimatedPages;
+    } else if (format === 'excel') {
+      const meta = inspectExcelMetadata(buffer);
+      subtitle = meta.subtitle;
+      excerpt = meta.excerpt;
+      numPages = Math.max(1, meta.sheetNames.length);
+    }
+
+    const record: StoredBook = {
+      id,
+      name,
+      size,
+      numPages,
+      addedAt: existing?.addedAt ?? now,
+      lastOpened: now,
+      lastPage: remoteLastPage ?? existing?.lastPage ?? progress.lastPage,
+      markedPage:
+        remoteMarkedPage !== undefined
+          ? remoteMarkedPage
+          : (existing?.markedPage ?? progress.markedPage),
+      coverDataUrl,
+      format,
+      subtitle,
+      isNfe,
+      excerpt,
+      driveFileId: remoteDriveId ?? existing?.driveFileId,
+      data: buffer
+    };
+
+    await saveArchivedBook(record);
+
+    // Automatic backup to user's connected Google Drive
+    if (!remoteDriveId && this.driveSync.isConnected()) {
+      void this.driveSync.uploadDocument(record).then(async (driveId) => {
+        if (driveId) {
+          record.driveFileId = driveId;
+          if (this.activeBookId === record.id) {
+            this.activeDriveFileId = driveId;
+          }
+          await setBookDriveFileId(record.id, driveId);
+          this.showToast(t('driveUploadedToast'));
+          if (this.libraryView && !this.libraryView.hidden) {
+            void this.refreshLibrary();
+          }
+        }
+      });
+    }
+
+    if (openNow) {
+      await this.openStoredRecord(record);
+    } else {
+      await this.refreshLibrary();
+    }
+  }
+
+  private async openArchivedById(id: string): Promise<void> {
+    const record = await getArchivedBook(id);
+    if (!record) return;
+    await this.openStoredRecord(record);
+  }
+
+  private async openStoredRecord(record: StoredBook): Promise<void> {
+    const format: DocFormat = record.format ?? 'pdf';
+    const progress = loadBookProgress(record.id);
+    const resumePage =
+      record.markedPage ?? progress.markedPage ?? record.lastPage ?? progress.lastPage ?? 1;
+
+    this.showToast(t('loadingPdf'));
+    this.cleanupStructuredViewer();
+
+    try {
+      this.activeBookId = record.id;
+      this.activeBookFormat = format;
+      this.activeDriveFileId = record.driveFileId;
+      setLastActiveBookId(record.id);
+
+      this.activeProgress = {
+        ...progress,
+        lastPage: resumePage
+      };
+
+      this.appearance.setActiveFormat(format);
+      this.docMeta.hidden = false;
+      this.docTitle.textContent = formatDisplayTitle(record.name);
+
+      document.querySelectorAll<HTMLElement>('.library-only').forEach((el) => (el.hidden = true));
+      document.querySelectorAll<HTMLElement>('.reader-only').forEach((el) => (el.hidden = false));
+
+      this.libraryView.hidden = true;
+      this.appearanceBtnLabel.textContent = t('aaButton');
+
+      if (format === 'pdf') {
+        const numPages = await this.pdfEngine.loadFromBuffer(record.data);
+        const clampedResume = Math.max(1, Math.min(numPages, resumePage));
+        const settings = this.appearance.current;
+
+        document.body.classList.add('reading-mode');
+        document.body.classList.remove('immersive');
+        this.readerScroll.hidden = false;
+        this.docViewerHost.hidden = true;
+        this.progressTrack.hidden = false;
+        document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = false));
+        document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = false));
+
+        await this.reader.openDocument(
+          numPages,
+          clampedResume,
+          settings.viewMode,
+          settings.zoomMode,
+          settings.customScale
+        );
+
+        await this.sidebar.loadDocument(
+          numPages,
+          this.activeProgress.bookmarks,
+          this.activeProgress.markedPage,
+          clampedResume
+        );
+      } else if (format === 'word') {
+        const extracted = await extractWordDocument(record.data);
+        document.body.classList.add('reading-mode');
+        document.body.classList.remove('immersive');
+        this.readerScroll.hidden = false;
+        this.docViewerHost.hidden = true;
+        this.progressTrack.hidden = false;
+        document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = false));
+        document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
+        document.getElementById('btn-sidebar')!.hidden = true;
+
+        this.reader.openWordDocument(extracted.blocks, resumePage);
+      } else if (format === 'xml') {
+        document.body.classList.add('reading-mode');
+        document.body.classList.remove('immersive');
+        this.readerScroll.hidden = true;
+        this.docViewerHost.hidden = false;
+        this.progressTrack.hidden = true;
+        document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = true));
+        document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
+
+        const viewer = renderXmlViewer(this.docViewerHost, record.data, (msg) =>
+          this.showToast(msg)
+        );
+        this.activeStructuredCleanup = viewer.cleanup;
+        void updateBookProgressInDb(record.id, 1);
+      } else if (format === 'excel') {
+        document.body.classList.add('reading-mode');
+        document.body.classList.remove('immersive');
+        this.readerScroll.hidden = true;
+        this.docViewerHost.hidden = false;
+        this.progressTrack.hidden = true;
+        document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = true));
+        document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
+
+        const startSheetIdx = Math.max(0, (resumePage || 1) - 1);
+        const viewer = renderExcelViewer(
+          this.docViewerHost,
+          record.data,
+          startSheetIdx,
+          (sheetIdx) => {
+            const pageNum = sheetIdx + 1;
+            this.activeProgress.lastPage = pageNum;
+            saveBookProgress(record.id, this.activeProgress);
+            void updateBookProgressInDb(record.id, pageNum);
+            this.queueDriveProgressSync(pageNum, this.activeProgress.markedPage);
+          }
+        );
+        this.activeStructuredCleanup = viewer.cleanup;
+        void updateBookProgressInDb(record.id, startSheetIdx + 1);
+      }
+    } catch {
+      this.showToast(t('loadError'));
+      this.closeBookToLibrary();
+    }
+  }
+
+  private cleanupStructuredViewer(): void {
+    if (this.activeStructuredCleanup) {
+      this.activeStructuredCleanup();
+      this.activeStructuredCleanup = null;
+    }
+    this.docViewerHost.innerHTML = '';
+  }
+
+  private closeBookToLibrary(): void {
+    this.search.reset();
+    this.sidebar.clear();
+    this.appearance.close();
+    this.appearance.setActiveFormat(null);
+    this.reader.clear();
+    this.cleanupStructuredViewer();
+    void this.pdfEngine.destroy();
+
+    this.activeBookId = null;
+    this.activeBookFormat = null;
+    this.activeDriveFileId = undefined;
+
+    document.body.classList.remove('reading-mode', 'immersive');
+    this.libraryView.hidden = false;
+    this.readerScroll.hidden = true;
+    this.docViewerHost.hidden = true;
+    this.progressTrack.hidden = true;
+    this.docMeta.hidden = true;
+
+    document.querySelectorAll<HTMLElement>('.library-only').forEach((el) => (el.hidden = false));
+    document.querySelectorAll<HTMLElement>('.reader-only').forEach((el) => (el.hidden = true));
+
+    this.appearanceBtnLabel.textContent = t('paperButton');
+    void this.refreshLibrary();
+  }
+
+  private queueDriveProgressSync(lastPage: number, markedPage: number | null): void {
+    const driveId = this.activeDriveFileId;
+    if (!driveId || !this.driveSync.isConnected()) return;
+    if (this.driveProgressTimer !== null) window.clearTimeout(this.driveProgressTimer);
+    this.driveProgressTimer = window.setTimeout(() => {
+      void this.driveSync.syncProgressToDrive(driveId, lastPage, markedPage);
+    }, 1500);
+  }
+
+  private handlePageChange(
+    page: number,
+    numPages: number,
+    _leafIndex = 0,
+    _totalLeaves = 1
+  ): void {
+    this.bottomPageLabel.textContent = `${page} / ${numPages}`;
+
+    const pct = numPages > 0 ? Math.round((page / numPages) * 100) : 0;
+    this.progressBar.style.width = `${pct}%`;
+
+    const isMarkedHere =
+      this.activeProgress.markedPage === page || this.activeProgress.bookmarks.includes(page);
+    this.bookmarkBtn.setAttribute('aria-pressed', String(isMarkedHere));
+    this.bookmarkBtn.title = isMarkedHere ? t('markStoppedActiveTitle') : t('markStoppedTitle');
+
+    this.sidebar.updateCurrentPage(page);
+
+    if (this.activeBookId) {
+      this.activeProgress.lastPage = page;
+      saveBookProgress(this.activeBookId, this.activeProgress);
+
+      const bookId = this.activeBookId;
+      if (this.dbSaveTimer !== null) window.clearTimeout(this.dbSaveTimer);
+      this.dbSaveTimer = window.setTimeout(() => {
+        void updateBookProgressInDb(bookId, page);
+      }, 350);
+
+      this.queueDriveProgressSync(page, this.activeProgress.markedPage);
+    }
+  }
+
+  private markCurrentPageAsStopped(): void {
+    if (!this.activeBookId) return;
+    const page = this.reader.page;
+
+    if (this.activeProgress.markedPage === page) {
+      this.activeProgress.markedPage = null;
+      this.activeProgress.bookmarks = this.activeProgress.bookmarks.filter((p) => p !== page);
+      this.showToast(t('unmarkedToast', { page }));
+    } else {
+      this.activeProgress.markedPage = page;
+      if (!this.activeProgress.bookmarks.includes(page)) {
+        this.activeProgress.bookmarks.push(page);
+        this.activeProgress.bookmarks.sort((a, b) => a - b);
+      }
+      this.showToast(t('markedToast', { page }));
+    }
+
+    saveBookProgress(this.activeBookId, this.activeProgress);
+    void updateBookProgressInDb(this.activeBookId, page, this.activeProgress.markedPage);
+    this.queueDriveProgressSync(page, this.activeProgress.markedPage);
+
+    const isMarkedNow = this.activeProgress.markedPage === page;
+    this.bookmarkBtn.setAttribute('aria-pressed', String(isMarkedNow));
+    this.sidebar.updateBookmarks(this.activeProgress.bookmarks, this.activeProgress.markedPage);
+  }
+
+  private toggleBookmarkForPage(page: number): void {
+    if (!this.activeBookId) return;
+    if (this.activeProgress.markedPage === page) {
+      this.activeProgress.markedPage = null;
+    }
+    if (this.activeProgress.bookmarks.includes(page)) {
+      this.activeProgress.bookmarks = this.activeProgress.bookmarks.filter((p) => p !== page);
+    } else {
+      this.activeProgress.bookmarks.push(page);
+      this.activeProgress.bookmarks.sort((a, b) => a - b);
+    }
+    saveBookProgress(this.activeBookId, this.activeProgress);
+    void updateBookProgressInDb(
+      this.activeBookId,
+      this.activeProgress.lastPage,
+      this.activeProgress.markedPage
+    );
+    this.queueDriveProgressSync(this.activeProgress.lastPage, this.activeProgress.markedPage);
+    this.sidebar.updateBookmarks(this.activeProgress.bookmarks, this.activeProgress.markedPage);
+    this.bookmarkBtn.setAttribute(
+      'aria-pressed',
+      String(
+        this.activeProgress.markedPage === this.reader.page ||
+          this.activeProgress.bookmarks.includes(this.reader.page)
+      )
+    );
+  }
+
+  private toggleReadingEngine(): void {
+    if (this.activeBookFormat !== 'pdf') return;
+    const next = this.appearance.current.readingEngine === 'reflow' ? 'pdf' : 'reflow';
+    this.appearance.update({ readingEngine: next });
+  }
+
+  private toggleImmersive(): void {
+    // Fixed reading header stays visible at all times.
+  }
+
+  private async toggleFullscreen(): Promise<void> {
+    try {
+      if (!document.fullscreenElement) {
+        await document.documentElement.requestFullscreen();
+      } else {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // ignore if unsupported
+    }
+  }
+
+  private showToast(message: string): void {
+    if (this.toastTimer !== null) window.clearTimeout(this.toastTimer);
+    this.toastEl.textContent = message;
+    this.toastEl.hidden = false;
+    this.toastTimer = window.setTimeout(() => {
+      this.toastEl.hidden = true;
+    }, 2600);
+  }
+
+  private async refreshLibrary(): Promise<void> {
+    const books = await listArchivedBooks();
+    this.updateVisibleTabs(books);
+    this.renderShelf(books);
+  }
+
+  private updateVisibleTabs(books: BookMeta[]): void {
+    const counts: Record<DocFormat, number> = {
+      pdf: 0,
+      xml: 0,
+      word: 0,
+      excel: 0
+    };
+    for (const b of books) {
+      const fmt = b.format ?? 'pdf';
+      counts[fmt]++;
+    }
+
+    const activeFormatsCount = (Object.keys(counts) as DocFormat[]).filter((k) => counts[k] > 0).length;
+    this.shelfToolbar.hidden = books.length === 0;
+    this.shelfTabs.hidden = activeFormatsCount < 2;
+
+    if (this.activeFilter !== 'all' && counts[this.activeFilter] === 0) {
+      this.activeFilter = 'all';
+    }
+
+    this.shelfTabs.querySelectorAll<HTMLButtonElement>('.shelf-tab').forEach((btn) => {
+      const filter = (btn.dataset.filter as ShelfFilter) || 'all';
+      if (filter !== 'all') {
+        btn.hidden = counts[filter] === 0;
+      }
+      btn.classList.toggle('active', filter === this.activeFilter);
+    });
+  }
+
+  private buildCoverVisual(book: BookMeta): HTMLElement {
+    const format: DocFormat = book.format ?? 'pdf';
+    if (format === 'pdf' && book.coverDataUrl) {
+      const img = document.createElement('img');
+      img.src = book.coverDataUrl;
+      img.alt = formatDisplayTitle(book.name);
+      img.loading = 'lazy';
+      return img;
+    }
+
+    const card = document.createElement('div');
+    card.className = `doc-cover-card fmt-${format}`;
+
+    const badge = document.createElement('span');
+    badge.className = 'doc-cover-badge';
+    if (format === 'xml') badge.textContent = book.isNfe ? 'NF-e' : 'XML';
+    else if (format === 'word') badge.textContent = 'DOCX';
+    else if (format === 'excel') badge.textContent = book.name.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLSX';
+    else badge.textContent = 'PDF';
+
+    const title = document.createElement('div');
+    title.className = 'doc-cover-title';
+    title.textContent = formatDisplayTitle(book.name);
+
+    card.append(badge, title);
+
+    if (format === 'excel') {
+      const miniGrid = document.createElement('div');
+      miniGrid.className = 'excel-mini-grid';
+      miniGrid.innerHTML = '<span></span><span></span><span></span><span></span><span></span><span></span>';
+      card.appendChild(miniGrid);
+    } else if (book.excerpt) {
+      const ex = document.createElement('div');
+      ex.className = 'doc-cover-excerpt';
+      ex.textContent = book.excerpt;
+      card.appendChild(ex);
+    }
+
+    const sub = document.createElement('div');
+    sub.className = 'doc-cover-sub';
+    sub.textContent = book.subtitle || `${book.numPages} p.`;
+    card.appendChild(sub);
+
+    return card;
+  }
+
+  private renderShelf(books: BookMeta[]): void {
+    this.shelfGrid.innerHTML = '';
+
+    const q = this.libraryQuery.trim().toLowerCase();
+    const filtered = books.filter((b) => {
+      const fmt: DocFormat = b.format ?? 'pdf';
+      if (this.activeFilter !== 'all' && fmt !== this.activeFilter) return false;
+      if (q) {
+        const hay = `${b.name} ${formatDisplayTitle(b.name)} ${b.subtitle ?? ''} ${b.excerpt ?? ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (books.length === 0) {
+      this.shelfCount.hidden = false;
+      this.shelfCount.textContent = t('librarySubtitleEmpty');
+    } else {
+      this.shelfCount.hidden = true;
+    }
+
+    this.shelfEmpty.hidden = filtered.length > 0;
+    if (filtered.length === 0) {
+      if (q) {
+        this.shelfEmptyTitle.textContent = t('shelfEmptySearch', { query: this.libraryQuery.trim() });
+        this.shelfEmptyDesc.hidden = true;
+        this.shelfEmptyActions.hidden = true;
+      } else if (books.length > 0) {
+        this.shelfEmptyTitle.textContent = t('shelfEmptyTab');
+        this.shelfEmptyDesc.hidden = true;
+        this.shelfEmptyActions.hidden = true;
+      } else {
+        this.shelfEmptyTitle.textContent = t('shelfEmptyTitle');
+        this.shelfEmptyDesc.hidden = false;
+        this.shelfEmptyDesc.textContent = t('shelfEmptyDesc');
+        this.shelfEmptyActions.hidden = false;
+      }
+    }
+
+    for (const book of filtered) {
+      const fmt: DocFormat = book.format ?? 'pdf';
+      const progress = loadBookProgress(book.id);
+      const currentPage =
+        book.markedPage ?? progress.markedPage ?? book.lastPage ?? progress.lastPage ?? 1;
+      const pct =
+        book.numPages > 0 ? Math.min(100, Math.round((currentPage / book.numPages) * 100)) : 0;
+      const isMarked = Boolean(book.markedPage ?? progress.markedPage);
+      const isPaged = fmt === 'pdf' || fmt === 'word';
+      const hasProgress = isPaged && (currentPage > 1 || isMarked);
+
+      const card = document.createElement('div');
+      card.className = 'book-card';
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+
+      const coverBox = document.createElement('div');
+      coverBox.className = 'book-cover-box';
+      coverBox.appendChild(this.buildCoverVisual(book));
+
+      if (fmt === 'pdf' && book.coverDataUrl) {
+        const fmtPill = document.createElement('span');
+        fmtPill.className = 'cover-fmt-pill';
+        fmtPill.textContent = 'PDF';
+        coverBox.appendChild(fmtPill);
+      }
+
+      if (book.driveFileId) {
+        const cloudTag = document.createElement('span');
+        cloudTag.className = 'book-drive-tag';
+        cloudTag.title = t('driveSyncedBadge');
+        cloudTag.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.5 18.5h9.8a4.2 4.2 0 0 0 .7-8.35A5.5 5.5 0 0 0 7.4 8.5 4.5 4.5 0 0 0 7.5 18.5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>`;
+        coverBox.appendChild(cloudTag);
+      }
+
+      if (isMarked && isPaged) {
+        const tag = document.createElement('span');
+        tag.className = 'book-marked-tag';
+        tag.textContent = t('markedPill');
+        coverBox.appendChild(tag);
+      }
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'book-delete-btn';
+      deleteBtn.title = t('removeBookTitle');
+      deleteBtn.setAttribute('aria-label', t('removeBookTitle'));
+      deleteBtn.textContent = '×';
+      deleteBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (window.confirm(t('removeBookConfirm', { name: formatDisplayTitle(book.name) }))) {
+          if (book.driveFileId && this.driveSync.isConnected()) {
+            void this.driveSync.deleteFromDrive(book.driveFileId);
+          }
+          void deleteArchivedBook(book.id).then(() => {
+            if (getLastActiveBookId() === book.id) {
+              setLastActiveBookId(null);
+            }
+            this.showToast(t('bookRemovedToast', { name: formatDisplayTitle(book.name) }));
+            void this.refreshLibrary();
+          });
+        }
+      });
+      coverBox.appendChild(deleteBtn);
+
+      const body = document.createElement('div');
+      body.className = 'book-card-body';
+
+      const title = document.createElement('div');
+      title.className = 'book-card-title';
+      title.textContent = formatDisplayTitle(book.name);
+
+      const progBar = document.createElement('div');
+      progBar.className = 'book-progress-bar';
+      const progFill = document.createElement('div');
+      progFill.className = 'book-progress-fill';
+      progFill.style.width = isPaged ? `${pct}%` : '100%';
+      progBar.appendChild(progFill);
+
+      const meta = document.createElement('div');
+      meta.className = 'book-card-meta';
+      const leftSpan = document.createElement('span');
+      if (isPaged) {
+        leftSpan.textContent = hasProgress
+          ? t('cardStoppedAt', { page: currentPage, total: book.numPages })
+          : t('pageProgressPill', { page: currentPage, total: book.numPages });
+      } else {
+        leftSpan.textContent = book.subtitle || fmt.toUpperCase();
+      }
+      const rightSpan = document.createElement('span');
+      rightSpan.textContent = formatBytes(book.size);
+      meta.append(leftSpan, rightSpan);
+
+      const openHandler = () => void this.openArchivedById(book.id);
+
+      const ctaBtn = document.createElement('button');
+      ctaBtn.type = 'button';
+      ctaBtn.className = `book-card-cta${hasProgress ? ' is-resume' : ''}`;
+      if (hasProgress) {
+        ctaBtn.textContent = t('cardContinuePageBtn', { page: currentPage });
+      } else if (isPaged) {
+        ctaBtn.textContent = t('cardReadBtn');
+      } else {
+        ctaBtn.textContent = t('cardOpenBtn');
+      }
+      ctaBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        openHandler();
+      });
+
+      body.append(title, progBar, meta, ctaBtn);
+      card.append(coverBox, body);
+
+      card.addEventListener('click', openHandler);
+      card.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          openHandler();
+        }
+      });
+
+      this.shelfGrid.appendChild(card);
+    }
+  }
+
+  private registerServiceWorker(): void {
+    if ('serviceWorker' in navigator && import.meta.env.PROD) {
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      });
+
+      window.addEventListener('load', () => {
+        void navigator.serviceWorker
+          .register('./sw.js', { updateViaCache: 'none' })
+          .then((reg) => {
+            void reg.update().catch(() => undefined);
+          })
+          .catch(() => undefined);
+      });
+    }
+  }
+}
+
+new FolioApp();

@@ -1,0 +1,551 @@
+export type Locale = 'pt-BR' | 'en';
+
+const LOCALE_STORAGE_KEY = 'folio.locale.v1';
+
+const PT_BR = {
+  appTitle: 'Folio — Leitor Offline de Documentos',
+  brandName: 'Folio',
+  langLabel: 'Idioma',
+  langPt: 'Português (BR)',
+  langEn: 'English',
+
+  // Header & Actions
+  openPdf: 'Adicionar',
+  openPdfAria: 'Adicionar PDF, XML, Word ou Excel',
+  installApp: 'Instalar App',
+  installAppTitle: 'Baixar e definir como leitor no celular ou PC',
+  paperButton: 'Papel',
+  paperButtonAria: 'Configurações de papel e fonte',
+  aaButton: 'Aa',
+  aaButtonTitle: 'Fonte, tamanho da letra e cor do papel',
+  backLibrary: 'Biblioteca',
+  backLibraryTitle: 'Voltar para sua biblioteca',
+  sidebarTitle: 'Sumário, páginas e marcadores',
+  searchTitle: 'Buscar no documento (Ctrl+F)',
+  markStoppedTitle: 'Marcar página onde parei (B)',
+  markStoppedActiveTitle: 'Página marcada como onde você parou (clique para atualizar)',
+  fullscreenTitle: 'Tela cheia (F)',
+  focusToggleHint: 'Toque no centro para mostrar ou ocultar os controles',
+
+  // Redesigned Library / Main Screen
+  libraryTitle: 'Seus arquivos com conforto de livro físico no PC e no celular.',
+  librarySubtitleEmpty:
+    'PDFs, notas fiscais (XML), textos Word e planilhas Excel em papel confortável — salvos offline neste aparelho.',
+  librarySearchPlaceholder: 'Buscar por nome ou nota...',
+  chooseDocBtn: 'Escolher arquivos',
+  trySampleBtn: 'Abrir livro de exemplo',
+  supportedFormatsNote: 'PDF · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
+  driveFooterHint:
+    'Conecte o app no seu Google Drive para economizar espaço no seu aparelho.',
+  cardContinueBtn: 'Continuar',
+  cardContinuePageBtn: 'Continuar · Pág. {page}',
+  cardReadBtn: 'Ler',
+  cardOpenBtn: 'Abrir',
+  cardStoppedAt: 'Parou na pág. {page} de {total}',
+
+  continueSectionLabel: 'Continuar leitura',
+  readingNowLabel: 'Lendo agora',
+  continueReadingCta: 'Continuar leitura',
+  continueNotice: 'Você parou na página {page} de {total} ({pct}%)',
+  continueMarkedNotice: 'Marcado na página {page} de {total} ({pct}%)',
+  continueDocNotice: 'Aberto recentemente · {subtitle}',
+  continueBtn: 'Continuar',
+
+  // Google Drive Sync
+  driveBtn: 'Drive',
+  driveConnected: 'Drive ativo',
+  driveSyncing: 'Sincronizando...',
+  driveModalTitle: 'Backup automático no Google Drive',
+  driveModalDesc:
+    'Cada pessoa conecta a própria conta Google. Seus arquivos ficam salvos na pasta privada "Folio" do seu Drive (15 GB grátis) e sincronizam entre PC, Android e iPhone — mantendo cópia offline no aparelho.',
+  driveConnectBtn: 'Conectar Google Drive',
+  driveSyncNowBtn: 'Sincronizar agora',
+  driveDisconnectBtn: 'Desconectar',
+  driveClientIdLabel: 'Google OAuth Client ID',
+  driveClientIdPlaceholder: 'xxxxxxxx.apps.googleusercontent.com',
+  driveClientIdHint:
+    'Cole aqui o ID do cliente OAuth (Aplicativo da Web) do Google Cloud com a Google Drive API ativa e origem https://leitor-pdf-papel.vercel.app.',
+  driveSyncedToast: 'Sincronizado com o Drive ({down} baixados, {up} enviados).',
+  driveUploadedToast: 'Salvo no Google Drive.',
+  driveNeedClientIdToast: 'Informe o Google OAuth Client ID para conectar.',
+  driveErrorToast: 'Não foi possível conectar ao Google Drive.',
+  driveSyncedBadge: 'Drive',
+
+  // Category Tabs
+  tabAll: 'Todos',
+  tabPdf: 'PDF',
+  tabXml: 'XML / NF-e',
+  tabWord: 'Word',
+  tabExcel: 'Excel',
+
+  shelfTitle: 'Sua Biblioteca Offline',
+  shelfEmptyTitle: 'Nenhum documento salvo ainda',
+  shelfEmptyDesc:
+    'Adicione PDFs, notas fiscais em XML, arquivos Word ou planilhas Excel. Eles ficam guardados no aparelho com capa e leitura offline.',
+  shelfEmptyTab: 'Nenhum arquivo nesta categoria ainda.',
+  shelfEmptySearch: 'Nenhum documento encontrado para "{query}".',
+  shelfCountOne: '1 documento salvo offline (IndexedDB)',
+  shelfCountMany: '{count} documentos salvos offline (IndexedDB)',
+  pageProgressPill: 'Pág. {page}/{total}',
+  markedPill: 'Onde parei',
+  removeBookTitle: 'Remover da biblioteca',
+  removeBookConfirm: 'Remover "{name}" dos arquivos salvos deste aparelho?',
+  bookRemovedToast: '"{name}" removido da biblioteca.',
+  bookArchivedToast: '"{name}" salvo na sua biblioteca offline.',
+  unsupportedFormatToast: 'Formato não suportado. Use PDF, XML, DOCX, XLSX, XLS ou CSV.',
+
+  // Resume banner inside reader
+  resumeBannerText: 'Você parou na página {page}',
+  resumeBannerMarkedText: 'Você marcou a página {page} onde parou',
+  resumeGoFirst: 'Ir p/ pág. 1',
+  resumeDismiss: 'OK',
+  markedToast: 'Página {page} marcada como onde você parou.',
+  unmarkedToast: 'Marcação da página {page} removida.',
+
+  // Reader Engine & Controls
+  modeReflow: 'Texto',
+  modePdf: 'PDF',
+  modeReflowFull: 'Texto Fluido (ajustável)',
+  modePdfFull: 'PDF Original',
+  viewScroll: 'Rolagem',
+  viewSingle: 'Página',
+  viewSpread: 'Livro (2 pág.)',
+  spreadNote: 'O modo Livro (2 páginas) fica disponível em telas com 900px ou mais.',
+  prevPage: 'Anterior',
+  nextPage: 'Próxima',
+  prevPageAria: 'Página anterior',
+  nextPageAria: 'Próxima página',
+  zoomFitWidth: 'Largura',
+  zoomFitPage: 'Página',
+  zoomOutAria: 'Diminuir zoom',
+  zoomInAria: 'Aumentar zoom',
+  pageWatermark: 'Pág. {page} de {total} · {pct}%',
+  pageLeafWatermark: 'Pág. {page} ({leaf}/{leaves}) de {total} · {pct}%',
+  pageDivider: 'Página {page}',
+  jumpPrompt: 'Ir para qual página? (1 a {total})',
+  imagePageNotice: 'Página com arte/imagem renderizada em papel de livro.',
+  emptyPageText: 'Esta página não possui texto extraível.',
+  switchToPdfBtn: 'Ver em PDF Original',
+
+  // XML & NF-e Viewer
+  nfeBadge: 'Nota Fiscal Eletrônica',
+  nfceBadge: 'NFC-e Consumidor',
+  xmlBadge: 'Documento XML',
+  nfeSummaryTab: 'Resumo NF-e',
+  xmlTreeTab: 'Estrutura',
+  xmlRawTab: 'XML Formatado',
+  xmlFilterPlaceholder: 'Filtrar tags ou texto no XML...',
+  nfeIssuer: 'Emitente',
+  nfeRecipient: 'Destinatário',
+  nfeAccessKey: 'Chave de Acesso',
+  nfeCopyKey: 'Copiar chave',
+  nfeCopied: 'Chave copiada!',
+  nfeItems: 'Itens / Produtos ({count})',
+  nfeTotals: 'Totais da Nota',
+  nfeNumber: 'Número / Série',
+  nfeIssueDate: 'Emissão',
+  nfeOperation: 'Natureza da Operação',
+  nfeTotalValue: 'Valor Total',
+  nfeProductsTotal: 'Produtos',
+  nfeDiscount: 'Desconto',
+  nfeFreight: 'Frete',
+  nfeTaxes: 'Tributos / ICMS',
+  nfeQty: 'Qtd',
+  nfeUnitPrice: 'Unit.',
+  nfeItemTotal: 'Total',
+  nfeProductDesc: 'Descrição',
+  nfeNotInformed: 'Não informado',
+
+  // Excel Viewer
+  excelFilterPlaceholder: 'Filtrar linhas nesta planilha...',
+  excelRowsCount: '{shown} de {total} linhas',
+  excelSheetCount: '{count} planilhas',
+  excelSingleSheet: '1 planilha',
+  excelEmptySheet: 'Esta planilha está vazia.',
+
+  // Word Viewer
+  wordDocSubtitle: 'Documento Word',
+  wordEmptyDoc: 'Não foi possível extrair texto deste documento Word.',
+
+  // Appearance Sheet
+  appearanceTitle: 'Fonte & Papel',
+  appearanceSubtitle: 'Personalize letras, fonte e cor da folha',
+  sectionMode: 'Modo de Exibição',
+  sectionFontSize: 'Tamanho da Letra',
+  fontSizePresetNormal: 'Normal',
+  fontSizePresetLarge: 'Grande',
+  fontSizePresetExtra: 'Maior',
+  sectionFontFamily: 'Tipo de Fonte (Offline)',
+  sectionPaperColor: 'Cor da Folha',
+  sectionFineTune: 'Conforto Fino',
+  warmthLabel: 'Calor da folha',
+  brightnessLabel: 'Brilho',
+  contrastLabel: 'Contraste da tinta',
+  textureLabel: 'Textura sutil de fibra do papel',
+  lineHeightLabel: 'Espaçamento entre linhas',
+  resetAppearance: 'Restaurar padrão Papel Pólen',
+
+  // Font subtitles
+  fontLiterataSub: 'Livro digital',
+  fontGaramondSub: 'Clássica impressa',
+  fontInterSub: 'Limpa moderna',
+  fontAtkinsonSub: 'Alta legibilidade',
+
+  // Themes
+  themePolenName: 'Papel Pólen',
+  themePolenSub: 'Folha clássica de livro',
+  themeMarfimName: 'Marfim Editorial',
+  themeMarfimSub: 'Creme suave e nítido',
+  themeSepiaName: 'Sépia Antigo',
+  themeSepiaSub: 'Tom quente envelhecido',
+  themeEinkName: 'Verde Conforto',
+  themeEinkSub: 'Suave para longas horas',
+  themeNoturnoName: 'Noturno Quente',
+  themeNoturnoSub: 'Leitura no escuro sem azul',
+  themeOriginalName: 'Branco Original',
+  themeOriginalSub: 'Sem alteração de cor',
+
+  // Sidebar
+  tabOutline: 'Sumário',
+  tabThumbs: 'Páginas',
+  tabBookmarks: 'Marcadores',
+  outlineEmpty: 'Este documento não possui índice de capítulos.',
+  bookmarksEmpty: 'Nenhum marcador salvo ainda. Toque no ícone de fita para marcar onde parou.',
+  bookmarkStoppedBadge: 'Onde parei',
+  bookmarkPageLabel: 'Página {page}',
+  removeBookmarkAria: 'Remover marcador',
+
+  // Search
+  searchPlaceholder: 'Buscar palavra ou trecho...',
+  searchPromptHint: 'Digite ao menos 2 letras para buscar.',
+  searchScanning: 'Analisando página {page} de {total}...',
+  searchNone: 'Nenhum resultado encontrado.',
+  searchCount: '{current}/{total}',
+
+  // Drop Overlay & Install Modal
+  dropOverlayTitle: 'Solte os documentos aqui',
+  dropOverlayDesc: 'PDF, XML/NF-e, Word e Excel serão salvos offline no aparelho',
+  installModalTitle: 'Instalar & Abrir Documentos no Celular ou PC',
+  installAndroidTitle: 'Android (Chrome / Edge)',
+  installAndroidSteps:
+    'Toque em ⋮ → "Instalar aplicativo". Depois de instalado, ao abrir qualquer PDF/XML/Word/Excel no WhatsApp ou Arquivos, toque em Compartilhar → Folio para abrir e arquivar direto aqui.',
+  installIosTitle: 'iPhone / iPad (Safari)',
+  installIosSteps:
+    'Toque em Compartilhar (quadrado com seta) → "Adicionar à Tela de Início". Você pode adicionar arquivos direto do app Arquivos pelo botão + Adicionar.',
+  installPcTitle: 'Computador (Chrome / Edge)',
+  installPcSteps:
+    'Clique no ícone de instalação na barra de endereços. Depois, você pode clicar com o botão direito em arquivos .pdf, .xml, .docx ou .xlsx → Abrir com → Folio (e marcar como padrão).',
+  installOfflineNote:
+    'Tudo fica salvo localmente no IndexedDB de cada aparelho e funciona 100% offline.',
+  closeLabel: 'Fechar',
+
+  // Errors & Loading
+  loadingPdf: 'Abrindo documento...',
+  loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
+  sampleBookName: 'A Arte da Leitura em Papel.pdf'
+} as const;
+
+export type I18nKey = keyof typeof PT_BR;
+
+const EN: Record<I18nKey, string> = {
+  appTitle: 'Folio — Offline Document Reader',
+  brandName: 'Folio',
+  langLabel: 'Language',
+  langPt: 'Português (BR)',
+  langEn: 'English',
+
+  openPdf: 'Add',
+  openPdfAria: 'Add PDF, XML, Word or Excel',
+  installApp: 'Install App',
+  installAppTitle: 'Download and set up on phone or PC',
+  paperButton: 'Paper',
+  paperButtonAria: 'Paper and font settings',
+  aaButton: 'Aa',
+  aaButtonTitle: 'Font, text size and paper color',
+  backLibrary: 'Library',
+  backLibraryTitle: 'Return to your library',
+  sidebarTitle: 'Contents, pages and bookmarks',
+  searchTitle: 'Search document (Ctrl+F)',
+  markStoppedTitle: 'Mark where I stopped (B)',
+  markStoppedActiveTitle: 'Marked as where you stopped (click to update)',
+  fullscreenTitle: 'Fullscreen (F)',
+  focusToggleHint: 'Tap center to show or hide controls',
+
+  libraryTitle: 'Your files with real book comfort on PC and mobile.',
+  librarySubtitleEmpty:
+    'PDFs, XML invoices, Word docs, and Excel sheets on warm book paper — archived offline on this device.',
+  librarySearchPlaceholder: 'Search by name or invoice...',
+  chooseDocBtn: 'Choose files',
+  trySampleBtn: 'Open sample book',
+  supportedFormatsNote: 'PDF · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
+  driveFooterHint:
+    'Connect the app to your Google Drive to save space on your device.',
+  cardContinueBtn: 'Continue',
+  cardContinuePageBtn: 'Continue · p. {page}',
+  cardReadBtn: 'Read',
+  cardOpenBtn: 'Open',
+  cardStoppedAt: 'Stopped at p. {page} of {total}',
+
+  continueSectionLabel: 'Continue reading',
+  readingNowLabel: 'Reading now',
+  continueReadingCta: 'Continue reading',
+  continueNotice: 'You stopped on page {page} of {total} ({pct}%)',
+  continueMarkedNotice: 'Bookmarked at page {page} of {total} ({pct}%)',
+  continueDocNotice: 'Recently opened · {subtitle}',
+  continueBtn: 'Continue',
+
+  driveBtn: 'Drive',
+  driveConnected: 'Drive on',
+  driveSyncing: 'Syncing...',
+  driveModalTitle: 'Automatic Google Drive Backup',
+  driveModalDesc:
+    'Each person connects their own Google account. Your files stay inside a private "Folio" folder on your own Drive (15 GB free) and sync across PC, Android, and iPhone while staying cached offline.',
+  driveConnectBtn: 'Connect Google Drive',
+  driveSyncNowBtn: 'Sync now',
+  driveDisconnectBtn: 'Disconnect',
+  driveClientIdLabel: 'Google OAuth Client ID',
+  driveClientIdPlaceholder: 'xxxxxxxx.apps.googleusercontent.com',
+  driveClientIdHint:
+    'Paste your Google Cloud Web OAuth Client ID with Google Drive API enabled and origin https://leitor-pdf-papel.vercel.app.',
+  driveSyncedToast: 'Synced with Drive ({down} downloaded, {up} uploaded).',
+  driveUploadedToast: 'Saved to Google Drive.',
+  driveNeedClientIdToast: 'Enter a Google OAuth Client ID to connect.',
+  driveErrorToast: 'Could not connect to Google Drive.',
+  driveSyncedBadge: 'Drive',
+
+  tabAll: 'All',
+  tabPdf: 'PDF',
+  tabXml: 'XML / NF-e',
+  tabWord: 'Word',
+  tabExcel: 'Excel',
+
+  shelfTitle: 'Your Offline Library',
+  shelfEmptyTitle: 'No saved documents yet',
+  shelfEmptyDesc:
+    'Add PDFs, XML invoices, Word docs, or Excel spreadsheets. Everything stays archived locally with covers and offline access.',
+  shelfEmptyTab: 'No files in this category yet.',
+  shelfEmptySearch: 'No documents match "{query}".',
+  shelfCountOne: '1 document saved offline (IndexedDB)',
+  shelfCountMany: '{count} documents saved offline (IndexedDB)',
+  pageProgressPill: 'p. {page}/{total}',
+  markedPill: 'Stopped here',
+  removeBookTitle: 'Remove from library',
+  removeBookConfirm: 'Remove "{name}" from locally saved files on this device?',
+  bookRemovedToast: '"{name}" removed from library.',
+  bookArchivedToast: '"{name}" saved to your offline library.',
+  unsupportedFormatToast: 'Unsupported format. Use PDF, XML, DOCX, XLSX, XLS, or CSV.',
+
+  resumeBannerText: 'You stopped on page {page}',
+  resumeBannerMarkedText: 'You marked page {page} where you stopped',
+  resumeGoFirst: 'Go to p. 1',
+  resumeDismiss: 'OK',
+  markedToast: 'Page {page} marked as where you stopped.',
+  unmarkedToast: 'Bookmark on page {page} removed.',
+
+  modeReflow: 'Text',
+  modePdf: 'PDF',
+  modeReflowFull: 'Reflow Text (adjustable)',
+  modePdfFull: 'Original PDF',
+  viewScroll: 'Scroll',
+  viewSingle: 'Single',
+  viewSpread: 'Book (2 pg)',
+  spreadNote: 'Book spread (2 pages) is available on screens 900px or wider.',
+  prevPage: 'Previous',
+  nextPage: 'Next',
+  prevPageAria: 'Previous page',
+  nextPageAria: 'Next page',
+  zoomFitWidth: 'Width',
+  zoomFitPage: 'Page',
+  zoomOutAria: 'Zoom out',
+  zoomInAria: 'Zoom in',
+  pageWatermark: 'Page {page} of {total} · {pct}%',
+  pageLeafWatermark: 'Page {page} ({leaf}/{leaves}) of {total} · {pct}%',
+  pageDivider: 'Page {page}',
+  jumpPrompt: 'Jump to page? (1 to {total})',
+  imagePageNotice: 'Artwork / scanned page rendered on book paper.',
+  emptyPageText: 'This page contains no extractable text.',
+  switchToPdfBtn: 'View Original PDF',
+
+  nfeBadge: 'Electronic Invoice (NF-e)',
+  nfceBadge: 'Consumer Invoice (NFC-e)',
+  xmlBadge: 'XML Document',
+  nfeSummaryTab: 'NF-e Summary',
+  xmlTreeTab: 'Tree View',
+  xmlRawTab: 'Formatted XML',
+  xmlFilterPlaceholder: 'Filter XML tags or text...',
+  nfeIssuer: 'Issuer',
+  nfeRecipient: 'Recipient',
+  nfeAccessKey: 'Access Key',
+  nfeCopyKey: 'Copy key',
+  nfeCopied: 'Key copied!',
+  nfeItems: 'Items / Products ({count})',
+  nfeTotals: 'Invoice Totals',
+  nfeNumber: 'Number / Series',
+  nfeIssueDate: 'Issued',
+  nfeOperation: 'Operation',
+  nfeTotalValue: 'Total Value',
+  nfeProductsTotal: 'Products',
+  nfeDiscount: 'Discount',
+  nfeFreight: 'Freight',
+  nfeTaxes: 'Taxes / ICMS',
+  nfeQty: 'Qty',
+  nfeUnitPrice: 'Unit',
+  nfeItemTotal: 'Total',
+  nfeProductDesc: 'Description',
+  nfeNotInformed: 'Not provided',
+
+  excelFilterPlaceholder: 'Filter rows in this sheet...',
+  excelRowsCount: '{shown} of {total} rows',
+  excelSheetCount: '{count} sheets',
+  excelSingleSheet: '1 sheet',
+  excelEmptySheet: 'This sheet is empty.',
+
+  wordDocSubtitle: 'Word Document',
+  wordEmptyDoc: 'Could not extract text from this Word document.',
+
+  appearanceTitle: 'Font & Paper',
+  appearanceSubtitle: 'Customize typography and page tone',
+  sectionMode: 'Reading Mode',
+  sectionFontSize: 'Text Size',
+  fontSizePresetNormal: 'Normal',
+  fontSizePresetLarge: 'Large',
+  fontSizePresetExtra: 'Larger',
+  sectionFontFamily: 'Font Family (Offline)',
+  sectionPaperColor: 'Paper Color',
+  sectionFineTune: 'Fine Comfort',
+  warmthLabel: 'Paper warmth',
+  brightnessLabel: 'Brightness',
+  contrastLabel: 'Ink contrast',
+  textureLabel: 'Subtle paper fiber texture',
+  lineHeightLabel: 'Line spacing',
+  resetAppearance: 'Reset to Book Cream default',
+
+  fontLiterataSub: 'Modern book serif',
+  fontGaramondSub: 'Classic print serif',
+  fontInterSub: 'Clean sans-serif',
+  fontAtkinsonSub: 'High legibility',
+
+  themePolenName: 'Book Cream',
+  themePolenSub: 'Classic warm novel paper',
+  themeMarfimName: 'Editorial Ivory',
+  themeMarfimSub: 'Soft crisp ivory',
+  themeSepiaName: 'Aged Sepia',
+  themeSepiaSub: 'Warm vintage page',
+  themeEinkName: 'Comfort Green',
+  themeEinkSub: 'Gentle for long sessions',
+  themeNoturnoName: 'Warm Night',
+  themeNoturnoSub: 'Dark mode without blue glare',
+  themeOriginalName: 'Original White',
+  themeOriginalSub: 'Unmodified background',
+
+  tabOutline: 'Contents',
+  tabThumbs: 'Pages',
+  tabBookmarks: 'Bookmarks',
+  outlineEmpty: 'This document has no chapter outline.',
+  bookmarksEmpty: 'No bookmarks yet. Tap the ribbon button to mark where you stopped.',
+  bookmarkStoppedBadge: 'Stopped here',
+  bookmarkPageLabel: 'Page {page}',
+  removeBookmarkAria: 'Remove bookmark',
+
+  searchPlaceholder: 'Search word or phrase...',
+  searchPromptHint: 'Type at least 2 characters to search.',
+  searchScanning: 'Scanning page {page} of {total}...',
+  searchNone: 'No matches found.',
+  searchCount: '{current}/{total}',
+
+  dropOverlayTitle: 'Drop documents here',
+  dropOverlayDesc: 'PDF, XML/NF-e, Word and Excel are archived offline on your device',
+  installModalTitle: 'Install & Open Files on Phone or PC',
+  installAndroidTitle: 'Android (Chrome / Edge)',
+  installAndroidSteps:
+    'Tap ⋮ → "Install app". Once installed, tap Share → Folio on any PDF/XML/Word/Excel from WhatsApp or Files to open and archive it here.',
+  installIosTitle: 'iPhone / iPad (Safari)',
+  installIosSteps:
+    'Tap Share → "Add to Home Screen". Import documents directly from the Files app via + Add.',
+  installPcTitle: 'Desktop (Chrome / Edge)',
+  installPcSteps:
+    'Click the Install icon in the address bar. Then right-click .pdf, .xml, .docx or .xlsx files → Open with → Folio (and set as default).',
+  installOfflineNote:
+    'Everything stays stored locally in IndexedDB on each device and works 100% offline.',
+  closeLabel: 'Close',
+
+  loadingPdf: 'Opening document...',
+  loadError: 'Could not open this file. Please check that it is valid.',
+  sampleBookName: 'The Art of Paper Reading.pdf'
+};
+
+const DICTIONARIES: Record<Locale, Record<I18nKey, string>> = {
+  'pt-BR': PT_BR,
+  en: EN
+};
+
+let currentLocale: Locale = detectInitialLocale();
+const listeners = new Set<(locale: Locale) => void>();
+
+function detectInitialLocale(): Locale {
+  try {
+    const saved = localStorage.getItem(LOCALE_STORAGE_KEY);
+    if (saved === 'pt-BR' || saved === 'en') {
+      return saved;
+    }
+  } catch {
+    // ignore
+  }
+  if (typeof navigator !== 'undefined' && navigator.language?.toLowerCase().startsWith('en')) {
+    return 'en';
+  }
+  return 'pt-BR';
+}
+
+export function getLocale(): Locale {
+  return currentLocale;
+}
+
+export function setLocale(locale: Locale): void {
+  currentLocale = locale;
+  try {
+    localStorage.setItem(LOCALE_STORAGE_KEY, locale);
+  } catch {
+    // ignore
+  }
+  if (typeof document !== 'undefined') {
+    document.documentElement.lang = locale;
+    document.title = t('appTitle');
+    applyStaticTranslations();
+  }
+  listeners.forEach((cb) => cb(locale));
+}
+
+export function onLocaleChange(cb: (locale: Locale) => void): () => void {
+  listeners.add(cb);
+  return () => listeners.delete(cb);
+}
+
+export function t(key: I18nKey, params?: Record<string, string | number>): string {
+  let text = DICTIONARIES[currentLocale][key] ?? PT_BR[key] ?? key;
+  if (params) {
+    for (const [k, v] of Object.entries(params)) {
+      text = text.replaceAll(`{${k}}`, String(v));
+    }
+  }
+  return text;
+}
+
+export function applyStaticTranslations(root: ParentNode = document): void {
+  root.querySelectorAll<HTMLElement>('[data-i18n]').forEach((el) => {
+    const key = el.dataset.i18n as I18nKey | undefined;
+    if (key) el.textContent = t(key);
+  });
+  root.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>('[data-i18n-placeholder]').forEach((el) => {
+    const key = el.dataset.i18nPlaceholder as I18nKey | undefined;
+    if (key) el.placeholder = t(key);
+  });
+  root.querySelectorAll<HTMLElement>('[data-i18n-title]').forEach((el) => {
+    const key = el.dataset.i18nTitle as I18nKey | undefined;
+    if (key) el.title = t(key);
+  });
+  root.querySelectorAll<HTMLElement>('[data-i18n-aria]').forEach((el) => {
+    const key = el.dataset.i18nAria as I18nKey | undefined;
+    if (key) el.setAttribute('aria-label', t(key));
+  });
+}
