@@ -16,15 +16,6 @@ const ALLOWED_EDGE_VOICES = new Set<string>([
   'en-US-BrianMultilingualNeural'
 ]);
 
-const EDGE_VOICE_FALLBACKS: Record<string, string[]> = {
-  'pt-BR-FranciscaNeural': ['pt-BR-ThalitaMultilingualNeural', 'pt-BR-AntonioNeural'],
-  'pt-BR-AntonioNeural': ['pt-BR-FranciscaNeural', 'pt-BR-ThalitaMultilingualNeural'],
-  'pt-BR-ThalitaMultilingualNeural': ['pt-BR-FranciscaNeural', 'pt-BR-AntonioNeural'],
-  'en-US-AndrewMultilingualNeural': ['en-US-BrianMultilingualNeural', 'en-US-AvaMultilingualNeural'],
-  'en-US-AvaMultilingualNeural': ['en-US-BrianMultilingualNeural'],
-  'en-US-BrianMultilingualNeural': ['en-US-AvaMultilingualNeural']
-};
-
 const ALLOWED_OPENAI_VOICES = new Set<string>([
   'coral',
   'nova',
@@ -196,25 +187,18 @@ export async function POST(request: Request): Promise<Response> {
     }
   }
 
-  const edgeVoice = ALLOWED_EDGE_VOICES.has(requestedVoice)
+  const requestedEdgeVoice = ALLOWED_EDGE_VOICES.has(requestedVoice)
     ? requestedVoice
     : 'pt-BR-FranciscaNeural';
-
-  const fallbacks = EDGE_VOICE_FALLBACKS[edgeVoice] ?? [];
-  const candidateVoices =
-    edgeVoice === 'en-US-AndrewMultilingualNeural'
-      ? ['en-US-BrianMultilingualNeural', 'en-US-AvaMultilingualNeural', 'en-US-AndrewMultilingualNeural']
-      : Array.from(new Set([edgeVoice, ...fallbacks]));
-  const attemptVoices =
-    candidateVoices.length >= 3
-      ? candidateVoices.slice(0, 3)
-      : [edgeVoice, ...candidateVoices].slice(0, 3);
+  const effectiveVoice =
+    requestedEdgeVoice === 'en-US-AndrewMultilingualNeural'
+      ? 'en-US-BrianMultilingualNeural'
+      : requestedEdgeVoice;
 
   let lastErr: unknown = null;
-  for (let attempt = 0; attempt < attemptVoices.length; attempt++) {
-    const candidateVoice = attemptVoices[attempt];
+  for (let attempt = 0; attempt < 3; attempt++) {
     try {
-      const audioBytes = await synthesizeWithEdgeTts(text, candidateVoice);
+      const audioBytes = await synthesizeWithEdgeTts(text, effectiveVoice);
       if (audioBytes.byteLength >= 64) {
         const bodyCopy = new Uint8Array(audioBytes.byteLength);
         bodyCopy.set(audioBytes);
@@ -224,7 +208,7 @@ export async function POST(request: Request): Promise<Response> {
             'Content-Type': 'audio/mpeg',
             'Cache-Control': 'no-store',
             'X-Tts-Provider': 'edge',
-            'X-Tts-Voice': candidateVoice
+            'X-Tts-Voice': effectiveVoice
           }
         });
       }
@@ -232,7 +216,7 @@ export async function POST(request: Request): Promise<Response> {
     } catch (err) {
       lastErr = err;
     }
-    if (attempt < attemptVoices.length - 1) {
+    if (attempt < 2) {
       await new Promise((r) => setTimeout(r, attempt === 0 ? 200 : 450));
     }
   }
