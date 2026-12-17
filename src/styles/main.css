@@ -1675,6 +1675,7 @@ html[data-dark='false'] .reflow-leaf-body {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  text-shadow: none;
 }
 
 .reflow-image-note {
@@ -2076,6 +2077,7 @@ html[data-dark='false'] .reflow-leaf-body {
   isolation: isolate;
   box-shadow: var(--shadow-sheet);
   border-radius: 3px;
+  text-shadow: none;
   overflow: hidden;
   flex-shrink: 0;
 }
@@ -2142,21 +2144,53 @@ html[data-dark='false'] .reflow-leaf-body {
 .textLayer {
   position: absolute;
   inset: 0;
-  overflow: hidden;
+  overflow: clip;
   line-height: 1;
+  text-align: initial;
   text-size-adjust: none;
+  -webkit-text-size-adjust: none;
+  forced-color-adjust: none;
+  transform-origin: 0 0;
   z-index: 6;
   user-select: text;
   -webkit-user-select: text;
+  text-shadow: none !important;
+  --min-font-size: 1;
+  --text-scale-factor: calc(var(--total-scale-factor, 1) * var(--min-font-size));
+  --min-font-size-inv: calc(1 / var(--min-font-size));
 }
 
-.textLayer span,
-.textLayer br {
+.textLayer :is(span, br) {
   color: transparent;
+  text-shadow: none !important;
   position: absolute;
   white-space: pre;
   cursor: text;
   transform-origin: 0% 0%;
+}
+
+.textLayer > :not(.markedContent),
+.textLayer .markedContent span:not(.markedContent) {
+  z-index: 1;
+  --font-height: 0;
+  font-size: calc(var(--text-scale-factor) * var(--font-height));
+  --scale-x: 1;
+  --rotate: 0deg;
+  transform: rotate(var(--rotate)) scaleX(var(--scale-x)) scale(var(--min-font-size-inv));
+}
+
+.textLayer .markedContent {
+  display: contents;
+}
+
+.textLayer .endOfContent {
+  display: block;
+  position: absolute;
+  inset: 100% 0 0;
+  z-index: 0;
+  cursor: default;
+  user-select: none;
+  -webkit-user-select: none;
 }
 
 .textLayer ::selection {
@@ -2949,7 +2983,7 @@ html[data-dark='false'] .reflow-leaf-body {
   left: 50%;
   top: calc(var(--topbar-height) + env(safe-area-inset-top) + 12px);
   transform: translateX(-50%);
-  z-index: 90;
+  z-index: 120;
   max-width: calc(100vw - 28px);
   padding: 9px 16px;
   border-radius: 999px;
@@ -3431,5 +3465,225 @@ html[data-dark='true'] .tts-speaking {
     left: 10px;
     right: 10px;
     width: auto;
+  }
+}
+
+/* ---------- PDF Page Crop Tool ---------- */
+.crop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  flex-direction: column;
+  background: rgba(16, 14, 12, 0.94);
+  color: #f6efe3;
+  backdrop-filter: blur(8px);
+}
+
+.crop-overlay[hidden] {
+  display: none !important;
+}
+
+.crop-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 16px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(24, 21, 18, 0.92);
+}
+
+.crop-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #f6efe3;
+}
+
+.crop-page-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.crop-page-label {
+  font-size: 13px;
+  font-weight: 600;
+  min-width: 54px;
+  text-align: center;
+  color: #e6dccb;
+}
+
+.crop-header .icon-btn {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.18);
+  color: #f6efe3;
+}
+
+.crop-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  overflow: hidden;
+  gap: 10px;
+}
+
+.crop-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13.5px;
+  color: #e6dccb;
+}
+
+.crop-loading[hidden] {
+  display: none !important;
+}
+
+.crop-canvas-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+
+.crop-canvas-frame[hidden] {
+  display: none !important;
+}
+
+.crop-canvas-frame canvas {
+  display: block;
+}
+
+.crop-selection-box {
+  position: absolute;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 9999px rgba(14, 12, 10, 0.58);
+  cursor: move;
+  box-sizing: border-box;
+}
+
+.crop-selection-box[hidden] {
+  display: none !important;
+}
+
+.crop-handle {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  touch-action: none;
+}
+
+.crop-handle::after {
+  content: '';
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #824623;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+}
+
+.crop-handle-nw {
+  left: -12px;
+  top: -12px;
+  cursor: nwse-resize;
+}
+
+.crop-handle-ne {
+  right: -12px;
+  top: -12px;
+  cursor: nesw-resize;
+}
+
+.crop-handle-sw {
+  left: -12px;
+  bottom: -12px;
+  cursor: nesw-resize;
+}
+
+.crop-handle-se {
+  right: -12px;
+  bottom: -12px;
+  cursor: nwse-resize;
+}
+
+.crop-size-badge {
+  position: absolute;
+  left: 6px;
+  top: 6px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: rgba(16, 14, 12, 0.82);
+  color: #f6efe3;
+  font-size: 11px;
+  font-weight: 600;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.crop-size-badge[hidden] {
+  display: none !important;
+}
+
+.crop-hint {
+  margin: 0;
+  font-size: 12.5px;
+  color: rgba(246, 239, 227, 0.82);
+  text-align: center;
+}
+
+.crop-hint[hidden] {
+  display: none !important;
+}
+
+.crop-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(24, 21, 18, 0.94);
+}
+
+.crop-footer-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.crop-footer .secondary-btn {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.22);
+  color: #f6efe3;
+}
+
+.crop-footer button:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .crop-footer {
+    justify-content: center;
+  }
+
+  .crop-footer-actions {
+    justify-content: center;
   }
 }

@@ -134,6 +134,19 @@
 
           <button
             type="button"
+            class="icon-btn reader-only pdf-only desktop-only"
+            id="btn-crop-page"
+            data-i18n-title="cropBtnTitle"
+            data-i18n-aria="cropBtnTitle"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 3v12a2 2 0 0 0 2 2h12M3 6h12a2 2 0 0 1 2 2v12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
             class="page-pill-btn reader-only book-reader-only"
             id="b-btn-page-jump"
             hidden
@@ -451,6 +464,17 @@
             data-i18n="aiExplainPageBtn"
           >
             Explicar esta página com IA
+          </button>
+        </div>
+
+        <div class="appearance-section" id="crop-section" hidden>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-sheet-crop-page"
+            data-i18n="cropSheetBtn"
+          >
+            Recortar página (Crop)
           </button>
         </div>
 
@@ -798,6 +822,68 @@
           <button type="submit" class="cta-btn small" id="btn-ai-ask" data-i18n="aiAskBtn">Perguntar</button>
         </form>
       </section>
+
+      <!-- Crop Tool Overlay (PDF Page Recorte) -->
+      <div class="crop-overlay" id="crop-overlay" role="dialog" aria-modal="true" hidden>
+        <div class="crop-header">
+          <strong class="crop-title" id="crop-modal-title" data-i18n="cropModalTitle">Recortar página</strong>
+          <div class="crop-page-nav">
+            <button type="button" class="icon-btn small" id="btn-crop-prev" aria-label="Página anterior">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M15 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            <span class="crop-page-label" id="crop-page-label">1 / 1</span>
+            <button type="button" class="icon-btn small" id="btn-crop-next" aria-label="Próxima página">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M9 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+          </div>
+          <button type="button" class="icon-btn small" id="btn-crop-close" data-i18n-aria="closeLabel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="crop-stage" id="crop-stage">
+          <div class="crop-loading" id="crop-loading" hidden>
+            <span class="reflow-translating-dot" aria-hidden="true"></span>
+            <span data-i18n="cropLoadingText">Preparando página em alta resolução...</span>
+          </div>
+          <div class="crop-canvas-frame" id="crop-canvas-frame" hidden>
+            <canvas id="crop-source-canvas"></canvas>
+            <div class="crop-selection-box" id="crop-selection-box" hidden>
+              <span class="crop-handle crop-handle-nw" data-handle="nw"></span>
+              <span class="crop-handle crop-handle-ne" data-handle="ne"></span>
+              <span class="crop-handle crop-handle-sw" data-handle="sw"></span>
+              <span class="crop-handle crop-handle-se" data-handle="se"></span>
+              <span class="crop-size-badge" id="crop-size-badge" hidden></span>
+            </div>
+          </div>
+          <p class="crop-hint" id="crop-hint" data-i18n="cropHint" hidden>
+            Arraste sobre a página para escolher a área do recorte
+          </p>
+        </div>
+
+        <div class="crop-footer">
+          <button type="button" class="secondary-btn small" id="btn-crop-full" data-i18n="cropSelectAllBtn">
+            Página inteira
+          </button>
+          <div class="crop-footer-actions">
+            <button type="button" class="secondary-btn small" id="btn-crop-copy" data-i18n="cropCopyBtn" disabled>
+              Copiar
+            </button>
+            <button type="button" class="secondary-btn small" id="btn-crop-save-pdf" data-i18n="cropSavePdfBtn" disabled>
+              Salvar PDF
+            </button>
+            <button type="button" class="cta-btn small" id="btn-crop-save-png" data-i18n="cropSavePngBtn" disabled>
+              Salvar PNG
+            </button>
+          </div>
+        </div>
+      </div>
 
       <!-- Matte Kindle Anti-Glare Optical Veil -->
       <div class="anti-glare-veil" id="anti-glare-veil" aria-hidden="true"></div>

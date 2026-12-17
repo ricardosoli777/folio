@@ -378,3 +378,55 @@ export function buildTranslatedPdf(
 ): Uint8Array {
   return buildTranslatedPdfFromPages(title, [blocks], cover);
 }
+
+/**
+ * Wraps a single JPEG image (such as a cropped page region) in a standalone 1-page PDF.
+ */
+export function buildSingleImagePdf(image: PdfCoverImage): Uint8Array {
+  const longSide = Math.max(image.width, image.height);
+  const targetLong = Math.max(240, Math.min(842, Math.round(longSide * 0.48)));
+  const scale = targetLong / Math.max(1, longSide);
+  const pageW = Math.max(72, Math.round(image.width * scale));
+  const pageH = Math.max(72, Math.round(image.height * scale));
+  const contentStream = asciiBytes(`q ${pageW} 0 0 ${pageH} 0 0 cm /Im1 Do Q\n`);
+
+  const objects: Uint8Array[] = [
+    asciiBytes('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'),
+    asciiBytes('2 0 obj\n<< /Type /Pages /Kids [4 0 R] /Count 1 >>\nendobj\n'),
+    concatBytes([
+      asciiBytes(
+        `3 0 obj\n<< /Type /XObject /Subtype /Image /Width ${image.width} /Height ${image.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${image.jpegBytes.length} >>\nstream\n`
+      ),
+      image.jpegBytes,
+      asciiBytes('\nendstream\nendobj\n')
+    ]),
+    asciiBytes(
+      `4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /XObject << /Im1 3 0 R >> >> /Contents 5 0 R >>\nendobj\n`
+    ),
+    concatBytes([
+      asciiBytes(`5 0 obj\n<< /Length ${contentStream.length} >>\nstream\n`),
+      contentStream,
+      asciiBytes('\nendstream\nendobj\n')
+    ])
+  ];
+
+  const header = asciiBytes('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n');
+  const offsets: number[] = [0];
+  let cursor = header.length;
+  for (const obj of objects) {
+    offsets.push(cursor);
+    cursor += obj.length;
+  }
+
+  const totalObjs = objects.length + 1;
+  const xrefLines = [`xref\n0 ${totalObjs}\n`, '0000000000 65535 f \n'];
+  for (let i = 1; i < offsets.length; i++) {
+    xrefLines.push(`${String(offsets[i]).padStart(10, '0')} 00000 n \n`);
+  }
+
+  const trailer = asciiBytes(
+    `${xrefLines.join('')}trailer\n<< /Size ${totalObjs} /Root 1 0 R >>\nstartxref\n${cursor}\n%%EOF\n`
+  );
+
+  return concatBytes([header, ...objects, trailer]);
+}

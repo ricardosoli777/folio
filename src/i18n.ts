@@ -339,6 +339,21 @@ const PT_BR = {
   aiEmptySelectionToast: 'Não há texto selecionável nesta página para explicar.',
   aiKeyConfigTitle: 'Configurar chave OpenAI',
 
+  // PDF Page Crop Tool
+  cropBtnTitle: 'Recortar página (Crop)',
+  cropSheetBtn: 'Recortar página e salvar',
+  cropModalTitle: 'Recortar página',
+  cropHint: 'Arraste sobre a página para escolher a área do recorte',
+  cropSelectAllBtn: 'Página inteira',
+  cropCopyBtn: 'Copiar',
+  cropSavePdfBtn: 'Salvar PDF',
+  cropSavePngBtn: 'Salvar PNG',
+  cropLoadingText: 'Preparando página em alta resolução...',
+  cropSavedPngToast: 'Recorte salvo em PNG!',
+  cropSavedPdfToast: 'Recorte salvo em PDF!',
+  cropCopiedToast: 'Recorte copiado para a área de transferência!',
+  cropCopyErrorToast: 'Não foi possível copiar neste navegador. Use Salvar PNG ou PDF.',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -667,6 +682,21 @@ const EN: Record<I18nKey, string> = {
   aiListenBtn: 'Listen',
   aiEmptySelectionToast: 'No readable text found on this page to explain.',
   aiKeyConfigTitle: 'Configure OpenAI key',
+
+  // PDF Page Crop Tool
+  cropBtnTitle: 'Crop page',
+  cropSheetBtn: 'Crop page & save',
+  cropModalTitle: 'Crop page',
+  cropHint: 'Drag on the page to select the crop area',
+  cropSelectAllBtn: 'Full page',
+  cropCopyBtn: 'Copy',
+  cropSavePdfBtn: 'Save PDF',
+  cropSavePngBtn: 'Save PNG',
+  cropLoadingText: 'Preparing high-resolution page...',
+  cropSavedPngToast: 'Crop saved as PNG!',
+  cropSavedPdfToast: 'Crop saved as PDF!',
+  cropCopiedToast: 'Crop copied to clipboard!',
+  cropCopyErrorToast: 'Clipboard copy unavailable here. Use Save PNG or PDF.',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',

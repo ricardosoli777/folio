@@ -488,6 +488,35 @@ export class PdfEngine {
     }
   }
 
+  async renderPageToStandaloneCanvas(
+    pageNum: number,
+    maxDimension = 2600
+  ): Promise<HTMLCanvasElement | null> {
+    if (!this.doc) return null;
+    try {
+      const page = await this.doc.getPage(pageNum);
+      const baseVp = page.getViewport({ scale: 1 });
+      const longestSide = Math.max(1, baseVp.width, baseVp.height);
+      const scale = Math.max(1.5, Math.min(3, maxDimension / longestSide));
+      const vp = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) return null;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      return canvas;
+    } catch {
+      return null;
+    }
+  }
+
   async isVisualPage(pageNum: number): Promise<boolean> {
     const cached = this.visualPageCache.get(pageNum);
     if (cached !== undefined) return cached;
@@ -556,6 +585,7 @@ export class PdfEngine {
     textLayerEl.innerHTML = '';
     textLayerEl.style.width = `${viewport.width}px`;
     textLayerEl.style.height = `${viewport.height}px`;
+    textLayerEl.style.setProperty('--total-scale-factor', String(viewport.scale));
     textLayerEl.style.setProperty('--scale-factor', String(viewport.scale));
 
     try {

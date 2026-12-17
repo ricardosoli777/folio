@@ -67,6 +67,7 @@ import type {
   StoredBook
 } from './types';
 import { AppearanceController } from './ui/appearance';
+import { CropController } from './ui/cropper';
 import { ReaderController } from './ui/reader';
 import { SearchController } from './ui/search';
 import { SidebarController } from './ui/sidebar';
@@ -100,6 +101,7 @@ class FolioApp {
   private pdfEngine = new PdfEngine();
   private driveSync = new DriveSyncService();
   private appearance: AppearanceController;
+  private cropper: CropController;
   private reader: ReaderController;
   private sidebar: SidebarController;
   private search: SearchController;
@@ -248,6 +250,11 @@ class FolioApp {
     this.search = new SearchController({
       engine: this.pdfEngine,
       onJumpToPage: (page) => void this.reader.goToPage(page)
+    });
+
+    this.cropper = new CropController({
+      engine: this.pdfEngine,
+      onToast: (msg) => this.showToast(msg)
     });
 
     this.reader = new ReaderController({
@@ -535,6 +542,17 @@ class FolioApp {
     });
     this.btnTranslateCancel.addEventListener('click', () => {
       this.translateAbort?.abort();
+    });
+
+    document.getElementById('btn-crop-page')!.addEventListener('click', () => {
+      if (this.activeBookFormat !== 'pdf') return;
+      void this.cropper.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+    });
+
+    document.getElementById('btn-sheet-crop-page')!.addEventListener('click', () => {
+      if (this.activeBookFormat !== 'pdf') return;
+      this.appearance.close();
+      void this.cropper.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
     });
 
     document.getElementById('btn-fullscreen')!.addEventListener('click', () => {
@@ -1439,6 +1457,7 @@ class FolioApp {
     this.liveTranslateEnabled = false;
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
+    this.cropper.close();
     this.sidebar.clear();
     this.appearance.close();
     this.appearance.setActiveFormat(null);

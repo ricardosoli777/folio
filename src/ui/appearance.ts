@@ -56,6 +56,7 @@ export class AppearanceController {
   private translateSection = document.getElementById('translate-section')!;
   private rowLiveTranslate = document.getElementById('row-live-translate')!;
   private aiSection = document.getElementById('ai-section')!;
+  private cropSection = document.getElementById('crop-section')!;
   private ttsSection = document.getElementById('tts-section')!;
 
   constructor(options: AppearanceControllerOptions) {
@@ -267,6 +268,7 @@ export class AppearanceController {
     this.translateSection.hidden = fmt !== 'pdf' && fmt !== 'word';
     this.rowLiveTranslate.hidden = fmt !== 'pdf';
     this.aiSection.hidden = fmt !== 'pdf' && fmt !== 'word';
+    this.cropSection.hidden = fmt !== 'pdf';
     this.ttsSection.hidden = fmt !== 'pdf' && fmt !== 'word';
 
     document.querySelectorAll<HTMLButtonElement>('[data-engine]').forEach((btn) => {
