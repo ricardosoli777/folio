@@ -259,6 +259,20 @@ const PT_BR = {
   translateCancelledToast: 'Tradução cancelada.',
   translateErrorToast: 'Não foi possível traduzir neste navegador. Tente novamente no Chrome.',
 
+  // Direct Book Sharing
+  shareBookTitle: 'Compartilhar livro',
+  shareBookBtn: 'Compartilhar link deste livro',
+  saveSharedBookBtn: 'Salvar no meu Folio',
+  sharePreparingToast: 'Gerando link do livro...',
+  shareCopiedToast: 'Link do livro copiado! Quem abrir verá só este livro.',
+  shareNeedDriveToast: 'Conecte seu Google Drive para gerar um link direto deste livro.',
+  shareErrorToast: 'Não foi possível gerar o link agora. Verifique sua conexão.',
+  shareMessageText: 'Abra "{name}" no Folio:',
+  shareLoadingText: 'Abrindo livro compartilhado...',
+  shareLoadErrorText: 'Este livro compartilhado não está mais disponível ou o link expirou.',
+  shareOpenFolioBtn: 'Abrir o Folio',
+  shareSavedToast: '"{name}" salvo na sua biblioteca offline!',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -507,6 +521,20 @@ const EN: Record<I18nKey, string> = {
   translateEmptyToast: 'No selectable text found in this document (scanned/image PDF).',
   translateCancelledToast: 'Translation cancelled.',
   translateErrorToast: 'Could not translate in this browser. Try again in Chrome.',
+
+  // Direct Book Sharing
+  shareBookTitle: 'Share book',
+  shareBookBtn: 'Share link to this book',
+  saveSharedBookBtn: 'Save to my Folio',
+  sharePreparingToast: 'Creating book link...',
+  shareCopiedToast: 'Book link copied! Recipients will open only this book.',
+  shareNeedDriveToast: 'Connect your Google Drive to generate a direct link to this book.',
+  shareErrorToast: 'Could not create share link right now. Check your connection.',
+  shareMessageText: 'Read "{name}" on Folio:',
+  shareLoadingText: 'Opening shared book...',
+  shareLoadErrorText: 'This shared book is no longer available or the link expired.',
+  shareOpenFolioBtn: 'Open Folio',
+  shareSavedToast: '"{name}" saved to your offline library!',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',

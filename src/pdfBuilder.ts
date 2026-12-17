@@ -1,5 +1,35 @@
 import type { ReflowBlock } from './types';
 
+export interface PdfCoverImage {
+  jpegBytes: Uint8Array;
+  width: number;
+  height: number;
+}
+
+export function decodeJpegDataUrl(dataUrl: string): Uint8Array | null {
+  const match = /^data:image\/jpe?g;base64,(.+)$/i.exec(dataUrl.trim());
+  if (!match) return null;
+
+  let bytes: Uint8Array;
+  try {
+    if (typeof globalThis.atob !== 'function') {
+      return null;
+    }
+    const bin = globalThis.atob(match[1]);
+    bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) {
+      bytes[i] = bin.charCodeAt(i);
+    }
+  } catch {
+    return null;
+  }
+
+  if (bytes.length <= 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) {
+    return null;
+  }
+  return bytes;
+}
+
 const WIN_ANSI_EXTRAS: Record<number, number> = {
   0x20ac: 0x80,
   0x201a: 0x82,
@@ -137,8 +167,16 @@ function buildContentStream(commands: TextCmd[]): Uint8Array {
 /**
  * Generates a clean multi-page A4 WinAnsi PDF preserving 1-to-1 source page breaks
  * while overflowing cleanly onto extra pages whenever a translated page grows longer.
+ * Optionally embeds the source cover JPEG as Page 1 so it travels with the PDF file.
  */
-export function buildTranslatedPdfFromPages(title: string, pagesBlocks: ReflowBlock[][]): Uint8Array {
+export function buildTranslatedPdfFromPages(
+  title: string,
+  pagesBlocks: ReflowBlock[][],
+  cover?: PdfCoverImage | null
+): Uint8Array {
+  const hasCover = Boolean(
+    cover && cover.jpegBytes.length > 4 && cover.width > 0 && cover.height > 0
+  );
   const pageWidth = 595;
   const pageHeight = 842;
   const marginX = 64;
@@ -217,20 +255,20 @@ export function buildTranslatedPdfFromPages(title: string, pagesBlocks: ReflowBl
   }
 
   pushPage();
-  if (pages.length === 0) {
+  if (pages.length === 0 && !hasCover) {
     pages.push([{ font: 'F1', size: 12.5, x: marginX, y: topY, text: title || 'Folio PT-BR' }]);
   }
 
-  // Object numbering:
-  // 1: Catalog, 2: Pages, 3..5: Fonts F1..F3
-  // 6 + i*2: Page, 7 + i*2: Stream
   const objects: Uint8Array[] = [];
+  const firstTextObjNum = hasCover ? 9 : 6;
   const pageCount = pages.length;
-  const kidsRefs = pages.map((_, i) => `${6 + i * 2} 0 R`).join(' ');
+  const totalPageCount = pageCount + (hasCover ? 1 : 0);
+  const textKidsRefs = pages.map((_, i) => `${firstTextObjNum + i * 2} 0 R`);
+  const kidsRefs = (hasCover ? ['7 0 R', ...textKidsRefs] : textKidsRefs).join(' ');
 
   objects.push(asciiBytes('1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n'));
   objects.push(
-    asciiBytes(`2 0 obj\n<< /Type /Pages /Kids [${kidsRefs}] /Count ${pageCount} >>\nendobj\n`)
+    asciiBytes(`2 0 obj\n<< /Type /Pages /Kids [${kidsRefs}] /Count ${totalPageCount} >>\nendobj\n`)
   );
   objects.push(
     asciiBytes(
@@ -248,18 +286,49 @@ export function buildTranslatedPdfFromPages(title: string, pagesBlocks: ReflowBl
     )
   );
 
+  if (hasCover && cover) {
+    const coverPageW = pageWidth;
+    const coverPageH = Math.max(
+      420,
+      Math.min(1100, Math.round(coverPageW * (cover.height / cover.width)))
+    );
+    const coverStream = asciiBytes(`q ${coverPageW} 0 0 ${coverPageH} 0 0 cm /Im1 Do Q\n`);
+
+    objects.push(
+      concatBytes([
+        asciiBytes(
+          `6 0 obj\n<< /Type /XObject /Subtype /Image /Width ${cover.width} /Height ${cover.height} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length ${cover.jpegBytes.length} >>\nstream\n`
+        ),
+        cover.jpegBytes,
+        asciiBytes('\nendstream\nendobj\n')
+      ])
+    );
+    objects.push(
+      asciiBytes(
+        `7 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${coverPageW} ${coverPageH}] /Resources << /XObject << /Im1 6 0 R >> >> /Contents 8 0 R >>\nendobj\n`
+      )
+    );
+    objects.push(
+      concatBytes([
+        asciiBytes(`8 0 obj\n<< /Length ${coverStream.length} >>\nstream\n`),
+        coverStream,
+        asciiBytes('\nendstream\nendobj\n')
+      ])
+    );
+  }
+
   const fontDict = '/F1 3 0 R /F2 4 0 R /F3 5 0 R';
 
   for (let i = 0; i < pageCount; i++) {
-    const pageObjNum = 6 + i * 2;
-    const contentObjNum = 7 + i * 2;
+    const pageObjNum = firstTextObjNum + i * 2;
+    const contentObjNum = firstTextObjNum + 1 + i * 2;
     const cmds = pages[i];
     cmds.push({
       font: 'F3',
       size: 9.5,
       x: Math.round(pageWidth / 2 - 12),
       y: 34,
-      text: `${i + 1}`
+      text: `${i + (hasCover ? 2 : 1)}`
     });
     const streamBytes = buildContentStream(cmds);
 
@@ -302,6 +371,10 @@ export function buildTranslatedPdfFromPages(title: string, pagesBlocks: ReflowBl
 /**
  * Generates a flowing multi-page A4 WinAnsi PDF from flat ReflowBlock[] (e.g. Word docs).
  */
-export function buildTranslatedPdf(title: string, blocks: ReflowBlock[]): Uint8Array {
-  return buildTranslatedPdfFromPages(title, [blocks]);
+export function buildTranslatedPdf(
+  title: string,
+  blocks: ReflowBlock[],
+  cover?: PdfCoverImage | null
+): Uint8Array {
+  return buildTranslatedPdfFromPages(title, [blocks], cover);
 }

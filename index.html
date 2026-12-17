@@ -37,6 +37,11 @@
             <span class="back-lib-label" data-i18n="backLibrary">Biblioteca</span>
           </button>
 
+          <div class="shared-brand-pill" id="shared-brand-pill" hidden>
+            <span class="brand-mark" aria-hidden="true"></span>
+            <span>Folio</span>
+          </div>
+
           <button
             type="button"
             class="icon-btn reader-only book-reader-only desktop-only"
@@ -350,6 +355,27 @@
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
             </svg>
+          </button>
+        </div>
+
+        <div class="appearance-section" id="share-section" hidden>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-share-active-book"
+            data-i18n="shareBookBtn"
+            hidden
+          >
+            Compartilhar link deste livro
+          </button>
+          <button
+            type="button"
+            class="cta-btn translate-action-btn"
+            id="btn-save-shared-book"
+            data-i18n="saveSharedBookBtn"
+            hidden
+          >
+            Salvar no meu Folio
           </button>
         </div>
 

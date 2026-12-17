@@ -306,6 +306,23 @@ export class DriveSyncService {
     }
   }
 
+  async makeFilePublic(driveFileId: string): Promise<boolean> {
+    if (!this.isConnected() || !driveFileId) return false;
+    try {
+      const res = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}/permissions`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ role: 'reader', type: 'anyone' })
+        }
+      );
+      return res.ok;
+    } catch {
+      return false;
+    }
+  }
+
   async deleteFromDrive(driveFileId: string): Promise<void> {
     if (!this.isConnected() || !driveFileId) return;
     try {

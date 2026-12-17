@@ -1,8 +1,203 @@
 import * as pdfjsLib from 'pdfjs-dist';
 import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import { decodeJpegDataUrl, type PdfCoverImage } from './pdfBuilder';
 import type { OutlineNode, ReflowBlock, ReflowPageData, SearchMatch } from './types';
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+export interface PageVisualMetrics {
+  pageNum: number;
+  totalChars: number;
+  totalImageAreaRatio: number;
+  sizableImageCount: number;
+  vectorGraphicOps: number;
+  distinctXColumns: number;
+  shortItemRatio: number;
+  medianWordsPerLine: number;
+  rawItemCount: number;
+}
+
+export function shouldRenderPageVisually(m: PageVisualMetrics): boolean {
+  if (m.totalChars < 25) return true;
+  if (
+    m.pageNum === 1 &&
+    (m.totalImageAreaRatio >= 0.08 || m.vectorGraphicOps >= 15 || m.totalChars < 350)
+  ) {
+    return true;
+  }
+  if (m.totalImageAreaRatio >= 0.12 || m.sizableImageCount >= 2) return true;
+  if (m.vectorGraphicOps >= 25 && m.totalChars < 450) return true;
+  if (
+    m.distinctXColumns >= 4 &&
+    m.shortItemRatio >= 0.72 &&
+    m.medianWordsPerLine <= 4 &&
+    m.rawItemCount >= 25
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function multiplyMatrix(m1: number[], m2: number[]): number[] {
+  return [
+    m1[0] * m2[0] + m1[2] * m2[1],
+    m1[1] * m2[0] + m1[3] * m2[1],
+    m1[0] * m2[2] + m1[2] * m2[3],
+    m1[1] * m2[2] + m1[3] * m2[3],
+    m1[0] * m2[4] + m1[2] * m2[5] + m1[4],
+    m1[1] * m2[4] + m1[3] * m2[5] + m1[5]
+  ];
+}
+
+function extractRawTextItems(
+  content: Awaited<ReturnType<pdfjsLib.PDFPageProxy['getTextContent']>>
+): { rawItems: RawTextItem[]; totalChars: number } {
+  const rawItems: RawTextItem[] = [];
+  let totalChars = 0;
+
+  for (const item of content.items) {
+    if (!('str' in item)) continue;
+    const str = item.str;
+    if (!str && !item.hasEOL) continue;
+    const tr = item.transform as number[];
+    const fontHeight = Math.max(Math.hypot(tr[0], tr[1]), item.height || 0, 8);
+    totalChars += str.replace(/\s+/g, '').length;
+    rawItems.push({
+      str,
+      x: tr[4],
+      y: tr[5],
+      width: item.width || 0,
+      height: fontHeight,
+      hasEOL: Boolean(item.hasEOL)
+    });
+  }
+
+  return { rawItems, totalChars };
+}
+
+async function inspectPageVisualMetrics(
+  page: pdfjsLib.PDFPageProxy,
+  viewport: { width: number; height: number },
+  pageNum: number,
+  rawItems: RawTextItem[],
+  totalChars: number
+): Promise<PageVisualMetrics> {
+  const pageW = Math.max(1, viewport.width);
+  const pageH = Math.max(1, viewport.height);
+  const pageArea = Math.max(1, pageW * pageH);
+
+  let totalImageAreaRatio = 0;
+  let sizableImageCount = 0;
+  let vectorGraphicOps = 0;
+
+  try {
+    const opList = await page.getOperatorList();
+    const ops = pdfjsLib.OPS as unknown as Record<string, number>;
+    const imageOps = new Set<number>(
+      [
+        ops.paintImageXObject,
+        ops.paintInlineImageXObject,
+        ops.paintImageXObjectRepeat,
+        ops.paintImageMaskXObject,
+        ops.paintJpegXObject
+      ].filter((v): v is number => typeof v === 'number')
+    );
+    const vectorOps = new Set<number>(
+      [
+        ops.fill,
+        ops.eoFill,
+        ops.fillStroke,
+        ops.eoFillStroke,
+        ops.stroke,
+        ops.closeStroke,
+        ops.closeFillStroke,
+        ops.closeEOFillStroke,
+        ops.rectangle,
+        ops.shadingFill
+      ].filter((v): v is number => typeof v === 'number')
+    );
+
+    const stack: number[][] = [];
+    let ctm = [1, 0, 0, 1, 0, 0];
+
+    for (let i = 0; i < opList.fnArray.length; i++) {
+      const fn = opList.fnArray[i];
+      const args = opList.argsArray[i];
+
+      if (fn === ops.save) {
+        stack.push([...ctm]);
+      } else if (fn === ops.restore) {
+        if (stack.length > 0) ctm = stack.pop()!;
+      } else if (fn === ops.transform && Array.isArray(args) && args.length >= 6) {
+        ctm = multiplyMatrix(ctm, args as number[]);
+      } else if (fn === ops.paintFormXObjectBegin) {
+        stack.push([...ctm]);
+        if (Array.isArray(args) && Array.isArray(args[0]) && args[0].length >= 6) {
+          ctm = multiplyMatrix(ctm, args[0] as number[]);
+        }
+      } else if (fn === ops.paintFormXObjectEnd) {
+        if (stack.length > 0) ctm = stack.pop()!;
+      } else if (imageOps.has(fn)) {
+        const w = Math.hypot(ctm[0], ctm[1]);
+        const h = Math.hypot(ctm[2], ctm[3]);
+        const areaRatio = (Math.min(w, pageW) * Math.min(h, pageH)) / pageArea;
+        totalImageAreaRatio = Math.min(1, totalImageAreaRatio + areaRatio);
+        if (areaRatio >= 0.015) {
+          sizableImageCount++;
+        }
+      } else if (vectorOps.has(fn)) {
+        vectorGraphicOps++;
+      }
+    }
+  } catch {
+    totalImageAreaRatio = 0;
+    sizableImageCount = 0;
+    vectorGraphicOps = 0;
+  }
+
+  const nonEmptyItems = rawItems.filter((it) => it.str.trim().length > 0);
+  const rawItemCount = nonEmptyItems.length;
+  const shortItems = nonEmptyItems.filter((it) => it.str.trim().length <= 28);
+  const shortItemRatio = rawItemCount > 0 ? shortItems.length / rawItemCount : 0;
+
+  const binWidth = Math.max(24, pageW * 0.08);
+  const xBins = new Map<number, number>();
+  for (const item of shortItems) {
+    const bucket = Math.round(item.x / binWidth);
+    xBins.set(bucket, (xBins.get(bucket) ?? 0) + 1);
+  }
+  let distinctXColumns = 0;
+  for (const count of xBins.values()) {
+    if (count >= 2) distinctXColumns++;
+  }
+
+  const lineGroups: Array<{ y: number; words: number }> = [];
+  const sortedByY = [...nonEmptyItems].sort((a, b) => b.y - a.y);
+  for (const item of sortedByY) {
+    const wordCount = item.str.trim().split(/\s+/).filter(Boolean).length;
+    const existing = lineGroups.find((g) => Math.abs(g.y - item.y) <= 6);
+    if (existing) {
+      existing.words += wordCount;
+    } else {
+      lineGroups.push({ y: item.y, words: wordCount });
+    }
+  }
+  const wordCounts = lineGroups.map((g) => g.words).sort((a, b) => a - b);
+  const medianWordsPerLine =
+    wordCounts.length > 0 ? wordCounts[Math.floor(wordCounts.length / 2)] : 0;
+
+  return {
+    pageNum,
+    totalChars,
+    totalImageAreaRatio,
+    sizableImageCount,
+    vectorGraphicOps,
+    distinctXColumns,
+    shortItemRatio,
+    medianWordsPerLine,
+    rawItemCount
+  };
+}
 
 export interface RawTextItem {
   str: string;
@@ -174,6 +369,7 @@ export class PdfEngine {
   private pageDimCache = new Map<number, { width: number; height: number }>();
   private pageTextCache = new Map<number, string>();
   private reflowCache = new Map<number, ReflowPageData>();
+  private visualPageCache = new Map<number, boolean>();
   private activeRenderTasks = new Map<HTMLElement, pdfjsLib.RenderTask>();
 
   get numPages(): number {
@@ -193,6 +389,7 @@ export class PdfEngine {
     this.pageDimCache.clear();
     this.pageTextCache.clear();
     this.reflowCache.clear();
+    this.visualPageCache.clear();
     if (this.doc) {
       await this.doc.destroy();
       this.doc = null;
@@ -257,6 +454,53 @@ export class PdfEngine {
     } catch {
       return null;
     }
+  }
+
+  async renderCoverJpeg(pageNum = 1, maxWidth = 720): Promise<PdfCoverImage | null> {
+    if (!this.doc) return null;
+    try {
+      const page = await this.doc.getPage(pageNum);
+      const baseVp = page.getViewport({ scale: 1 });
+      const scale = Math.min(2, maxWidth / Math.max(1, baseVp.width));
+      const vp = page.getViewport({ scale });
+
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+
+      const ctx = canvas.getContext('2d', { alpha: false });
+      if (!ctx) return null;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      await page.render({ canvasContext: ctx, viewport: vp, canvas }).promise;
+      const jpegBytes = decodeJpegDataUrl(canvas.toDataURL('image/jpeg', 0.86));
+      if (!jpegBytes) return null;
+
+      return {
+        jpegBytes,
+        width: canvas.width,
+        height: canvas.height
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async isVisualPage(pageNum: number): Promise<boolean> {
+    const cached = this.visualPageCache.get(pageNum);
+    if (cached !== undefined) return cached;
+    if (!this.doc) return false;
+
+    const page = await this.doc.getPage(pageNum);
+    const viewport = page.getViewport({ scale: 1 });
+    const content = await page.getTextContent();
+    const { rawItems, totalChars } = extractRawTextItems(content);
+    const metrics = await inspectPageVisualMetrics(page, viewport, pageNum, rawItems, totalChars);
+    const visual = shouldRenderPageVisually(metrics);
+    this.visualPageCache.set(pageNum, visual);
+    return visual;
   }
 
   async renderPageToElements(
@@ -382,32 +626,37 @@ export class PdfEngine {
     const page = await this.doc.getPage(pageNum);
     const viewport = page.getViewport({ scale: 1 });
     const content = await page.getTextContent();
+    const { rawItems, totalChars } = extractRawTextItems(content);
 
-    const rawItems: RawTextItem[] = [];
-    for (const item of content.items) {
-      if (!('str' in item)) continue;
-      const str = item.str;
-      if (!str && !item.hasEOL) continue;
-      const tr = item.transform as number[];
-      const fontHeight = Math.max(Math.hypot(tr[0], tr[1]), item.height || 0, 8);
-      rawItems.push({
-        str,
-        x: tr[4],
-        y: tr[5],
-        width: item.width || 0,
-        height: fontHeight,
-        hasEOL: Boolean(item.hasEOL)
-      });
-    }
-
-    const totalChars = rawItems.reduce((sum, i) => sum + i.str.replace(/\s+/g, '').length, 0);
     const minChars = includeShortPages ? 1 : 25;
     if (totalChars < minChars) {
       const result: ReflowPageData = { pageNum, blocks: [], isImageOnly: true };
       if (!includeShortPages) {
+        this.visualPageCache.set(pageNum, true);
         this.reflowCache.set(pageNum, result);
       }
       return result;
+    }
+
+    if (!includeShortPages) {
+      const cachedVisual = this.visualPageCache.get(pageNum);
+      let isVisual = cachedVisual;
+      if (isVisual === undefined) {
+        const metrics = await inspectPageVisualMetrics(
+          page,
+          viewport,
+          pageNum,
+          rawItems,
+          totalChars
+        );
+        isVisual = shouldRenderPageVisually(metrics);
+        this.visualPageCache.set(pageNum, isVisual);
+      }
+      if (isVisual) {
+        const result: ReflowPageData = { pageNum, blocks: [], isImageOnly: true };
+        this.reflowCache.set(pageNum, result);
+        return result;
+      }
     }
 
     const blocks = buildReflowBlocksFromItems(rawItems, viewport.width, viewport.height);

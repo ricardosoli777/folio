@@ -636,26 +636,29 @@ export class ReaderController {
       this.currentLeaves = [];
       this.currentLeafIndex = 0;
 
+      column.className = 'reflow-leaf-column is-visual-page';
       const wrap = document.createElement('div');
       wrap.className = 'reflow-image-wrap';
 
       const dims = await this.engine.getPageDimensions(pageNum);
-      if (gen !== this.renderGeneration) return;
+      if (gen !== this.renderGeneration || abortController.signal.aborted) return;
 
-      const wScale = (box.width - 8) / dims.width;
-      const hScale = (box.height - 32) / dims.height;
+      const stageW = Math.max(220, (stage.clientWidth || window.innerWidth) - 16);
+      const stageH = Math.max(200, (stage.clientHeight || window.innerHeight) - 16);
+      const wScale = stageW / dims.width;
+      const hScale = stageH / dims.height;
       const scale = Math.max(0.28, Math.min(wScale, hScale, 2.2));
 
-      const sheet = this.createPageSheet(pageNum, dims.width * scale, dims.height * scale);
+      const sheet = this.createPageSheet(
+        pageNum,
+        dims.width * scale,
+        dims.height * scale,
+        'visual-photo-sheet'
+      );
       const canvas = sheet.querySelector('canvas')!;
       const textLayer = sheet.querySelector<HTMLElement>('.textLayer');
 
       wrap.appendChild(sheet);
-
-      const note = document.createElement('span');
-      note.className = 'reflow-image-note';
-      note.textContent = t('imagePageNotice');
-      wrap.appendChild(note);
 
       body.appendChild(wrap);
       column.append(body);
