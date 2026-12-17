@@ -812,7 +812,25 @@
           <button type="button" class="secondary-btn small" id="btn-ai-copy" data-i18n="aiCopyBtn">Copiar</button>
         </div>
 
+        <div class="ai-mic-status" id="ai-mic-status" hidden>
+          <span class="ai-mic-pulse" aria-hidden="true"></span>
+          <span data-i18n="aiMicListeningText">Ouvindo... fale sua pergunta sobre o livro</span>
+        </div>
+
         <form class="ai-question-form" id="ai-question-form">
+          <button
+            type="button"
+            class="icon-btn ai-mic-btn"
+            id="btn-ai-mic"
+            data-i18n-title="aiMicBtnTitle"
+            data-i18n-aria="aiMicBtnTitle"
+            aria-pressed="false"
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.8" />
+              <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+            </svg>
+          </button>
           <input
             type="text"
             id="input-ai-question"

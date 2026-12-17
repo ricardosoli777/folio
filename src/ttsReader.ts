@@ -283,6 +283,10 @@ export class TtsReaderController {
     );
   }
 
+  prepareAudioGesture(): void {
+    this.unlockAudioElement();
+  }
+
   get currentState(): TtsState {
     return this.state;
   }

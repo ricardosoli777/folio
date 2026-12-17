@@ -2,6 +2,11 @@ import { getKvValue, setKvValue } from './storage';
 
 export type ExplainMode = 'explain' | 'simplify' | 'summary' | 'ask';
 
+export interface ExplainChatMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 const OPENAI_KEY_IDB_KEY = 'openai_api_key';
 const LEGACY_OPENAI_LOCAL_KEY = 'folio.openai.key.v1';
 
@@ -50,6 +55,8 @@ export async function requestPassageExplanation(params: {
   mode: ExplainMode;
   question?: string;
   bookTitle?: string;
+  pageInfo?: string;
+  history?: ExplainChatMessage[];
   locale: 'pt-BR' | 'en';
   signal?: AbortSignal;
 }): Promise<{ explanation: string; model: string }> {
@@ -66,6 +73,8 @@ export async function requestPassageExplanation(params: {
         mode: params.mode,
         question: params.question || undefined,
         bookTitle: params.bookTitle || undefined,
+        pageInfo: params.pageInfo || undefined,
+        history: params.history?.length ? params.history : undefined,
         locale: params.locale,
         userApiKey: userApiKey || undefined
       })

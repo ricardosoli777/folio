@@ -7,8 +7,15 @@ interface ExplainBody {
   question?: unknown;
   mode?: unknown;
   bookTitle?: unknown;
+  pageInfo?: unknown;
   locale?: unknown;
   userApiKey?: unknown;
+  history?: unknown;
+}
+
+interface ChatMessage {
+  role: 'system' | 'user' | 'assistant';
+  content: string;
 }
 
 interface OpenAiErrorPayload {
@@ -41,15 +48,26 @@ function buildSystemPrompt(isEnglish: boolean): string {
   if (isEnglish) {
     return (
       'You are an attentive reading companion inside a distraction-free book reader. ' +
-      'Explain book passages clearly, accurately, and directly in plain language without filler or robotic preambles. ' +
-      'Use short paragraphs or bullet points when helpful.'
+      'Explain passages clearly and converse naturally across follow-up questions about the book, chapter, page, or selected paragraph without filler or robotic preambles. ' +
+      'Use short, conversational paragraphs when helpful.'
     );
   }
   return (
     'Você é um assistente de leitura atencioso dentro de um leitor de livros. ' +
-    'Explique trechos em português brasileiro claro, natural e direto, sem enrolação nem saudações genéricas. ' +
-    'Use parágrafos curtos ou tópicos objetivos quando ajudar na compreensão.'
+    'Explique trechos com clareza e converse naturalmente respondendo às perguntas em sequência sobre o livro, capítulo, página ou parágrafo selecionado, em português brasileiro direto e sem saudações genéricas. ' +
+    'Use parágrafos curtos e objetivos quando ajudar na compreensão.'
   );
+}
+
+function buildContextHeader(bookTitle: string, pageInfo: string, isEnglish: boolean): string {
+  const parts: string[] = [];
+  if (bookTitle) {
+    parts.push(isEnglish ? `Book/Document: ${bookTitle}` : `Livro/Documento: ${bookTitle}`);
+  }
+  if (pageInfo) {
+    parts.push(isEnglish ? `Location: ${pageInfo}` : `Posição: ${pageInfo}`);
+  }
+  return parts.length > 0 ? `${parts.join(' · ')}\n\n` : '';
 }
 
 function buildUserPrompt(
@@ -57,13 +75,10 @@ function buildUserPrompt(
   mode: ExplainMode,
   question: string,
   bookTitle: string,
+  pageInfo: string,
   isEnglish: boolean
 ): string {
-  const titleLine = bookTitle
-    ? isEnglish
-      ? `Book/Document: ${bookTitle}\n\n`
-      : `Livro/Documento: ${bookTitle}\n\n`
-    : '';
+  const titleLine = buildContextHeader(bookTitle, pageInfo, isEnglish);
 
   if (mode === 'ask' && question) {
     return isEnglish
@@ -88,25 +103,36 @@ function buildUserPrompt(
     : `${titleLine}Explique de forma clara e didática o que este trecho significa, traduzindo termos difíceis ou técnicos se houver e destacando a ideia central:\n"""\n${passage}\n"""`;
 }
 
+function sanitizeHistory(raw: unknown): Array<{ role: 'user' | 'assistant'; content: string }> {
+  if (!Array.isArray(raw)) return [];
+  const clean: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+  for (const item of raw.slice(-10)) {
+    if (!item || typeof item !== 'object') continue;
+    const rec = item as { role?: unknown; content?: unknown };
+    if (rec.role !== 'user' && rec.role !== 'assistant') continue;
+    if (typeof rec.content !== 'string') continue;
+    const text = rec.content.trim().slice(0, 1500);
+    if (!text) continue;
+    clean.push({ role: rec.role, content: text });
+  }
+  return clean;
+}
+
 async function callOpenAiChat(
   apiKey: string,
   model: string,
-  systemPrompt: string,
-  userPrompt: string,
+  messages: ChatMessage[],
   useLegacyMaxTokens: boolean
 ): Promise<Response> {
   const payload: Record<string, unknown> = {
     model,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userPrompt }
-    ]
+    messages
   };
 
   if (useLegacyMaxTokens) {
-    payload.max_tokens = 480;
+    payload.max_tokens = 620;
   } else {
-    payload.max_completion_tokens = 480;
+    payload.max_completion_tokens = 620;
   }
 
   return fetch('https://api.openai.com/v1/chat/completions', {
@@ -150,11 +176,13 @@ export default async function handler(request: Request): Promise<Response> {
   const passage = rawPassage.slice(0, 4500);
   const question = typeof body.question === 'string' ? body.question.trim().slice(0, 400) : '';
   const bookTitle = typeof body.bookTitle === 'string' ? body.bookTitle.trim().slice(0, 140) : '';
+  const pageInfo = typeof body.pageInfo === 'string' ? body.pageInfo.trim().slice(0, 80) : '';
   const locale = body.locale === 'en' ? 'en' : 'pt-BR';
   const mode: ExplainMode =
     body.mode === 'simplify' || body.mode === 'summary' || body.mode === 'ask'
       ? body.mode
       : 'explain';
+  const history = sanitizeHistory(body.history);
 
   const configuredModel = runtimeEnv?.OPENAI_MODEL?.trim();
   const models = Array.from(
@@ -167,17 +195,36 @@ export default async function handler(request: Request): Promise<Response> {
 
   const isEnglish = locale === 'en';
   const systemPrompt = buildSystemPrompt(isEnglish);
-  const userPrompt = buildUserPrompt(passage, mode, question, bookTitle, isEnglish);
+  const messages: ChatMessage[] =
+    mode === 'ask' && history.length > 0 && question
+      ? [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: isEnglish
+              ? `${buildContextHeader(bookTitle, pageInfo, true)}Reference passage:\n"""\n${passage}\n"""`
+              : `${buildContextHeader(bookTitle, pageInfo, false)}Trecho ou página de referência:\n"""\n${passage}\n"""`
+          },
+          ...history,
+          { role: 'user', content: question }
+        ]
+      : [
+          { role: 'system', content: systemPrompt },
+          {
+            role: 'user',
+            content: buildUserPrompt(passage, mode, question, bookTitle, pageInfo, isEnglish)
+          }
+        ];
 
   for (const model of models) {
     try {
-      let res = await callOpenAiChat(apiKey, model, systemPrompt, userPrompt, false);
+      let res = await callOpenAiChat(apiKey, model, messages, false);
 
       if (res.status === 400) {
         const errBody = (await res.clone().json().catch(() => null)) as OpenAiErrorPayload | null;
         const msg = (errBody?.error?.message || '').toLowerCase();
         if (msg.includes('max_completion_tokens')) {
-          res = await callOpenAiChat(apiKey, model, systemPrompt, userPrompt, true);
+          res = await callOpenAiChat(apiKey, model, messages, true);
         }
       }
 

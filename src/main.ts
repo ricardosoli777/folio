@@ -17,6 +17,7 @@ import {
   getSavedOpenAiKey,
   requestPassageExplanation,
   saveOpenAiKey,
+  type ExplainChatMessage,
   type ExplainMode
 } from './aiExplain';
 import { inspectExcelMetadata, renderExcelViewer } from './docEngines/excelEngine';
@@ -71,6 +72,7 @@ import { CropController } from './ui/cropper';
 import { ReaderController } from './ui/reader';
 import { SearchController } from './ui/search';
 import { SidebarController } from './ui/sidebar';
+import { VoiceInputController, isVoiceInputSupported } from './voiceInput';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -126,7 +128,9 @@ class FolioApp {
   private aiCurrentPassage = '';
   private aiCurrentMode: ExplainMode = 'explain';
   private aiCurrentAnswer = '';
+  private aiHistory: ExplainChatMessage[] = [];
   private aiAbort: AbortController | null = null;
+  private voiceInput = new VoiceInputController();
   private selectionDebounceTimer: number | null = null;
   private pendingSelectionText = '';
 
@@ -218,6 +222,8 @@ class FolioApp {
   private aiAnswerActions = document.getElementById('ai-answer-actions')!;
   private aiQuestionForm = document.getElementById('ai-question-form') as HTMLFormElement;
   private inputAiQuestion = document.getElementById('input-ai-question') as HTMLInputElement;
+  private btnAiMic = document.getElementById('btn-ai-mic') as HTMLButtonElement;
+  private aiMicStatus = document.getElementById('ai-mic-status')!;
   private inputSheetAiKey = document.getElementById('input-sheet-ai-key') as HTMLInputElement;
   private btnSheetAiKeyClear = document.getElementById(
     'btn-sheet-ai-key-clear'
@@ -504,17 +510,75 @@ class FolioApp {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.aiMode as ExplainMode;
         if (!mode || !this.aiCurrentPassage) return;
+        this.voiceInput.abort();
+        this.resetAiMicUi();
+        this.aiHistory = [];
         this.setActiveAiModeChip(mode);
         void this.runAiExplanation(mode);
       });
     });
 
+    this.btnAiMic.addEventListener('click', () => {
+      if (this.voiceInput.isListening) {
+        this.voiceInput.stop();
+        return;
+      }
+      if (!isVoiceInputSupported()) {
+        this.showToast(t('aiMicUnsupportedToast'));
+        return;
+      }
+      if (!this.aiCurrentPassage) return;
+
+      this.tts.stop();
+      this.tts.prepareAudioGesture();
+      const lang = getLocale() === 'en' ? 'en-US' : 'pt-BR';
+
+      this.voiceInput.start(lang, {
+        onStart: () => {
+          this.btnAiMic.classList.add('is-listening');
+          this.btnAiMic.setAttribute('aria-pressed', 'true');
+          this.aiMicStatus.hidden = false;
+          this.inputAiQuestion.value = '';
+        },
+        onInterim: (text) => {
+          this.inputAiQuestion.value = text;
+        },
+        onEnd: () => {
+          this.resetAiMicUi();
+        },
+        onError: (code) => {
+          this.resetAiMicUi();
+          if (code === 'permission_denied') {
+            this.showToast(t('aiMicDeniedToast'));
+          } else if (code === 'no_speech') {
+            this.showToast(t('aiMicNoSpeechToast'));
+          } else if (code === 'no_mic') {
+            this.showToast(t('aiMicNoMicToast'));
+          } else if (code === 'unsupported') {
+            this.showToast(t('aiMicUnsupportedToast'));
+          } else {
+            this.showToast(t('aiMicErrorToast'));
+          }
+        },
+        onFinal: (spokenText) => {
+          this.inputAiQuestion.value = '';
+          this.setActiveAiModeChip('explain');
+          void this.runAiExplanation('ask', spokenText, true);
+        }
+      });
+    });
+
     this.aiQuestionForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      if (this.voiceInput.isListening) {
+        this.voiceInput.stop();
+        return;
+      }
       const q = this.inputAiQuestion.value.trim();
       if (!q || !this.aiCurrentPassage) return;
+      this.inputAiQuestion.value = '';
       this.setActiveAiModeChip('explain');
-      void this.runAiExplanation('ask', q);
+      void this.runAiExplanation('ask', q, false);
     });
 
     document.getElementById('btn-ai-copy')!.addEventListener('click', () => {
@@ -1622,10 +1686,19 @@ class FolioApp {
     await this.openAiExplainPanel(pageText);
   }
 
+  private resetAiMicUi(): void {
+    this.btnAiMic.classList.remove('is-listening');
+    this.btnAiMic.setAttribute('aria-pressed', 'false');
+    this.aiMicStatus.hidden = true;
+  }
+
   private async openAiExplainPanel(passage: string): Promise<void> {
+    this.voiceInput.abort();
+    this.resetAiMicUi();
     this.aiCurrentPassage = passage.slice(0, 4500);
     this.aiCurrentMode = 'explain';
     this.aiCurrentAnswer = '';
+    this.aiHistory = [];
     this.inputAiQuestion.value = '';
     this.setActiveAiModeChip('explain');
 
@@ -1644,13 +1717,19 @@ class FolioApp {
   }
 
   private closeAiExplainPanel(): void {
+    this.voiceInput.abort();
+    this.resetAiMicUi();
     this.aiAbort?.abort();
     this.aiAbort = null;
     this.aiBackdrop.hidden = true;
     this.aiPanel.hidden = true;
   }
 
-  private async runAiExplanation(mode: ExplainMode, question?: string): Promise<void> {
+  private async runAiExplanation(
+    mode: ExplainMode,
+    question?: string,
+    autoSpeakReply = false
+  ): Promise<void> {
     if (!this.aiCurrentPassage) return;
 
     this.aiAbort?.abort();
@@ -1659,35 +1738,67 @@ class FolioApp {
     this.aiCurrentMode = mode;
     this.aiCurrentAnswer = '';
     this.aiAnswerActions.hidden = true;
-    this.aiAnswerBox.innerHTML = `<div class="ai-loading-row"><span class="reflow-translating-dot" aria-hidden="true"></span><span>${t('aiLoadingText')}</span></div>`;
+
+    const cleanQuestion = mode === 'ask' ? question?.trim() || '' : '';
+    const isAsk = mode === 'ask' && cleanQuestion.length > 0;
+    const priorHistory = isAsk ? [...this.aiHistory] : [];
+
+    if (isAsk) {
+      this.aiHistory.push({ role: 'user', content: cleanQuestion });
+    } else {
+      this.aiHistory = [];
+    }
+
+    this.renderAiConversation(true);
+
+    const locale = getLocale();
+    const pageInfo =
+      this.reader.total > 0
+        ? locale === 'en'
+          ? `Page ${this.reader.page} of ${this.reader.total}`
+          : `Página ${this.reader.page} de ${this.reader.total}`
+        : undefined;
 
     try {
       const result = await requestPassageExplanation({
         passage: this.aiCurrentPassage,
         mode,
-        question,
+        question: cleanQuestion || undefined,
         bookTitle: formatDisplayTitle(this.activeBookName),
-        locale: getLocale(),
+        pageInfo,
+        history: priorHistory,
+        locale,
         signal: controller.signal
       });
 
       if (controller.signal.aborted) return;
+      this.aiHistory.push({ role: 'assistant', content: result.explanation });
       this.aiCurrentAnswer = result.explanation;
-      this.renderAiAnswerText(result.explanation);
+      this.renderAiConversation(false);
       this.aiAnswerActions.hidden = false;
       this.aiKeyBox.hidden = true;
+
+      if (autoSpeakReply) {
+        void this.tts.speakStandaloneText(result.explanation);
+      }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
+      if (isAsk && this.aiHistory.length > priorHistory.length) {
+        this.aiHistory = priorHistory;
+      }
+
       if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
         this.aiKeyBox.hidden = false;
         this.inputAiKey.value = await getSavedOpenAiKey();
-        this.aiAnswerBox.textContent = t('aiNeedKeyHint');
+        if (isAsk) this.inputAiQuestion.value = cleanQuestion;
+        this.renderAiConversation(false, t('aiNeedKeyHint'));
       } else if (err instanceof ExplainApiError && err.code === 'INVALID_API_KEY') {
         this.aiKeyBox.hidden = false;
         this.inputAiKey.value = await getSavedOpenAiKey();
-        this.aiAnswerBox.textContent = t('aiInvalidKeyToast');
+        if (isAsk) this.inputAiQuestion.value = cleanQuestion;
+        this.renderAiConversation(false, t('aiInvalidKeyToast'));
       } else {
-        this.aiAnswerBox.textContent = t('aiErrorToast');
+        this.renderAiConversation(false, t('aiErrorToast'));
       }
     } finally {
       if (this.aiAbort === controller) {
@@ -1711,21 +1822,43 @@ class FolioApp {
     this.populateTtsVoices();
   }
 
-  private renderAiAnswerText(text: string): void {
+  private renderAiConversation(isLoading: boolean, statusNotice?: string): void {
     this.aiAnswerBox.innerHTML = '';
-    const paragraphs = text
-      .split(/\n{2,}/)
-      .map((p) => p.trim())
-      .filter(Boolean);
-    if (paragraphs.length === 0) {
-      this.aiAnswerBox.textContent = text;
-      return;
+
+    for (const turn of this.aiHistory) {
+      const turnEl = document.createElement('div');
+      turnEl.className = `ai-chat-turn ${turn.role === 'user' ? 'is-user' : 'is-assistant'}`;
+      const paragraphs = turn.content
+        .split(/\n{2,}/)
+        .map((p) => p.trim())
+        .filter(Boolean);
+      if (paragraphs.length === 0) {
+        turnEl.textContent = turn.content;
+      } else {
+        for (const para of paragraphs) {
+          const p = document.createElement('p');
+          p.textContent = para;
+          turnEl.appendChild(p);
+        }
+      }
+      this.aiAnswerBox.appendChild(turnEl);
     }
-    for (const para of paragraphs) {
-      const p = document.createElement('p');
-      p.textContent = para;
-      this.aiAnswerBox.appendChild(p);
+
+    if (isLoading) {
+      const row = document.createElement('div');
+      row.className = 'ai-loading-row';
+      row.innerHTML = `<span class="reflow-translating-dot" aria-hidden="true"></span><span>${t('aiLoadingText')}</span>`;
+      this.aiAnswerBox.appendChild(row);
     }
+
+    if (statusNotice) {
+      const note = document.createElement('p');
+      note.className = 'ai-chat-notice';
+      note.textContent = statusNotice;
+      this.aiAnswerBox.appendChild(note);
+    }
+
+    this.aiAnswerBox.scrollTop = this.aiAnswerBox.scrollHeight;
   }
 
   private queueDriveProgressSync(lastPage: number, markedPage: number | null): void {
