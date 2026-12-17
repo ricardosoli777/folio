@@ -29,7 +29,116 @@
 
 O **Folio** é um Progressive Web App (PWA) instalável criado para ler documentos com o mesmo conforto visual de uma folha de livro em qualquer tamanho de tela — do monitor do computador ao celular.
 
-Todos os arquivos enviados ficam arquivados no aparelho do usuário dentro do **IndexedDB** (`folio-reader-db`) com geração automática de capas, funcionam **100% offline**, salvam exatamente a página onde você parou e contam com sincronização opcional para o **Google Drive** individual de cada usuário (pasta privada `Folio` usando o escopo `drive.file`).
+Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do **IndexedDB** (`folio-reader-db`) com geração automática de capas, funcionam **100% offline**, salvam exatamente a página onde você parou e contam com sincronização opcional para o **Google Drive** individual de cada pessoa (pasta privada `Folio`).
+
+---
+
+## Guia de Instalação Passo a Passo (Suba o Seu Próprio Folio na Vercel)
+
+Siga o passo a passo abaixo para colocar o **seu próprio Folio** no ar dentro da sua conta na Vercel e instalá-lo como aplicativo no PC e no celular.
+
+### O que você precisa ter antes de começar
+
+1. **Acesso ao repositório no GitHub:** [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio)
+2. **Uma conta gratuita na Vercel:** crie em [vercel.com/signup](https://vercel.com/signup)
+3. **Uma destas ferramentas no computador:**
+   - **Antigravity**, **Claude Code** ou **Codex** *(recomendado — você abre os arquivos em um novo terminal/sessão e pede para a própria IA fazer o deploy e te guiar passo a passo)*
+   - Ou **PowerShell** / Terminal *(com Node.js 18+ e Git instalados)*
+
+---
+
+### Passo 1 — Baixar ou Clonar os Arquivos do GitHub
+
+Escolha uma das duas formas para ter a pasta do Folio no seu computador:
+
+- **Opção 1 (Clonando via Git no PowerShell / Terminal):**
+  ```bash
+  git clone https://github.com/ricardosoli777/folio.git
+  cd folio
+  ```
+- **Opção 2 (Baixando o ZIP direto no GitHub):**
+  1. Acesse [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio).
+  2. Clique no botão verde **`<> Code`** → **Download ZIP**.
+  3. Extraia o arquivo ZIP para uma pasta no seu computador (por exemplo, `Documentos\folio`).
+
+---
+
+### Passo 2 — Criar sua Conta Gratuita na Vercel
+
+1. Acesse [vercel.com/signup](https://vercel.com/signup).
+2. Crie sua conta gratuitamente (você pode entrar direto com GitHub ou Google no plano **Hobby** gratuito).
+
+---
+
+### Passo 3 — Subir o Folio para a sua Conta na Vercel
+
+#### Opção A — Instalação Guiada por IA (Antigravity, Claude Code ou Codex) *(Recomendado)*
+
+Se você não quiser lidar com comandos técnicos sozinho, deixe a inteligência artificial conduzir o processo:
+
+1. Abra a pasta **`folio`** que você baixou dentro do **Antigravity**, **Claude Code** ou **Codex** (em um **novo terminal / nova conversa**).
+2. Copie e envie exatamente esta mensagem para a IA:
+   > **"Me ajude a subir este projeto do Folio na minha conta da Vercel passo a passo. Verifique o Node.js e a CLI da Vercel, instale as dependências, me oriente a fazer login na minha conta da Vercel e faça o deploy em produção para gerar a minha URL."**
+3. Siga as orientações da própria IA: ela vai verificar o ambiente, abrir a confirmação de login da Vercel no seu navegador quando necessário e entregar a **URL final do seu aplicativo** (ex.: `https://seu-folio.vercel.app`).
+
+#### Opção B — Subindo Manualmente pelo PowerShell / Terminal
+
+Se preferir executar os comandos direto no **PowerShell** (ou Terminal) dentro da pasta `folio`:
+
+```bash
+# 1. Instalar as dependências do projeto
+npm install
+
+# 2. Entrar na sua conta da Vercel (vai abrir o navegador para autorizar)
+npx vercel login
+
+# 3. Vincular e publicar o Folio em produção na sua conta
+npx vercel --prod
+```
+
+Ao final do comando `npx vercel --prod`, a Vercel mostra no terminal a **URL do seu aplicativo no ar** (ex.: `https://seu-folio.vercel.app`).
+
+#### Opção C — Publicando Direto pelo Site da Vercel (Sem Terminal)
+
+1. No repositório [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio), clique em **Fork** para copiar o projeto para o seu GitHub.
+2. Entre em [vercel.com/new](https://vercel.com/new), selecione o seu repositório `folio` e clique em **Deploy**.
+3. Em poucos segundos a Vercel disponibiliza a **URL** do seu app.
+
+---
+
+## Depois de Instalado: Baixar o App (PWA) no PC e no Celular
+
+Assim que o deploy terminar, a **Vercel disponibiliza a sua URL** (ex.: `https://seu-folio.vercel.app`). Agora basta abrir essa URL no navegador do seu computador ou do celular e instalar o aplicativo:
+
+### Android (Chrome / Edge)
+1. Abra a **URL da Vercel** no **Chrome** (ou Edge) do celular.
+2. Toque em **Folio ▾** no topo esquerdo → **Instalar App** *(ou no menu **⋮ → Instalar aplicativo / Adicionar à tela inicial**)*.
+3. Pronto! O Folio passa a funcionar como aplicativo offline na sua tela inicial e aparece no menu **Compartilhar** do celular para abrir arquivos `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv` direto do WhatsApp, e-mail ou gerenciador de arquivos.
+
+### iPhone / iPad (Safari)
+1. Abra a **URL da Vercel** no **Safari**.
+2. Toque no ícone de **Compartilhar** (`□↑`) → **Adicionar à Tela de Início**.
+
+### Computador — Windows / macOS / Linux (Chrome ou Edge)
+1. Abra a **URL da Vercel** no **Chrome** ou **Edge**.
+2. Clique em **Instalar App** no cabeçalho (ou no ícone de instalação dentro da barra de endereços).
+3. Nos sistemas compatíveis, você também pode clicar com o botão direito em qualquer `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` → **Abrir com → Folio** (podendo definir como leitor padrão).
+
+---
+
+## Como Usar a IA ("Explicar com IA" e Microfone)
+
+O Folio traz um assistente integrado para explicar trechos, simplificar textos, resumir capítulos e conversar por texto ou microfone sobre o livro. Para ativar a conversa com a IA na sua instalação:
+
+1. Crie uma conta na plataforma da OpenAI (**OpenAI Platform / Chat Playground**): [platform.openai.com](https://platform.openai.com/).
+2. Acesse **Settings → Billing** (Faturamento) e adicione saldo de **créditos de API** na sua conta.
+   > *Importante: a assinatura do ChatGPT Plus **não** inclui créditos da API — a carteira da OpenAI API no Playground é separada.*
+3. Vá em **API Keys → + Create new secret key**, gere uma chave (`sk-...`) e copie-a.
+4. Abra o seu **Folio**, acesse **Papel / Fonte (`Aa`)** (ou o painel **Explicar com IA** durante a leitura), cole a sua chave `sk-...` e clique em **Salvar chave**.
+
+A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a opção de voz neural da OpenAI para leitura em áudio).
+
+> *(Alternativa: no mesmo campo você também pode colar uma chave `sk-or-...` da [OpenRouter](https://openrouter.ai/), caso prefira usar modelos disponíveis por lá.)*
 
 ---
 
@@ -38,167 +147,51 @@ Todos os arquivos enviados ficam arquivados no aparelho do usuário dentro do **
 - **Conforto de Papel de Livro Físico**
   - **6 temas de papel:** *Papel Pólen*, *Marfim Editorial*, *Sépia Antigo*, *Verde Conforto*, *Noturno Quente* e *Branco Original*.
   - Ajustes finos de **Calor do Papel**, **Brilho**, **Contraste da Tinta** e **Textura de Fibra**.
-  - **Paginação realista estilo livro:** cálculo automático para caber na tela (`BookPaginator`) sem rolagem vertical no modo livro, animação de virada de página e navegação intuitiva tocando nas laterais esquerda/direita da tela, deslizando o dedo ou usando as setas do teclado.
-- **Tipografia & Área de Leitura Limpa**
-  - **4 fontes embarcadas para uso offline:** `Literata`, `EB Garamond`, `Inter` e `Atkinson Hyperlegible`.
-  - Header fixo durante a leitura com **← Biblioteca**, indicador clicável de **Página (`1 / X`)**, botões rápidos **`A-` / `A+`**, marcador **Onde parei** e painel **Papel / Fonte**.
-  - Parte inferior da tela 100% livre para o texto, sem barras ou marcas d'água atrapalhando a leitura.
+  - **Paginação realista estilo livro:** cálculo automático para caber na tela (`BookPaginator`) sem rolagem vertical no modo livro, animação de virada de página e navegação por toque nas laterais, deslize ou setas do teclado.
+- **Narração em Áudio Gratuita (Edge TTS) + Tela Bloqueada**
+  - Vozes neurais integradas (`pt-BR` e `en-US`) gratuitas sem precisar de chave de API, além de **Modo Bilíngue** (texto em inglês com áudio em português, ou texto em português com áudio em inglês).
+  - Suporte à **Media Session API**: mostra capa, título do livro e página na tela de bloqueio do celular e responde aos comandos do fone Bluetooth (*Play/Pause, Próxima página, Página anterior*) com transição contínua entre páginas.
+- **Explicar com IA, Microfone e Recorte (Crop)**
+  - Tire dúvidas sobre a página ou trecho selecionado digitando ou ditando pelo **microfone**.
+  - **Recortar página (Crop):** selecione qualquer trecho visual do PDF e copie ou salve como PNG ou PDF recortado.
 - **Suporte Multi-Formato**
-  - **PDF (`.pdf`)** — modo livro com texto fluido ajustável ou modo PDF original, com sumário, miniaturas e busca no desktop.
-  - **XML e Notas Fiscais Brasileiras (`.xml`)** — visualizador dedicado para **NF-e / NFC-e** com resumo fiscal, emitente/destinatário, tabela de itens, árvore XML e código formatado.
-  - **Word (`.docx`)** — conversão limpa para leitura paginada em papel de livro via `mammoth`.
+  - **PDF (`.pdf`)** — modo livro com texto ajustável ou páginas originais, sumário, miniaturas e busca no desktop.
+  - **XML e Notas Fiscais (`.xml`)** — visualizador dedicado para **NF-e / NFC-e** com resumo, emitente/destinatário, itens, árvore XML e código formatado.
+  - **Word (`.docx`)** — conversão limpa em capítulos estilo livro via `mammoth`.
   - **Excel e CSV (`.xlsx`, `.xls`, `.csv`)** — abas por planilha, filtro e visualização confortável via SheetJS (`xlsx`).
-- **Armazenamento Offline, Integração com o Sistema & Nuvem**
-  - **Biblioteca local permanente:** salva tudo no IndexedDB do aparelho sem depender de servidor.
-  - **PWA Instalável:** Service Worker com precache automático (`Network-First` na navegação + fallback offline), **`file_handlers`** no PC (*Abrir com → Folio*) e **`share_target`** no Android.
-  - **Google Drive Opcional Multi-Usuário:** cada pessoa conecta a própria conta Google; seus arquivos e o progresso de página sincronizam em uma pasta privada `Folio` no Drive dela (15 GB gratuitos por conta).
-- **Tradução Local de Livros EN → PT-BR (Sem Chave de API):**
-  - Abra qualquer livro **PDF** (com texto selecionável) ou **Word (`.docx`)** → toque em **Papel** (`Aa`) → **Traduzir livro para PT-BR**.
-  - Utiliza a API nativa `Translator` embutida no Google Chrome (baixando o pacote de idioma localmente) com fallback automático para modelo local direto no navegador, salvando uma cópia `(PT-BR).pdf` pronta para leitura offline no IndexedDB.
-- **Bilíngue (`pt-BR` / `en`):** alterne o idioma dentro das configurações **Papel / Fonte & Papel**.
+- **Tradução Local de Livros EN → PT-BR (Sem Chave de API)**
+  - Abra qualquer livro **PDF** (com texto selecionável) ou **Word (`.docx`)** → toque em **Papel (`Aa`)** → **Traduzir livro para PT-BR** usando a API local embutida no Chrome com fallback automático no navegador, salvando uma cópia `(PT-BR).pdf` no IndexedDB.
+- **Bilíngue (`pt-BR` / `en`):** alterne o idioma dentro das configurações **Papel / Fonte**.
 
 ---
 
-## Como Instalar no Celular e no PC (Uso Direto)
+## Sincronização Opcional com o Google Drive
 
-Após publicar a sua própria instância (por exemplo na Vercel) ou rodar `npm run preview`, você pode instalar o Folio como aplicativo offline:
+Cada usuário pode conectar a própria conta Google para salvar livros e progresso de página na sua pasta privada `Folio` no Drive (15 GB gratuitos por conta):
 
-### Android (Chrome)
-1. Acesse a URL onde você publicou o Folio (ex.: `https://seu-app.vercel.app`) no Chrome.
-2. Toque em **Folio ▾** no canto superior esquerdo → **Instalar App** (ou menu **⋮ → Instalar aplicativo**).
-3. Depois de instalado, ele funciona offline e aparece no menu **Compartilhar** do Android para abrir `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` direto do WhatsApp, e-mail ou gerenciador de arquivos.
-
-### iPhone / iPad (Safari)
-1. Acesse a URL onde você publicou o Folio no Safari.
-2. Toque em **Compartilhar** (`□↑`) → **Adicionar à Tela de Início**.
-
-### Computador — Windows / macOS / Linux (Chrome ou Edge)
-1. Acesse a URL onde você publicou o Folio pelo Chrome ou Edge.
-2. Clique em **Instalar App** no cabeçalho (ou no ícone de instalação na barra de endereços).
-3. Em sistemas compatíveis, clique com o botão direito em qualquer `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` → **Abrir com → Folio** (podendo marcar como padrão).
+1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie ou selecione um projeto.
+2. Em **APIs e Serviços → Biblioteca**, ative a **Google Drive API**.
+3. Configure a **Tela de permissão OAuth** como **Externo**, adicione o escopo `https://www.googleapis.com/auth/drive.file` e publique o app (ou cadastre usuários de teste).
+4. Em **Credenciais → + Criar credenciais → ID do cliente OAuth** (**Aplicativo da Web**), adicione suas URLs em **Origens JavaScript autorizadas** (ex.: `https://seu-folio.vercel.app` e `http://localhost:5173`). Deixe **URIs de redirecionamento** em branco.
+5. Salve o **Client ID** como `VITE_GOOGLE_CLIENT_ID` nas **Environment Variables** da Vercel (ou cole dentro do botão **Drive** no próprio aplicativo).
 
 ---
 
-## Instalação Local & Desenvolvimento (Passo a Passo)
-
-### 1. Pré-requisitos
-- **Node.js** `18+` (recomendado `20+` ou `22+`) e **npm** `9+`
-- **Git**
-
-Verifique no terminal:
+## Desenvolvimento Local (Opcional)
 
 ```bash
-node -v
-npm -v
-```
-
-### 2. Clonar o Repositório
-
-```bash
-git clone https://github.com/ricardosoli777/folio.git
-cd folio
-```
-
-### 3. Instalar Dependências
-
-```bash
-npm install
-```
-
-### 4. Configurar Variáveis de Ambiente (Opcional)
-
-Se você quiser usar apenas o armazenamento local offline (IndexedDB), **não é necessário criar arquivo `.env`**.
-
-Para ativar o Client ID padrão do **Google Drive** localmente, copie `.env.example` para `.env.local`:
-
-```bash
-cp .env.example .env.local
-```
-
-No Windows PowerShell:
-
-```powershell
-Copy-Item .env.example .env.local
-```
-
-Preencha com o seu Client ID público OAuth do Google Cloud:
-
-```env
-VITE_GOOGLE_CLIENT_ID=seu-client-id.apps.googleusercontent.com
-```
-
-> Mesmo sem `VITE_GOOGLE_CLIENT_ID`, qualquer usuário pode informar um Client ID diretamente dentro do modal **Drive** do app.
-
-### 5. Rodar o Servidor de Desenvolvimento
-
-```bash
+# Iniciar servidor de desenvolvimento (http://localhost:5173, acessível na rede local com --host)
 npm run dev
-```
 
-O Vite inicia com `--host` habilitado (`http://localhost:5173`), permitindo testar no PC e também acessar pelo navegador do celular conectado na mesma rede Wi-Fi.
-
-### 6. Verificação de Tipos, Build e Preview Local
-
-```bash
-# Verificar tipos TypeScript
+# Checagem de tipos TypeScript
 npm run typecheck
 
-# Gerar build de produção + Service Worker offline (dist/sw.js)
+# Build de produção + geração do Service Worker offline (dist/sw.js)
 npm run build
 
-# Visualizar o build de produção localmente (porta padrão 4173)
+# Visualizar build de produção localmente (http://localhost:4173)
 npm run preview
 ```
-
-> **Observação:** o Service Worker offline (`dist/sw.js`) é gerado e registrado apenas no build de produção (`npm run build` / `npm run preview`).
-
----
-
-## Configurar Sincronização com Google Drive (Opcional)
-
-O Folio utiliza Google Identity Services (`initTokenClient`) diretamente no navegador com o escopo restrito **`https://www.googleapis.com/auth/drive.file`**. Como o fluxo roda no front-end com token temporário do usuário, **nenhum `client_secret` é necessário nem incluído no código**.
-
-1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e selecione ou crie um projeto.
-2. Em **APIs e serviços → Biblioteca**, ative a **Google Drive API**.
-3. Em **Google Auth Platform → Público-alvo** (*Tela de permissão OAuth*):
-   - Escolha tipo de usuário **Externo**.
-   - Adicione o escopo `https://www.googleapis.com/auth/drive.file`.
-   - Em modo *Teste*, cadastre os e-mails autorizados em *Usuários de teste*, ou clique em **Publicar aplicativo** para liberar para qualquer conta Google.
-4. Em **APIs e serviços → Credenciais → + Criar credenciais → ID do cliente OAuth**:
-   - Tipo de aplicativo: **Aplicativo da Web**
-   - Em **Origens JavaScript autorizadas**, adicione as URLs onde o app roda, por exemplo:
-     - `http://localhost:5173`
-     - `http://localhost:4173`
-     - `https://seu-app.vercel.app`
-   - Deixe **URIs de redirecionamento autorizados** vazio.
-5. Copie o **ID do cliente** (`...apps.googleusercontent.com`) e configure em `VITE_GOOGLE_CLIENT_ID` no `.env.local` ou nas variáveis de ambiente da Vercel.
-
----
-
-## Deploy na Vercel
-
-O projeto já inclui o arquivo [`vercel.json`](./vercel.json) configurado com headers `no-cache` para `/`, `/index.html` e `/sw.js`, cache imutável para `/assets/*` e rewrites de SPA.
-
-### Opção A — Via Vercel CLI
-
-```bash
-npm i -g vercel
-vercel login
-vercel link
-
-# Opcional: definir Client ID do Google Drive para Produção
-vercel env add VITE_GOOGLE_CLIENT_ID production
-
-# Publicar em produção
-vercel --prod
-```
-
-### Opção B — Via Integração GitHub
-
-1. Acesse [vercel.com/new](https://vercel.com/new) e importe `https://github.com/ricardosoli777/folio`.
-2. O preset **Vite** é detectado automaticamente (`npm run build` → `dist`).
-3. *(Opcional)* Adicione `VITE_GOOGLE_CLIENT_ID` em **Environment Variables**.
-4. Clique em **Deploy**.
 
 ---
 
@@ -206,58 +199,67 @@ vercel --prod
 
 ```text
 folio/
+├── api/
+│   ├── explain.ts               # Função serverless para IA (OpenAI e OpenRouter)
+│   ├── share.ts                 # Proxy para links compartilhados do Google Drive
+│   └── tts.ts                   # Função serverless para Edge TTS e OpenAI TTS neural
 ├── docs/
 │   └── banner.png               # Banner principal do repositório
 ├── public/
-│   ├── icon.svg                 # Ícone vetorial do app
+│   ├── icon.svg                 # Ícone vetorial
 │   ├── icon-192.png             # Ícone PWA (192x192)
 │   ├── icon-512.png             # Ícone PWA (512x512)
 │   ├── manifest.webmanifest     # Manifesto PWA + file_handlers + share_target
-│   └── sw.js                    # Stub de dev (sw.js de produção é gerado pelo Vite)
+│   └── sw.js                    # Stub de Service Worker em dev (produção gerada pelo Vite)
 ├── src/
 │   ├── docEngines/
-│   │   ├── excelEngine.ts       # Leitor de planilhas .xlsx / .xls / .csv
-│   │   ├── wordEngine.ts        # Parser .docx via mammoth -> ReflowBlock[]
-│   │   └── xmlEngine.ts         # Leitor XML + painel dedicado para NF-e / NFC-e
+│   │   ├── excelEngine.ts       # Leitor multi-abas para .xlsx / .xls / .csv
+│   │   ├── wordEngine.ts        # Conversor .docx via mammoth -> ReflowBlock[]
+│   │   └── xmlEngine.ts         # Leitor XML + inspetor fiscal NF-e / NFC-e
 │   ├── styles/
-│   │   └── main.css             # Temas de papel, leitor em livro e layout responsivo
+│   │   └── main.css             # Temas de papel, layout de livro e UI mobile
 │   ├── ui/
-│   │   ├── appearance.ts        # Controles de papel, fonte, brilho, calor e contraste
-│   │   ├── bookPaginator.ts     # Paginador determinístico ajustado à tela
-│   │   ├── reader.ts            # Virada de folha, toque lateral, swipe, PDF e reflow
-│   │   ├── search.ts            # Busca de texto em PDF
-│   │   └── sidebar.ts           # Barra lateral de sumário, páginas e marcadores
+│   │   ├── appearance.ts        # Tema de papel, fonte, calor, brilho e contraste
+│   │   ├── bookPaginator.ts     # Paginação proporcional ao tamanho da tela
+│   │   ├── cropper.ts           # Ferramenta de recorte (Crop) de páginas PDF
+│   │   ├── reader.ts            # Virada de página, toque lateral, PDF e modo livro
+│   │   ├── search.ts            # Busca textual em PDF
+│   │   └── sidebar.ts           # Sumário, miniaturas e marcadores
+│   ├── aiExplain.ts             # Cliente da IA + armazenamento local de chave no IndexedDB
 │   ├── driveSync.ts             # Sincronização opcional via Google Drive API v3
-│   ├── i18n.ts                  # Traduções Português (pt-BR) e Inglês (en)
-│   ├── main.ts                  # Orquestração da biblioteca, leitura e PWA
-│   ├── pdfBuilder.ts            # Gerador de PDF WinAnsi multipágina para livros traduzidos
-│   ├── pdfEngine.ts             # Wrapper pdf.js, extração de texto e capas
-│   ├── samplePdf.ts             # Gerador de PDF de exemplo
-│   ├── storage.ts               # IndexedDB (folio-reader-db) e progresso de leitura
-│   ├── themes.ts                # Definição dos 6 temas de papel e 4 fontes
-│   ├── translator.ts            # Tradutor local sem API (Chrome Translator + fallback)
-│   ├── types.ts                 # Tipos TypeScript compartilhados
-│   └── vite-env.d.ts            # Tipagens do Vite
-├── .env.example                 # Modelo de variável VITE_GOOGLE_CLIENT_ID
+│   ├── i18n.ts                  # Dicionários Português (pt-BR) e Inglês (en)
+│   ├── main.ts                  # Orquestração da biblioteca, leitor e PWA
+│   ├── pdfBuilder.ts            # Construtor de PDF traduzido multi-página
+│   ├── pdfEngine.ts             # Wrapper pdf.js + extração de texto e capas
+│   ├── samplePdf.ts             # Auxiliar de PDF de exemplo
+│   ├── storage.ts               # IndexedDB (folio-reader-db) + progresso de leitura
+│   ├── themes.ts                # 6 temas de papel e 4 fontes offline
+│   ├── translator.ts            # Tradução local EN -> PT-BR sem chave de API
+│   ├── translatorWorker.ts      # Web Worker auxiliar de tradução local
+│   ├── ttsReader.ts             # Controle de narração neural + Media Session API
+│   ├── types.ts                 # Tipos compartilhados em TypeScript
+│   ├── vite-env.d.ts            # Tipagens Vite
+│   └── voiceInput.ts            # Ditado contínuo por voz para perguntas à IA
+├── .env.example                 # Modelo opcional de variáveis de ambiente
 ├── .gitignore
-├── index.html                   # Estrutura HTML principal do app
+├── index.html                   # Estrutura principal da interface
 ├── LICENSE                      # Licença MIT
 ├── package.json
 ├── README.md                    # Documentação em Inglês
-├── README.pt-BR.md              # Documentação em Português (Brasil)
+├── README.pt-BR.md              # Documentação em Português (BR)
 ├── tsconfig.json
-├── vercel.json                  # Configuração de deploy e cache PWA na Vercel
-└── vite.config.ts               # Configuração Vite + plugin de precache SW Network-First
+├── vercel.json                  # Cabeçalhos PWA, cache e rotas SPA na Vercel
+└── vite.config.ts               # Configuração Vite + geração do SW offline
 ```
 
 ---
 
 ## Privacidade
 
-- Todos os documentos ficam **salvos localmente no IndexedDB do seu navegador** (`folio-reader-db`).
-- O Folio **não possui servidor próprio** coletando arquivos, histórico ou telemetria.
-- Ao conectar o Google Drive, o envio acontece **diretamente entre o seu navegador e a sua própria conta Google**, dentro de uma pasta isolada chamada `Folio`.
+- Todos os documentos ficam **armazenados localmente no IndexedDB** (`folio-reader-db`).
+- Quando o Google Drive é conectado, os arquivos trafegam **diretamente entre o navegador e a conta Google do próprio usuário**.
+- A chave da OpenAI / OpenRouter fica salva apenas no IndexedDB do aparelho e só é enviada quando você solicita explicação por IA ou voz neural da OpenAI.
 
 ## Licença
 
-Distribuído sob a licença [MIT](./LICENSE).
+Distribuído sob a [Licença MIT](./LICENSE).
