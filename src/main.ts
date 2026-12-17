@@ -13,6 +13,8 @@ import '@fontsource/atkinson-hyperlegible/latin-400-italic.css';
 import './styles/main.css';
 
 import {
+  activateOwnerSession,
+  clearOwnerSession,
   ExplainApiError,
   getSavedOpenAiKey,
   requestPassageExplanation,
@@ -115,6 +117,7 @@ class FolioApp {
   private activeBookId: string | null = null;
   private activeBookName = '';
   private activeBookFormat: DocFormat | null = null;
+  private activeBookCover: string | null = null;
   private activeDriveFileId: string | undefined = undefined;
   private activeProgress: BookProgress = { lastPage: 1, markedPage: null, bookmarks: [] };
   private activeStructuredCleanup: (() => void) | null = null;
@@ -320,6 +323,11 @@ class FolioApp {
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
 
+    const activeGoogleToken = this.driveSync.getAccessToken();
+    if (activeGoogleToken) {
+      void activateOwnerSession(activeGoogleToken);
+    }
+
     const params = new URLSearchParams(window.location.search);
     const shareId = params.get('share')?.trim();
     if (shareId) {
@@ -400,9 +408,12 @@ class FolioApp {
 
     // Text-to-Speech Audio Reader
     const toggleTtsPlayback = () => {
+      this.syncTtsMediaMetadata();
       void this.tts.togglePlayPause(
         () => this.reader.getCurrentPageSpeakableBlocks(),
-        () => this.reader.advanceOneStepForTts()
+        () => this.reader.advanceOneStepForTts(),
+        () => this.reader.retreatOneStepForTts(),
+        () => this.reader.peekNextStepSpeakableBlocks()
       );
     };
     this.btnTtsToggle.addEventListener('click', toggleTtsPlayback);
@@ -541,6 +552,10 @@ class FolioApp {
         try {
           const promptMode = this.driveSync.isConnected() ? 'consent' : '';
           await this.driveSync.connect(promptMode);
+          const googleToken = this.driveSync.getAccessToken();
+          if (googleToken) {
+            await activateOwnerSession(googleToken);
+          }
           this.syncDriveUi();
           this.aiKeyBox.hidden = true;
           if (this.aiCurrentPassage) {
@@ -801,6 +816,10 @@ class FolioApp {
       try {
         this.driveBtnLabel.textContent = t('driveSyncing');
         await this.driveSync.connect();
+        const googleToken = this.driveSync.getAccessToken();
+        if (googleToken) {
+          void activateOwnerSession(googleToken);
+        }
         this.syncDriveUi();
         await this.runFullDriveSync();
         closeDriveModal();
@@ -816,6 +835,7 @@ class FolioApp {
 
     this.btnDriveDisconnect.addEventListener('click', () => {
       this.driveSync.disconnect();
+      void clearOwnerSession();
       this.syncDriveUi();
       closeDriveModal();
     });
@@ -1198,7 +1218,9 @@ class FolioApp {
       this.activeBookId = record.id;
       this.activeBookName = record.name;
       this.activeBookFormat = format;
+      this.activeBookCover = record.coverDataUrl ?? null;
       this.activeDriveFileId = ephemeral ? undefined : record.driveFileId;
+      this.syncTtsMediaMetadata();
       this.cancelLivePrefetch();
       this.tts.stop();
       this.closeAiExplainPanel();
@@ -1339,6 +1361,10 @@ class FolioApp {
       if ((record.format ?? 'pdf') === 'pdf' && !coverDataUrl) {
         coverDataUrl = await this.pdfEngine.renderCoverThumbnail(1, 360);
         numPages = Math.max(1, this.pdfEngine.numPages || numPages);
+        if (coverDataUrl && this.activeBookId === record.id) {
+          this.activeBookCover = coverDataUrl;
+          this.syncTtsMediaMetadata();
+        }
       }
 
       const toStore: StoredBook = {
@@ -1607,6 +1633,7 @@ class FolioApp {
     this.activeBookId = null;
     this.activeBookName = '';
     this.activeBookFormat = null;
+    this.activeBookCover = null;
     this.activeDriveFileId = undefined;
     this.sharedOnlyMode = false;
     this.sharedRecord = null;
@@ -2001,6 +2028,25 @@ class FolioApp {
     }, 1500);
   }
 
+  private syncTtsMediaMetadata(): void {
+    const title = formatDisplayTitle(this.activeBookName) || 'Folio';
+    const total = this.reader.total;
+    const page = this.reader.page;
+    const artist =
+      total > 0
+        ? getLocale() === 'en'
+          ? `Page ${page} of ${total}`
+          : `Página ${page} de ${total}`
+        : 'Folio';
+
+    this.tts.setMediaMetadata({
+      title,
+      artist,
+      album: 'Folio',
+      artworkUrl: this.activeBookCover
+    });
+  }
+
   private handlePageChange(
     page: number,
     numPages: number,
@@ -2008,6 +2054,7 @@ class FolioApp {
     _totalLeaves = 1
   ): void {
     this.bottomPageLabel.textContent = `${page} / ${numPages}`;
+    this.syncTtsMediaMetadata();
 
     const pct = numPages > 0 ? Math.round((page / numPages) * 100) : 0;
     this.progressBar.style.width = `${pct}%`;

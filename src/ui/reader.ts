@@ -441,6 +441,100 @@ export class ReaderController {
     return false;
   }
 
+  async retreatOneStepForTts(): Promise<boolean> {
+    if (this.numPages === 0) return false;
+
+    if (this.docKind === 'word') {
+      const prevLeaf = this.currentLeafIndex - 1;
+      if (prevLeaf >= 0) {
+        this.renderWordLeaf(prevLeaf, 'prev');
+        return true;
+      }
+      return false;
+    }
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow') {
+      if (this.currentLeafIndex > 0) {
+        await this.renderReflowPage(this.currentPage, this.currentLeafIndex - 1, 'prev', true);
+        return true;
+      }
+      if (this.currentPage > 1) {
+        await this.renderReflowPage(this.currentPage - 1, 0, 'prev', true);
+        return true;
+      }
+      return false;
+    }
+
+    if (this.effectivePdfViewMode() === 'spread') {
+      const pair = this.getSpreadPages(this.currentPage);
+      const prev = Math.max(1, pair[0] - 2);
+      if (prev !== this.currentPage && prev >= 1) {
+        this.currentPage = prev;
+        await this.rebuildLayout(prev, 0, 'prev');
+        return true;
+      }
+      return false;
+    }
+
+    if (this.currentPage > 1) {
+      const prev = this.currentPage - 1;
+      this.currentPage = prev;
+      if (this.effectivePdfViewMode() === 'scroll') {
+        this.onPageChange(prev, this.numPages, 0, 1);
+        const slot = this.slots.get(prev);
+        if (slot) {
+          slot.sheet.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          await this.rebuildLayout(prev, 0, 'none');
+        }
+      } else {
+        await this.rebuildLayout(prev, 0, 'prev');
+      }
+      return true;
+    }
+
+    return false;
+  }
+
+  async peekNextStepSpeakableBlocks(): Promise<Array<{ idx: number; text: string }>> {
+    if (this.numPages === 0) return [];
+
+    if (this.docKind === 'word') {
+      const nextLeaf = this.currentLeaves[this.currentLeafIndex + 1];
+      if (!nextLeaf) return [];
+      return nextLeaf.blocks
+        .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
+        .filter((item) => item.text.length > 0);
+    }
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow' && this.currentLeafIndex + 1 < this.currentLeaves.length) {
+      const nextLeaf = this.currentLeaves[this.currentLeafIndex + 1];
+      return nextLeaf.blocks
+        .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
+        .filter((item) => item.text.length > 0);
+    }
+
+    let nextPage = this.currentPage + 1;
+    if (this.effectivePdfViewMode() === 'spread') {
+      const pair = this.getSpreadPages(this.currentPage);
+      nextPage = pair[pair.length - 1] + 1;
+    }
+
+    if (nextPage < 1 || nextPage > this.numPages) return [];
+
+    const data = await this.engine.extractPageFlowBlocks(nextPage, true);
+    const blocks =
+      settings.readingEngine === 'reflow' && this.resolveReflowBlocks
+        ? await this.resolveReflowBlocks(nextPage, data.blocks, new AbortController().signal)
+        : data.blocks;
+
+    return blocks
+      .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
+      .filter((item) => item.text.length > 0);
+  }
+
   private repaginateWordPreservingRatio(): void {
     const ratio = this.numPages > 1 ? this.currentLeafIndex / Math.max(1, this.numPages) : 0;
     const stage = this.ensureBookStage();

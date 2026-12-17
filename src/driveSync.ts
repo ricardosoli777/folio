@@ -16,6 +16,7 @@ interface GoogleAccountsOAuth2 {
   initTokenClient: (config: {
     client_id: string;
     scope: string;
+    hint?: string;
     callback: (resp: TokenResponse) => void;
     error_callback?: (err: { type?: string }) => void;
   }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
@@ -162,6 +163,7 @@ export class DriveSyncService {
       const client = oauth2.initTokenClient({
         client_id: clientId,
         scope: DRIVE_SCOPE,
+        hint: promptMode === '' && this.userEmail ? this.userEmail : undefined,
         callback: (resp) => {
           if (resp.error || !resp.access_token) {
             reject(new Error(resp.error || 'NO_TOKEN'));

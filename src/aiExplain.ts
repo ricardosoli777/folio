@@ -9,6 +9,8 @@ export interface ExplainChatMessage {
 
 const OPENAI_KEY_IDB_KEY = 'openai_api_key';
 const LEGACY_OPENAI_LOCAL_KEY = 'folio.openai.key.v1';
+const OWNER_SESSION_IDB_KEY = 'folio.owner.session.v1';
+const OWNER_SESSION_LOCAL_KEY = 'folio.owner.session.v1';
 
 export class ExplainApiError extends Error {
   readonly code: 'MISSING_API_KEY' | 'INVALID_API_KEY' | 'NETWORK_ERROR' | 'EXPLAIN_FAILED';
@@ -50,6 +52,68 @@ export async function clearOpenAiKey(): Promise<void> {
   await saveOpenAiKey('');
 }
 
+export async function getSavedOwnerSession(): Promise<string> {
+  const idbVal = await getKvValue(OWNER_SESSION_IDB_KEY);
+  if (idbVal) return idbVal.trim();
+  try {
+    return localStorage.getItem(OWNER_SESSION_LOCAL_KEY)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export async function saveOwnerSession(token: string): Promise<void> {
+  const clean = token.trim();
+  await setKvValue(OWNER_SESSION_IDB_KEY, clean);
+  try {
+    if (clean) localStorage.setItem(OWNER_SESSION_LOCAL_KEY, clean);
+    else localStorage.removeItem(OWNER_SESSION_LOCAL_KEY);
+  } catch {
+    // ignore
+  }
+}
+
+export async function clearOwnerSession(): Promise<void> {
+  await saveOwnerSession('');
+  try {
+    await fetch('./api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ action: 'logout-owner' })
+    });
+  } catch {
+    // ignore
+  }
+}
+
+export async function activateOwnerSession(googleAccessToken: string): Promise<boolean> {
+  const tok = googleAccessToken.trim();
+  if (!tok) return false;
+  try {
+    const res = await fetch('./api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        action: 'verify-owner',
+        googleAccessToken: tok
+      })
+    });
+    if (!res.ok) return false;
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: string;
+      ownerSessionToken?: string;
+    };
+    if (data.ownerSessionToken) {
+      await saveOwnerSession(data.ownerSessionToken);
+    }
+    return data.ok === 'true';
+  } catch {
+    return false;
+  }
+}
+
 export async function requestPassageExplanation(params: {
   passage: string;
   mode: ExplainMode;
@@ -61,13 +125,17 @@ export async function requestPassageExplanation(params: {
   locale: 'pt-BR' | 'en';
   signal?: AbortSignal;
 }): Promise<{ explanation: string; model: string }> {
-  const userApiKey = await getSavedOpenAiKey();
+  const [userApiKey, ownerSessionToken] = await Promise.all([
+    getSavedOpenAiKey(),
+    getSavedOwnerSession()
+  ]);
 
   let res: Response;
   try {
     res = await fetch('./api/explain', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       signal: params.signal,
       body: JSON.stringify({
         passage: params.passage,
@@ -77,6 +145,7 @@ export async function requestPassageExplanation(params: {
         pageInfo: params.pageInfo || undefined,
         history: params.history?.length ? params.history : undefined,
         googleAccessToken: params.googleAccessToken || undefined,
+        ownerSessionToken: ownerSessionToken || undefined,
         locale: params.locale,
         userApiKey: userApiKey || undefined
       })
@@ -91,6 +160,7 @@ export async function requestPassageExplanation(params: {
   const data = (await res.json().catch(() => ({}))) as {
     explanation?: string;
     model?: string;
+    ownerSessionToken?: string;
     error?: string;
   };
 
@@ -106,6 +176,10 @@ export async function requestPassageExplanation(params: {
 
   if (!data.explanation) {
     throw new ExplainApiError('EXPLAIN_FAILED');
+  }
+
+  if (data.ownerSessionToken) {
+    void saveOwnerSession(data.ownerSessionToken);
   }
 
   return {

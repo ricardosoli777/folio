@@ -15,6 +15,13 @@ export interface SpeakableBlock {
   text: string;
 }
 
+export interface TtsMediaMetadata {
+  title: string;
+  artist?: string;
+  album?: string;
+  artworkUrl?: string | null;
+}
+
 interface TtsPrefs {
   rate: number;
   voiceURI: string;
@@ -29,6 +36,33 @@ const TTS_PREFS_KEY = 'folio.tts.v1';
 // Tiny silent WAV for mobile/iOS autoplay unlock during synchronous user gesture
 const SILENT_UNLOCK_WAV =
   'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+
+function createSilentKeepAliveWavUrl(): string {
+  const sampleRate = 8000;
+  const numSamples = sampleRate; // 1 second silent loop
+  const buffer = new ArrayBuffer(44 + numSamples);
+  const view = new DataView(buffer);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + numSamples, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true); // PCM chunk size
+  view.setUint16(20, 1, true); // PCM
+  view.setUint16(22, 1, true); // mono
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate, true);
+  view.setUint16(32, 1, true);
+  view.setUint16(34, 8, true); // 8-bit
+  writeStr(36, 'data');
+  view.setUint32(40, numSamples, true);
+  new Uint8Array(buffer, 44).fill(0x80); // silence in unsigned 8-bit PCM
+  return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
+}
 
 export const TTS_SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 1.75] as const;
 
@@ -270,16 +304,23 @@ export class TtsReaderController {
   private cursor = 0;
   private getBlocksFn: (() => Promise<SpeakableBlock[]>) | null = null;
   private advancePageFn: (() => Promise<boolean>) | null = null;
+  private retreatPageFn: (() => Promise<boolean>) | null = null;
+  private peekNextBlocksFn: (() => Promise<SpeakableBlock[]>) | null = null;
 
   private activeUtterance: SpeechSynthesisUtterance | null = null;
   private audioEl: HTMLAudioElement | null = null;
+  private keepAliveEl: HTMLAudioElement | null = null;
+  private keepAliveUrl: string | null = null;
   private audioUnlocked = false;
   private audioAbort: AbortController | null = null;
   private prefetchMap = new Map<number, Promise<string>>();
   private resolvedUrls = new Map<number, string>();
+  private crossPageCache = new Map<string, { url?: string; promise: Promise<string> }>();
   private activeObjectUrls = new Set<string>();
   private sessionForcedProvider: TtsProvider | null = null;
   private noticedCodes = new Set<TtsNoticeCode>();
+  private mediaMeta: TtsMediaMetadata | null = null;
+  private mediaHandlersRegistered = false;
 
   constructor(callbacks: TtsReaderCallbacks) {
     this.callbacks = callbacks;
@@ -460,7 +501,135 @@ export class TtsReaderController {
 
   private setState(next: TtsState): void {
     this.state = next;
+    this.syncMediaSessionState();
     this.callbacks.onStateChange(next);
+  }
+
+  setMediaMetadata(meta: TtsMediaMetadata): void {
+    this.mediaMeta = meta;
+    this.syncMediaSessionMetadata();
+  }
+
+  private registerMediaSessionHandlers(): void {
+    if (this.mediaHandlersRegistered) return;
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    this.mediaHandlersRegistered = true;
+
+    const ms = navigator.mediaSession;
+    const bind = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
+      try {
+        ms.setActionHandler(action, handler);
+      } catch {
+        // unsupported action in this browser
+      }
+    };
+
+    bind('play', () => {
+      if (this.state === 'paused') {
+        this.resume();
+      } else if (this.state === 'idle' && this.getBlocksFn && this.advancePageFn) {
+        void this.start(
+          this.getBlocksFn,
+          this.advancePageFn,
+          this.retreatPageFn ?? undefined,
+          this.peekNextBlocksFn ?? undefined
+        );
+      }
+    });
+    bind('pause', () => {
+      this.pause();
+    });
+    bind('stop', () => {
+      this.stop();
+    });
+    bind('nexttrack', () => {
+      void this.skipPage(1);
+    });
+    bind('previoustrack', () => {
+      void this.skipPage(-1);
+    });
+    bind('seekforward', () => {
+      void this.stepChunk(1);
+    });
+    bind('seekbackward', () => {
+      void this.stepChunk(-1);
+    });
+  }
+
+  private syncMediaSessionMetadata(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof MediaMetadata === 'undefined') return;
+
+    const meta = this.mediaMeta;
+    const title = meta?.title?.trim() || 'Folio';
+    const artist = meta?.artist?.trim() || 'Folio';
+    const album = meta?.album?.trim() || 'Folio';
+
+    const artwork: MediaImage[] = [];
+    if (meta?.artworkUrl) {
+      artwork.push({ src: meta.artworkUrl });
+    }
+    try {
+      const originHref = typeof window !== 'undefined' ? window.location.href : '';
+      if (originHref) {
+        artwork.push({
+          src: new URL('./icon-512.png', originHref).href,
+          sizes: '512x512',
+          type: 'image/png'
+        });
+        artwork.push({
+          src: new URL('./icon-192.png', originHref).href,
+          sizes: '192x192',
+          type: 'image/png'
+        });
+      }
+    } catch {
+      // ignore URL resolve errors
+    }
+
+    try {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist,
+        album,
+        artwork
+      });
+    } catch {
+      // ignore
+    }
+  }
+
+  private syncMediaSessionState(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    try {
+      if (this.state === 'playing' || this.state === 'loading') {
+        navigator.mediaSession.playbackState = 'playing';
+      } else if (this.state === 'paused') {
+        navigator.mediaSession.playbackState = 'paused';
+      } else {
+        navigator.mediaSession.playbackState = 'none';
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private updateMediaPositionState(): void {
+    if (typeof navigator === 'undefined' || !('mediaSession' in navigator)) return;
+    if (typeof navigator.mediaSession.setPositionState !== 'function') return;
+    const el = this.audioEl;
+    if (!el || !Number.isFinite(el.duration) || el.duration <= 0) return;
+
+    try {
+      const position = Math.max(0, Math.min(el.duration, el.currentTime || 0));
+      navigator.mediaSession.setPositionState({
+        duration: el.duration,
+        playbackRate: Math.max(0.5, Math.min(2.5, el.playbackRate || 1)),
+        position
+      });
+    } catch {
+      // ignore
+    }
   }
 
   private notifyOnce(code: TtsNoticeCode): void {
@@ -474,15 +643,78 @@ export class TtsReaderController {
     if (!this.audioEl) {
       this.audioEl = new Audio();
       this.audioEl.preload = 'auto';
+      this.audioEl.addEventListener('loadedmetadata', () => this.updateMediaPositionState());
+      this.audioEl.addEventListener('ratechange', () => this.updateMediaPositionState());
     }
     return this.audioEl;
   }
 
+  private ensureKeepAliveEl(): HTMLAudioElement | null {
+    if (typeof Audio === 'undefined') return null;
+    if (!this.keepAliveUrl) {
+      this.keepAliveUrl = createSilentKeepAliveWavUrl();
+    }
+    if (!this.keepAliveEl) {
+      this.keepAliveEl = new Audio(this.keepAliveUrl);
+      this.keepAliveEl.loop = true;
+      this.keepAliveEl.preload = 'auto';
+      this.keepAliveEl.volume = 0.01;
+    }
+    return this.keepAliveEl;
+  }
+
+  private startKeepAlive(): void {
+    const el = this.ensureKeepAliveEl();
+    if (!el) return;
+    try {
+      el.muted = false;
+      el.volume = 0.01;
+      el.loop = true;
+      if (el.paused) {
+        void el.play().catch(() => undefined);
+      }
+    } catch {
+      // ignore
+    }
+  }
+
+  private stopKeepAlive(): void {
+    if (!this.keepAliveEl) return;
+    try {
+      if (!this.keepAliveEl.paused) {
+        this.keepAliveEl.pause();
+      }
+    } catch {
+      // ignore
+    }
+  }
+
   private unlockAudioElement(): void {
     const el = this.ensureAudioEl();
-    if (!el) return;
-    if (this.audioUnlocked || el.getAttribute('src')) return;
+    const keep = this.ensureKeepAliveEl();
+    if (this.audioUnlocked) return;
     this.audioUnlocked = true;
+
+    if (keep) {
+      try {
+        keep.muted = false;
+        keep.volume = 0.01;
+        const kp = keep.play();
+        if (kp && typeof kp.then === 'function') {
+          void kp
+            .then(() => {
+              if (this.state === 'idle' || this.state === 'paused') {
+                keep.pause();
+              }
+            })
+            .catch(() => undefined);
+        }
+      } catch {
+        // ignore
+      }
+    }
+
+    if (!el || el.getAttribute('src')) return;
 
     try {
       el.onended = null;
@@ -535,6 +767,19 @@ export class TtsReaderController {
     this.activeObjectUrls.clear();
   }
 
+  private clearCrossPageCache(): void {
+    for (const entry of this.crossPageCache.values()) {
+      if (entry.url) {
+        try {
+          URL.revokeObjectURL(entry.url);
+        } catch {
+          // ignore
+        }
+      }
+    }
+    this.crossPageCache.clear();
+  }
+
   private clearActiveSpeechAndAudio(): void {
     if (this.activeUtterance) {
       this.activeUtterance.onend = null;
@@ -564,7 +809,9 @@ export class TtsReaderController {
 
   async start(
     getBlocks: () => Promise<SpeakableBlock[]>,
-    advancePage: () => Promise<boolean>
+    advancePage: () => Promise<boolean>,
+    retreatPage?: () => Promise<boolean>,
+    peekNextBlocks?: () => Promise<SpeakableBlock[]>
   ): Promise<void> {
     if (!this.isSupported()) {
       this.callbacks.onError?.();
@@ -573,8 +820,12 @@ export class TtsReaderController {
 
     this.getBlocksFn = getBlocks;
     this.advancePageFn = advancePage;
+    this.retreatPageFn = retreatPage ?? null;
+    this.peekNextBlocksFn = peekNextBlocks ?? null;
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
+    this.registerMediaSessionHandlers();
+    this.syncMediaSessionMetadata();
 
     const gen = ++this.generation;
     this.clearActiveSpeechAndAudio();
@@ -641,6 +892,65 @@ export class TtsReaderController {
     void this.speakCurrentCursor(gen);
   }
 
+  private buildCrossPageKey(provider: 'edge' | 'openai', voiceId: string, text: string): string {
+    return `${provider}|${voiceId}|${this.prefs.bilingualMode}|${text}`;
+  }
+
+  private async synthesizeNeuralAudioUrl(
+    text: string,
+    blockIdx: number,
+    provider: 'edge' | 'openai',
+    voiceId: string,
+    signal?: AbortSignal
+  ): Promise<string> {
+    let textToSpeak = text;
+    const mode = this.prefs.bilingualMode;
+    if (mode !== 'off' && blockIdx >= 0 && this.callbacks.translateSpeechText) {
+      textToSpeak = await this.callbacks.translateSpeechText(text, mode, signal);
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+    }
+
+    const userApiKey =
+      provider === 'openai' && this.callbacks.getOpenAiApiKey
+        ? await this.callbacks.getOpenAiApiKey()
+        : '';
+
+    if (signal?.aborted) {
+      throw new DOMException('Aborted', 'AbortError');
+    }
+
+    const res = await fetch('./api/tts', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        text: textToSpeak || text,
+        provider,
+        voice: voiceId,
+        userApiKey: userApiKey || undefined
+      })
+    });
+
+    if (!res.ok) {
+      const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new TtsApiError(res.status, errPayload.error || 'TTS_HTTP_ERROR');
+    }
+
+    const blob = await res.blob();
+    if (blob.size < 64) {
+      throw new TtsApiError(502, 'EMPTY_AUDIO');
+    }
+
+    const url = URL.createObjectURL(blob);
+    if (signal?.aborted) {
+      URL.revokeObjectURL(url);
+      throw new DOMException('Aborted', 'AbortError');
+    }
+    return url;
+  }
+
   private async fetchNeuralAudioUrl(
     gen: number,
     chunkIdx: number,
@@ -655,53 +965,43 @@ export class TtsReaderController {
       throw new Error('OUT_OF_RANGE');
     }
 
+    const crossKey = this.buildCrossPageKey(provider, voiceId, item.text);
+    const crossEntry = this.crossPageCache.get(crossKey);
+    if (crossEntry) {
+      this.crossPageCache.delete(crossKey);
+      const job = crossEntry.promise.then((url) => {
+        if (gen !== this.generation) {
+          URL.revokeObjectURL(url);
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        this.activeObjectUrls.add(url);
+        this.resolvedUrls.set(chunkIdx, url);
+        return url;
+      });
+      this.prefetchMap.set(chunkIdx, job);
+      try {
+        return await job;
+      } catch (err) {
+        if (this.prefetchMap.get(chunkIdx) === job) {
+          this.prefetchMap.delete(chunkIdx);
+        }
+        throw err;
+      }
+    }
+
     if (!this.audioAbort || this.audioAbort.signal.aborted) {
       this.audioAbort = new AbortController();
     }
     const signal = this.audioAbort.signal;
 
     const job = (async () => {
-      let textToSpeak = item.text;
-      const mode = this.prefs.bilingualMode;
-      if (mode !== 'off' && item.blockIdx >= 0 && this.callbacks.translateSpeechText) {
-        textToSpeak = await this.callbacks.translateSpeechText(item.text, mode, signal);
-        if (gen !== this.generation || signal.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-      }
-
-      const userApiKey =
-        provider === 'openai' && this.callbacks.getOpenAiApiKey
-          ? await this.callbacks.getOpenAiApiKey()
-          : '';
-
-      if (gen !== this.generation || signal.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-
-      const res = await fetch('./api/tts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal,
-        body: JSON.stringify({
-          text: textToSpeak || item.text,
-          provider,
-          voice: voiceId,
-          userApiKey: userApiKey || undefined
-        })
-      });
-
-      if (!res.ok) {
-        const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-        throw new TtsApiError(res.status, errPayload.error || 'TTS_HTTP_ERROR');
-      }
-
-      const blob = await res.blob();
-      if (blob.size < 64) {
-        throw new TtsApiError(502, 'EMPTY_AUDIO');
-      }
-
-      const url = URL.createObjectURL(blob);
+      const url = await this.synthesizeNeuralAudioUrl(
+        item.text,
+        item.blockIdx,
+        provider,
+        voiceId,
+        signal
+      );
       if (gen !== this.generation || signal.aborted) {
         URL.revokeObjectURL(url);
         throw new DOMException('Aborted', 'AbortError');
@@ -723,10 +1023,89 @@ export class TtsReaderController {
     }
   }
 
-  private prefetchNextChunk(gen: number, nextIdx: number, provider: 'edge' | 'openai', voiceId: string): void {
-    if (gen !== this.generation || nextIdx >= this.queue.length) return;
-    if (this.prefetchMap.has(nextIdx)) return;
-    void this.fetchNeuralAudioUrl(gen, nextIdx, provider, voiceId).catch(() => undefined);
+  private prefetchNextChunk(
+    gen: number,
+    nextIdx: number,
+    provider: 'edge' | 'openai',
+    baseVoiceId: string,
+    defaultLang: string
+  ): void {
+    if (gen !== this.generation) return;
+    if (nextIdx < this.queue.length) {
+      if (!this.prefetchMap.has(nextIdx)) {
+        const nextItem = this.queue[nextIdx];
+        const voiceId = this.resolveBilingualVoiceAndLang(
+          provider,
+          baseVoiceId,
+          nextItem.blockIdx,
+          defaultLang
+        ).voiceId;
+        void this.fetchNeuralAudioUrl(gen, nextIdx, provider, voiceId).catch(() => undefined);
+      }
+    }
+    if (nextIdx >= this.queue.length - 1) {
+      void this.prefetchNextPageFirstChunk(gen, provider, baseVoiceId, defaultLang);
+    }
+  }
+
+  private async prefetchNextPageFirstChunk(
+    gen: number,
+    provider: 'edge' | 'openai',
+    baseVoiceId: string,
+    defaultLang: string
+  ): Promise<void> {
+    if (gen !== this.generation || !this.peekNextBlocksFn) return;
+    try {
+      const nextBlocks = await this.peekNextBlocksFn();
+      if (gen !== this.generation || nextBlocks.length === 0) return;
+      const firstBlock = nextBlocks[0];
+      const firstPiece = splitFirstChunkFast(firstBlock.text, 160, 520)[0];
+      if (!firstPiece) return;
+
+      const voiceId = this.resolveBilingualVoiceAndLang(
+        provider,
+        baseVoiceId,
+        firstBlock.idx,
+        defaultLang
+      ).voiceId;
+      const crossKey = this.buildCrossPageKey(provider, voiceId, firstPiece);
+      if (this.crossPageCache.has(crossKey)) return;
+
+      while (this.crossPageCache.size >= 4) {
+        const oldestKey = this.crossPageCache.keys().next().value;
+        if (!oldestKey) break;
+        const oldest = this.crossPageCache.get(oldestKey);
+        this.crossPageCache.delete(oldestKey);
+        if (oldest?.url) {
+          try {
+            URL.revokeObjectURL(oldest.url);
+          } catch {
+            // ignore
+          }
+        }
+      }
+
+      const entry: { url?: string; promise: Promise<string> } = {
+        promise: Promise.resolve('')
+      };
+      entry.promise = this.synthesizeNeuralAudioUrl(firstPiece, firstBlock.idx, provider, voiceId)
+        .then((url) => {
+          if (!this.crossPageCache.has(crossKey)) {
+            return url;
+          }
+          entry.url = url;
+          return url;
+        })
+        .catch((err) => {
+          this.crossPageCache.delete(crossKey);
+          throw err;
+        });
+
+      this.crossPageCache.set(crossKey, entry);
+      await entry.promise.catch(() => undefined);
+    } catch {
+      // ignore speculative prefetch errors
+    }
   }
 
   private async speakChunkViaBrowser(
@@ -819,6 +1198,7 @@ export class TtsReaderController {
         this.stop();
         return;
       }
+      this.setState('loading');
       const moved = await this.advancePageFn();
       if (gen !== this.generation) return;
       if (!moved) {
@@ -826,9 +1206,7 @@ export class TtsReaderController {
         this.callbacks.onEndOfBook?.();
         return;
       }
-      window.setTimeout(() => {
-        void this.loadPageAndSpeak(gen, 0);
-      }, 120);
+      await this.loadPageAndSpeak(gen, 0);
       return;
     }
 
@@ -872,6 +1250,7 @@ export class TtsReaderController {
       lang
     ).voiceId;
 
+    this.startKeepAlive();
     const alreadyCached = this.resolvedUrls.has(this.cursor);
     if (!alreadyCached) {
       this.setState('loading');
@@ -944,7 +1323,8 @@ export class TtsReaderController {
       this.setState('playing');
       await audioEl.play();
       if (gen !== this.generation) return;
-      this.prefetchNextChunk(gen, currentIdx + 1, provider, neuralVoiceId);
+      this.updateMediaPositionState();
+      this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
     } catch {
       if (gen !== this.generation) return;
       if (this.isBrowserSpeechSupported()) {
@@ -982,15 +1362,67 @@ export class TtsReaderController {
     this.unlockAudioElement();
     this.getBlocksFn = null;
     this.advancePageFn = null;
+    this.retreatPageFn = null;
+    this.peekNextBlocksFn = null;
     this.callbacks.onHighlight(null);
     this.queue = pieces.map((piece) => ({ blockIdx: -1, text: piece }));
     this.cursor = 0;
+    this.registerMediaSessionHandlers();
+    this.syncMediaSessionMetadata();
+    void this.speakCurrentCursor(gen);
+  }
+
+  private async skipPage(delta: 1 | -1): Promise<void> {
+    if (!this.getBlocksFn) return;
+    const navFn = delta > 0 ? this.advancePageFn : this.retreatPageFn;
+    if (!navFn) return;
+
+    const gen = ++this.generation;
+    this.setState('loading');
+    this.startKeepAlive();
+    this.clearActiveSpeechAndAudio();
+
+    const moved = await navFn();
+    if (gen !== this.generation) return;
+    if (!moved) {
+      if (delta > 0) {
+        this.stop();
+        this.callbacks.onEndOfBook?.();
+      } else {
+        await this.loadPageAndSpeak(gen, 0);
+      }
+      return;
+    }
+    await this.loadPageAndSpeak(gen, 0);
+  }
+
+  private async stepChunk(delta: 1 | -1): Promise<void> {
+    if (this.queue.length === 0) {
+      await this.skipPage(delta);
+      return;
+    }
+    const targetIdx = this.cursor + delta;
+    if (targetIdx < 0) {
+      await this.skipPage(-1);
+      return;
+    }
+    if (targetIdx >= this.queue.length) {
+      await this.skipPage(1);
+      return;
+    }
+    const gen = ++this.generation;
+    const savedQueue = this.queue;
+    this.clearActiveSpeechAndAudio();
+    this.queue = savedQueue;
+    this.cursor = targetIdx;
+    this.startKeepAlive();
     void this.speakCurrentCursor(gen);
   }
 
   pause(): void {
     if (this.state !== 'playing' && this.state !== 'loading') return;
     this.generation++;
+    this.stopKeepAlive();
 
     if (this.audioEl && this.audioEl.getAttribute('src') && !this.audioEl.paused) {
       this.audioEl.pause();
@@ -1005,6 +1437,8 @@ export class TtsReaderController {
   resume(): void {
     if (this.state !== 'paused' || !this.isSupported()) return;
     const gen = ++this.generation;
+    this.registerMediaSessionHandlers();
+    this.syncMediaSessionMetadata();
 
     if (this.audioEl && this.audioEl.getAttribute('src')) {
       const url = this.audioEl.getAttribute('src')!;
@@ -1020,13 +1454,6 @@ export class TtsReaderController {
                 'edge:'.length
               )
             : target.voiceId;
-        const nextItemBlockIdx = this.queue[currentIdx + 1]?.blockIdx ?? -1;
-        const neuralVoiceId = this.resolveBilingualVoiceAndLang(
-          provider,
-          baseNeuralVoiceId,
-          nextItemBlockIdx,
-          lang
-        ).voiceId;
 
         this.audioEl.onended = () => {
           if (gen !== this.generation) return;
@@ -1037,13 +1464,15 @@ export class TtsReaderController {
           void this.speakCurrentCursor(gen);
         };
         this.audioEl.playbackRate = this.prefs.rate;
+        this.startKeepAlive();
         this.setState('playing');
         void this.audioEl.play().catch(() => {
           if (gen !== this.generation) return;
           this.clearActiveSpeechAndAudio();
           void this.speakCurrentCursor(gen);
         });
-        this.prefetchNextChunk(gen, currentIdx + 1, provider, neuralVoiceId);
+        this.updateMediaPositionState();
+        this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
         return;
       }
     }
@@ -1053,14 +1482,16 @@ export class TtsReaderController {
 
   async togglePlayPause(
     getBlocks: () => Promise<SpeakableBlock[]>,
-    advancePage: () => Promise<boolean>
+    advancePage: () => Promise<boolean>,
+    retreatPage?: () => Promise<boolean>,
+    peekNextBlocks?: () => Promise<SpeakableBlock[]>
   ): Promise<void> {
     if (this.state === 'playing' || this.state === 'loading') {
       this.pause();
     } else if (this.state === 'paused') {
       this.resume();
     } else {
-      await this.start(getBlocks, advancePage);
+      await this.start(getBlocks, advancePage, retreatPage, peekNextBlocks);
     }
   }
 
@@ -1068,7 +1499,9 @@ export class TtsReaderController {
     this.generation++;
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
+    this.stopKeepAlive();
     this.clearActiveSpeechAndAudio();
+    this.clearCrossPageCache();
     this.queue = [];
     this.cursor = 0;
     this.callbacks.onHighlight(null);
@@ -1122,6 +1555,7 @@ export class TtsReaderController {
     }
 
     saveTtsPrefs(this.prefs);
+    this.clearCrossPageCache();
     if (this.state === 'playing' || this.state === 'loading') {
       const gen = ++this.generation;
       this.clearActiveSpeechAndAudio();
@@ -1149,6 +1583,7 @@ export class TtsReaderController {
     }
 
     saveTtsPrefs(this.prefs);
+    this.clearCrossPageCache();
     if (this.state === 'playing' || this.state === 'loading') {
       const gen = ++this.generation;
       this.clearActiveSpeechAndAudio();
@@ -1163,6 +1598,7 @@ export class TtsReaderController {
     this.noticedCodes.clear();
     this.prefs.bilingualMode = mode;
     saveTtsPrefs(this.prefs);
+    this.clearCrossPageCache();
 
     if (this.state === 'playing' || this.state === 'loading') {
       const gen = ++this.generation;
