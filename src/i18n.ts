@@ -275,6 +275,9 @@ const PT_BR = {
   shareLoadErrorText: 'Este livro compartilhado não está mais disponível ou o link expirou.',
   shareOpenFolioBtn: 'Abrir o Folio',
   shareSavedToast: '"{name}" salvo na sua biblioteca offline!',
+  quickSaveBtn: 'Salvar no Folio',
+  quickSaveBtnTitle: 'Salvar este documento na biblioteca offline e no Google Drive',
+  quickOpenedToast: 'Leitura rápida (não salvo na biblioteca).',
 
   // Text-to-Speech Audio Reader
   ttsBtnTitle: 'Ouvir livro em áudio',
@@ -589,6 +592,9 @@ const EN: Record<I18nKey, string> = {
   shareLoadErrorText: 'This shared book is no longer available or the link expired.',
   shareOpenFolioBtn: 'Open Folio',
   shareSavedToast: '"{name}" saved to your offline library!',
+  quickSaveBtn: 'Save to Folio',
+  quickSaveBtnTitle: 'Save this document to your offline library and Google Drive',
+  quickOpenedToast: 'Quick read mode (not saved to library).',
 
   // Text-to-Speech Audio Reader
   ttsBtnTitle: 'Listen to book (read aloud)',

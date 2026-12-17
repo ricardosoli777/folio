@@ -113,6 +113,8 @@ class FolioApp {
   private livePrefetchTimer: number | null = null;
   private sharedOnlyMode = false;
   private sharedRecord: StoredBook | null = null;
+  private quickLocalMode = false;
+  private quickLocalRecord: StoredBook | null = null;
   private aiCurrentPassage = '';
   private aiCurrentMode: ExplainMode = 'explain';
   private aiCurrentAnswer = '';
@@ -179,6 +181,7 @@ class FolioApp {
   private shareSection = document.getElementById('share-section')!;
   private btnShareActiveBook = document.getElementById('btn-share-active-book') as HTMLButtonElement;
   private btnSaveSharedBook = document.getElementById('btn-save-shared-book') as HTMLButtonElement;
+  private btnSaveLocalQuick = document.getElementById('btn-save-local-quick') as HTMLButtonElement;
   private btnSharedInstall = document.getElementById('btn-shared-install') as HTMLButtonElement;
   private btnSheetSharedInstall = document.getElementById(
     'btn-sheet-shared-install'
@@ -295,6 +298,10 @@ class FolioApp {
     });
   }
 
+  private get isEphemeralMode(): boolean {
+    return this.sharedOnlyMode || this.quickLocalMode;
+  }
+
   private bindGlobalEvents(): void {
     const triggerPick = () => this.fileInput.click();
     document.getElementById('btn-open-file')!.addEventListener('click', triggerPick);
@@ -337,6 +344,10 @@ class FolioApp {
     });
 
     this.btnSaveSharedBook.addEventListener('click', () => {
+      void this.saveCurrentSharedBookToLibrary();
+    });
+
+    this.btnSaveLocalQuick.addEventListener('click', () => {
       void this.saveCurrentSharedBookToLibrary();
     });
 
@@ -738,7 +749,7 @@ class FolioApp {
             }
           }
           if (files.length > 0) {
-            await this.importFiles(files);
+            await this.openLocalFilesDirect(files);
           }
         })();
       });
@@ -770,10 +781,72 @@ class FolioApp {
         await inbox.delete(req);
       }
       if (files.length > 0) {
-        await this.importFiles(files);
+        await this.openLocalFilesDirect(files);
       }
     } catch {
       // ignore
+    }
+  }
+
+  private async openLocalFilesDirect(files: File[]): Promise<void> {
+    let targetFile: File | null = null;
+    let targetFormat: DocFormat | null = null;
+
+    for (const file of files) {
+      const fmt = detectDocFormat(file.name, file.type);
+      if (fmt) {
+        targetFile = file;
+        targetFormat = fmt;
+        break;
+      }
+    }
+
+    if (!targetFile || !targetFormat) {
+      this.showToast(t('unsupportedFormatToast'));
+      return;
+    }
+
+    try {
+      const buffer = await targetFile.arrayBuffer();
+      const id = buildBookId(targetFile.name, targetFile.size);
+      const existing = await getArchivedBook(id);
+
+      if (existing) {
+        this.sharedOnlyMode = false;
+        this.sharedRecord = null;
+        this.quickLocalMode = false;
+        this.quickLocalRecord = null;
+        document.body.classList.remove('shared-book-mode', 'quick-local-mode');
+        await this.openStoredRecord(existing, false);
+        return;
+      }
+
+      const now = Date.now();
+      const record: StoredBook = {
+        id,
+        name: targetFile.name,
+        size: targetFile.size,
+        numPages: 1,
+        addedAt: now,
+        lastOpened: now,
+        lastPage: 1,
+        markedPage: null,
+        coverDataUrl: null,
+        format: targetFormat,
+        data: buffer
+      };
+
+      this.sharedOnlyMode = false;
+      this.sharedRecord = null;
+      this.quickLocalMode = true;
+      this.quickLocalRecord = record;
+      document.body.classList.remove('shared-book-mode');
+      document.body.classList.add('quick-local-mode');
+
+      await this.openStoredRecord(record, true);
+      this.showToast(t('quickOpenedToast'));
+    } catch {
+      this.showToast(t('loadError'));
     }
   }
 
@@ -1008,7 +1081,7 @@ class FolioApp {
           this.showToast(msg)
         );
         this.activeStructuredCleanup = viewer.cleanup;
-        if (!this.sharedOnlyMode) {
+        if (!this.isEphemeralMode) {
           void updateBookProgressInDb(record.id, 1);
         }
       } else if (format === 'excel') {
@@ -1026,7 +1099,7 @@ class FolioApp {
           record.data,
           startSheetIdx,
           (sheetIdx) => {
-            if (this.sharedOnlyMode) return;
+            if (this.isEphemeralMode) return;
             const pageNum = sheetIdx + 1;
             this.activeProgress.lastPage = pageNum;
             saveBookProgress(record.id, this.activeProgress);
@@ -1035,7 +1108,7 @@ class FolioApp {
           }
         );
         this.activeStructuredCleanup = viewer.cleanup;
-        if (!this.sharedOnlyMode) {
+        if (!this.isEphemeralMode) {
           void updateBookProgressInDb(record.id, startSheetIdx + 1);
         }
       }
@@ -1109,6 +1182,7 @@ class FolioApp {
     if (!this.activeBookId) {
       this.sharedBrandPill.hidden = true;
       this.btnSharedInstall.hidden = !this.sharedOnlyMode || this.isStandaloneApp();
+      this.btnSaveLocalQuick.hidden = true;
       this.shareSection.hidden = true;
       this.btnShareActiveBook.hidden = true;
       this.btnSheetSharedInstall.hidden = true;
@@ -1121,12 +1195,21 @@ class FolioApp {
       const canOfferInstall = !this.isStandaloneApp();
       this.sharedBrandPill.hidden = false;
       this.btnSharedInstall.hidden = !canOfferInstall;
+      this.btnSaveLocalQuick.hidden = true;
       this.btnShareActiveBook.hidden = true;
       this.btnSheetSharedInstall.hidden = !canOfferInstall;
+      this.btnSaveSharedBook.hidden = false;
+    } else if (this.quickLocalMode) {
+      this.sharedBrandPill.hidden = true;
+      this.btnSharedInstall.hidden = true;
+      this.btnSaveLocalQuick.hidden = false;
+      this.btnShareActiveBook.hidden = true;
+      this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = false;
     } else {
       this.sharedBrandPill.hidden = true;
       this.btnSharedInstall.hidden = true;
+      this.btnSaveLocalQuick.hidden = true;
       this.btnShareActiveBook.hidden = false;
       this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = true;
@@ -1267,18 +1350,23 @@ class FolioApp {
   }
 
   private async saveCurrentSharedBookToLibrary(): Promise<void> {
-    if (!this.sharedRecord) return;
-    const record = this.sharedRecord;
+    const record = this.quickLocalRecord ?? this.sharedRecord;
+    if (!record) return;
     const savedPage = Math.max(1, this.reader.page || 1);
     const savedMark = this.activeProgress.markedPage;
+    const wasSharedUrl = this.sharedOnlyMode;
 
     this.sharedOnlyMode = false;
     this.sharedRecord = null;
-    document.body.classList.remove('shared-book-mode');
+    this.quickLocalMode = false;
+    this.quickLocalRecord = null;
+    document.body.classList.remove('shared-book-mode', 'quick-local-mode');
 
-    const cleanUrl = new URL(window.location.href);
-    cleanUrl.search = '';
-    window.history.replaceState({}, '', cleanUrl.toString());
+    if (wasSharedUrl) {
+      const cleanUrl = new URL(window.location.href);
+      cleanUrl.search = '';
+      window.history.replaceState({}, '', cleanUrl.toString());
+    }
 
     this.appearance.close();
     await this.archiveDocument(
@@ -1325,7 +1413,9 @@ class FolioApp {
     this.activeDriveFileId = undefined;
     this.sharedOnlyMode = false;
     this.sharedRecord = null;
-    document.body.classList.remove('reading-mode', 'immersive', 'shared-book-mode');
+    this.quickLocalMode = false;
+    this.quickLocalRecord = null;
+    document.body.classList.remove('reading-mode', 'immersive', 'shared-book-mode', 'quick-local-mode');
     this.syncShareUi();
     this.libraryView.hidden = false;
     this.readerScroll.hidden = true;
@@ -1588,7 +1678,7 @@ class FolioApp {
 
     if (this.activeBookId) {
       this.activeProgress.lastPage = page;
-      if (!this.sharedOnlyMode) {
+      if (!this.isEphemeralMode) {
         saveBookProgress(this.activeBookId, this.activeProgress);
 
         const bookId = this.activeBookId;
@@ -1603,7 +1693,7 @@ class FolioApp {
   }
 
   private markCurrentPageAsStopped(): void {
-    if (!this.activeBookId) return;
+    if (!this.activeBookId || this.isEphemeralMode) return;
     const page = this.reader.page;
 
     if (this.activeProgress.markedPage === page) {
@@ -1629,7 +1719,7 @@ class FolioApp {
   }
 
   private toggleBookmarkForPage(page: number): void {
-    if (!this.activeBookId) return;
+    if (!this.activeBookId || this.isEphemeralMode) return;
     if (this.activeProgress.markedPage === page) {
       this.activeProgress.markedPage = null;
     }
@@ -1955,7 +2045,8 @@ class FolioApp {
         }
       }, controller.signal);
 
-      const sourceRecord = await getArchivedBook(sourceId);
+      const sourceRecord =
+        (await getArchivedBook(sourceId)) ?? this.quickLocalRecord ?? this.sharedRecord;
       let pdfBytes: Uint8Array;
       let translatedTitle = baseTitle;
 

@@ -1106,6 +1106,10 @@ body.shared-book-mode #btn-bookmark {
   display: none !important;
 }
 
+body.quick-local-mode #btn-bookmark {
+  display: none !important;
+}
+
 .shared-install-pill {
   display: inline-flex;
   align-items: center;
