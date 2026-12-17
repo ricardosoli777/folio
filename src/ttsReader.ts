@@ -159,6 +159,13 @@ export function splitTextForSpeech(text: string, maxChars = 220): string[] {
   return chunks;
 }
 
+export function splitFirstChunkFast(text: string, firstMax = 160, restMax = 520): string[] {
+  const initial = splitTextForSpeech(text, firstMax);
+  if (initial.length <= 1) return initial;
+  const rest = initial.slice(1).join(' ').trim();
+  return rest ? [initial[0], ...splitTextForSpeech(rest, restMax)] : [initial[0]];
+}
+
 function isPrefixedVoiceUri(uri: string): boolean {
   return uri.startsWith('edge:') || uri.startsWith('openai:') || uri.startsWith('browser:');
 }
@@ -422,9 +429,9 @@ export class TtsReaderController {
   }
 
   private unlockAudioElement(): void {
-    if (this.audioUnlocked) return;
     const el = this.ensureAudioEl();
     if (!el) return;
+    if (this.audioUnlocked || el.getAttribute('src')) return;
     this.audioUnlocked = true;
 
     try {
@@ -436,10 +443,9 @@ export class TtsReaderController {
       if (p && typeof p.then === 'function') {
         void p
           .then(() => {
-            // Only clean up if real playback has not taken over this element yet
+            el.muted = false;
             if (el.src === SILENT_UNLOCK_WAV) {
               el.pause();
-              el.muted = false;
             }
           })
           .catch(() => {
@@ -515,7 +521,6 @@ export class TtsReaderController {
       return;
     }
 
-    this.unlockAudioElement();
     this.getBlocksFn = getBlocks;
     this.advancePageFn = advancePage;
     this.sessionForcedProvider = null;
@@ -523,6 +528,7 @@ export class TtsReaderController {
 
     const gen = ++this.generation;
     this.clearActiveSpeechAndAudio();
+    this.unlockAudioElement();
     this.queue = [];
     this.cursor = 0;
 
@@ -561,10 +567,13 @@ export class TtsReaderController {
       return;
     }
 
-    const maxChars = this.getActiveProvider() === 'browser' ? 220 : 520;
+    const isNeural = this.getActiveProvider() !== 'browser';
     const items: SpeechChunkItem[] = [];
     for (const block of blocks) {
-      const pieces = splitTextForSpeech(block.text, maxChars);
+      const pieces =
+        isNeural && items.length === 0
+          ? splitFirstChunkFast(block.text, 160, 520)
+          : splitTextForSpeech(block.text, isNeural ? 520 : 220);
       for (const piece of pieces) {
         items.push({ blockIdx: block.idx, text: piece });
       }
@@ -864,12 +873,13 @@ export class TtsReaderController {
       return;
     }
 
-    this.unlockAudioElement();
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
 
-    const maxChars = this.getActiveProvider() === 'browser' ? 220 : 520;
-    const pieces = splitTextForSpeech(text, maxChars);
+    const isNeural = this.getActiveProvider() !== 'browser';
+    const pieces = isNeural
+      ? splitFirstChunkFast(text, 160, 520)
+      : splitTextForSpeech(text, 220);
     if (pieces.length === 0) {
       this.callbacks.onEmpty?.();
       return;
@@ -877,6 +887,7 @@ export class TtsReaderController {
 
     const gen = ++this.generation;
     this.clearActiveSpeechAndAudio();
+    this.unlockAudioElement();
     this.getBlocksFn = null;
     this.advancePageFn = null;
     this.callbacks.onHighlight(null);

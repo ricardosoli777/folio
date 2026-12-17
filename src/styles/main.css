@@ -3053,7 +3053,7 @@ html[data-dark='true'] .tts-speaking {
   left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  z-index: 48;
+  z-index: 75;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -3317,6 +3317,12 @@ html[data-dark='true'] .tts-speaking {
 .ai-answer-actions {
   display: flex;
   gap: 8px;
+}
+
+#btn-ai-listen.is-playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
 }
 
 .ai-question-form {

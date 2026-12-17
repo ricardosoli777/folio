@@ -225,6 +225,7 @@ class FolioApp {
   private inputAiQuestion = document.getElementById('input-ai-question') as HTMLInputElement;
   private btnAiMic = document.getElementById('btn-ai-mic') as HTMLButtonElement;
   private aiMicStatus = document.getElementById('ai-mic-status')!;
+  private btnAiListen = document.getElementById('btn-ai-listen') as HTMLButtonElement;
   private inputSheetAiKey = document.getElementById('input-sheet-ai-key') as HTMLInputElement;
   private btnSheetAiKeyClear = document.getElementById(
     'btn-sheet-ai-key-clear'
@@ -597,7 +598,11 @@ class FolioApp {
         .catch(() => undefined);
     });
 
-    document.getElementById('btn-ai-listen')!.addEventListener('click', () => {
+    this.btnAiListen.addEventListener('click', () => {
+      if (this.tts.currentState === 'playing' || this.tts.currentState === 'loading') {
+        this.tts.stop();
+        return;
+      }
       if (!this.aiCurrentAnswer) return;
       void this.tts.speakStandaloneText(this.aiCurrentAnswer);
     });
@@ -1573,6 +1578,13 @@ class FolioApp {
         : state === 'playing'
           ? t('ttsPauseBtn')
           : t('ttsPlayBtn');
+    this.btnAiListen.classList.toggle('is-playing', isPlaying);
+    this.btnAiListen.textContent =
+      state === 'loading'
+        ? t('ttsLoadingBtn')
+        : state === 'playing'
+          ? t('ttsStopBtn')
+          : t('aiListenBtn');
     this.btnTtsBarRate.textContent = `${this.tts.rate}x`;
     this.syncTtsSpeedChips(this.tts.rate);
   }

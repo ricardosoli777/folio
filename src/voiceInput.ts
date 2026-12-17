@@ -137,7 +137,6 @@ export class VoiceInputController {
     };
 
     this.abortActiveSessionFn = () => {
-      if (gen !== this.generation) return;
       aborted = true;
       this.clearRestartTimer();
       const active = this.recognition;
@@ -155,6 +154,8 @@ export class VoiceInputController {
     };
 
     this.listening = true;
+    startedOnce = true;
+    callbacks.onStart?.();
 
     const launchInstance = (): void => {
       if (gen !== this.generation || manualStop || aborted || fatalError) return;
@@ -222,7 +223,11 @@ export class VoiceInputController {
         if (gen !== this.generation || this.recognition !== recognition) return;
         this.recognition = null;
 
-        const segment = (sessionFinal || sessionInterim).trim();
+        const segment = [sessionFinal, sessionInterim]
+          .filter(Boolean)
+          .join(' ')
+          .replace(/\s+/g, ' ')
+          .trim();
         if (segment) {
           committed = [committed, segment].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
           callbacks.onTranscript?.(buildFullText('', ''));
@@ -234,7 +239,7 @@ export class VoiceInputController {
           this.restartTimer = window.setTimeout(() => {
             this.restartTimer = null;
             launchInstance();
-          }, 120);
+          }, 220);
           return;
         }
 
