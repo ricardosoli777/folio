@@ -191,23 +191,33 @@ export async function POST(request: Request): Promise<Response> {
     ? requestedVoice
     : 'pt-BR-FranciscaNeural';
 
-  try {
-    const audioBytes = await synthesizeWithEdgeTts(text, edgeVoice);
-    if (audioBytes.byteLength < 64) {
-      return jsonResponse({ error: 'EMPTY_AUDIO' }, 502);
-    }
-
-    const bodyCopy = new Uint8Array(audioBytes.byteLength);
-    bodyCopy.set(audioBytes);
-    return new Response(bodyCopy.buffer, {
-      status: 200,
-      headers: {
-        'Content-Type': 'audio/mpeg',
-        'Cache-Control': 'no-store',
-        'X-Tts-Provider': 'edge'
+  let lastErr: unknown = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const audioBytes = await synthesizeWithEdgeTts(text, edgeVoice);
+      if (audioBytes.byteLength >= 64) {
+        const bodyCopy = new Uint8Array(audioBytes.byteLength);
+        bodyCopy.set(audioBytes);
+        return new Response(bodyCopy.buffer, {
+          status: 200,
+          headers: {
+            'Content-Type': 'audio/mpeg',
+            'Cache-Control': 'no-store',
+            'X-Tts-Provider': 'edge'
+          }
+        });
       }
-    });
-  } catch {
-    return jsonResponse({ error: 'EDGE_TTS_FAILED' }, 502);
+      lastErr = new Error('EMPTY_AUDIO');
+    } catch (err) {
+      lastErr = err;
+    }
+    if (attempt === 0) {
+      await new Promise((r) => setTimeout(r, 150));
+    }
   }
+
+  return jsonResponse(
+    { error: lastErr instanceof Error && lastErr.message === 'EMPTY_AUDIO' ? 'EMPTY_AUDIO' : 'EDGE_TTS_FAILED' },
+    502
+  );
 }
