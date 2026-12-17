@@ -24,7 +24,8 @@ import {
   hasCachedTranslator,
   translatePlainText,
   translateReflowBlocks,
-  type LocalTranslationSession
+  type LocalTranslationSession,
+  type TranslationPriority
 } from './translator';
 import {
   buildBookId,
@@ -100,6 +101,7 @@ class FolioApp {
   private liveTranslateCache = new Map<string, Map<number, ReflowBlock[]>>();
   private liveTranslateInflight = new Map<string, Promise<ReflowBlock[]>>();
   private livePrefetchAbort: AbortController | null = null;
+  private livePrefetchTimer: number | null = null;
 
   private activeFilter: ShelfFilter = 'all';
   private libraryQuery = '';
@@ -158,6 +160,7 @@ class FolioApp {
   private btnTranslateCancel = document.getElementById('btn-translate-cancel')!;
 
   constructor() {
+    this.purgeLegacyLiveTranslateCache();
     applyStaticTranslations();
     document.documentElement.lang = getLocale();
     document.title = t('appTitle');
@@ -197,7 +200,9 @@ class FolioApp {
       onRequestSearch: () => this.search.open(),
       onRequestMarkStopped: () => this.markCurrentPageAsStopped(),
       onRequestFullscreen: () => void this.toggleFullscreen(),
-      resolveReflowBlocks: (pageNum, blocks) => this.resolveLiveReflowBlocks(pageNum, blocks),
+      isReflowPageInstant: (pageNum) => this.isLiveReflowPageInstant(pageNum),
+      resolveReflowBlocks: (pageNum, blocks, signal) =>
+        this.resolveLiveReflowBlocks(pageNum, blocks, signal),
       onAfterReflowPage: (pageNum) => this.prefetchNextTranslatedPage(pageNum)
     });
 
@@ -696,8 +701,7 @@ class FolioApp {
       this.activeBookName = record.name;
       this.activeBookFormat = format;
       this.activeDriveFileId = record.driveFileId;
-      this.livePrefetchAbort?.abort();
-      this.livePrefetchAbort = null;
+      this.cancelLivePrefetch();
       this.liveTranslateEnabled = false;
       this.toggleLiveTranslate.checked = false;
       setLastActiveBookId(record.id);
@@ -811,8 +815,7 @@ class FolioApp {
 
   private closeBookToLibrary(): void {
     this.translateAbort?.abort();
-    this.livePrefetchAbort?.abort();
-    this.livePrefetchAbort = null;
+    this.cancelLivePrefetch();
     this.liveTranslateEnabled = false;
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
@@ -959,13 +962,46 @@ class FolioApp {
     }
   }
 
+  private purgeLegacyLiveTranslateCache(): void {
+    try {
+      const toRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith('folio.livept.v1.')) {
+          toRemove.push(key);
+        }
+      }
+      for (const key of toRemove) {
+        localStorage.removeItem(key);
+      }
+    } catch {
+      // ignore localStorage errors
+    }
+  }
+
+  private cancelLivePrefetch(): void {
+    if (this.livePrefetchTimer !== null) {
+      window.clearTimeout(this.livePrefetchTimer);
+      this.livePrefetchTimer = null;
+    }
+    this.livePrefetchAbort?.abort();
+    this.livePrefetchAbort = null;
+  }
+
+  private isLiveReflowPageInstant(pageNum: number): boolean {
+    if (!this.liveTranslateEnabled || !this.activeBookId || this.activeBookFormat !== 'pdf') {
+      return true;
+    }
+    return this.getLiveBookCache(this.activeBookId).has(pageNum);
+  }
+
   private getLiveBookCache(bookId: string): Map<number, ReflowBlock[]> {
     let bookMap = this.liveTranslateCache.get(bookId);
     if (bookMap) return bookMap;
 
     bookMap = new Map<number, ReflowBlock[]>();
     try {
-      const raw = localStorage.getItem(`folio.livept.v1.${bookId}`);
+      const raw = localStorage.getItem(`folio.livept.v2.${bookId}`);
       if (raw) {
         const parsed = JSON.parse(raw) as Record<string, ReflowBlock[]>;
         for (const [k, v] of Object.entries(parsed)) {
@@ -990,7 +1026,7 @@ class FolioApp {
       for (const [p, b] of bookMap.entries()) {
         obj[String(p)] = b;
       }
-      localStorage.setItem(`folio.livept.v1.${bookId}`, JSON.stringify(obj));
+      localStorage.setItem(`folio.livept.v2.${bookId}`, JSON.stringify(obj));
     } catch {
       // Quota exceeded; keep in-memory cache intact
     }
@@ -1000,26 +1036,34 @@ class FolioApp {
     bookId: string,
     pageNum: number,
     rawBlocks: ReflowBlock[],
-    showNotice: boolean,
+    priority: TranslationPriority,
     signal?: AbortSignal
   ): Promise<ReflowBlock[]> {
     const bookMap = this.getLiveBookCache(bookId);
     const cached = bookMap.get(pageNum);
     if (cached) return cached;
 
-    const inflightKey = `${bookId}:${pageNum}`;
-    const existingPromise = this.liveTranslateInflight.get(inflightKey);
-    if (existingPromise) {
-      return existingPromise;
+    if (priority === 'prefetch') {
+      const inflightKey = `${bookId}:${pageNum}`;
+      const existingPromise = this.liveTranslateInflight.get(inflightKey);
+      if (existingPromise) {
+        return existingPromise;
+      }
     }
 
+    const inflightKey = `${bookId}:${pageNum}`;
     const task = (async (): Promise<ReflowBlock[]> => {
-      if (showNotice) {
-        this.showToast(t('translateLivePageToast', { page: pageNum }));
-      }
       const session = await createEnToPtTranslator(() => undefined, signal);
-      const translated = await translateReflowBlocks(rawBlocks, session, () => undefined, signal);
-      this.persistLivePage(bookId, pageNum, translated);
+      const translated = await translateReflowBlocks(
+        rawBlocks,
+        session,
+        () => undefined,
+        signal,
+        priority
+      );
+      if (!signal?.aborted && translated.length > 0) {
+        this.persistLivePage(bookId, pageNum, translated);
+      }
       return translated;
     })();
 
@@ -1027,13 +1071,16 @@ class FolioApp {
     try {
       return await task;
     } finally {
-      this.liveTranslateInflight.delete(inflightKey);
+      if (this.liveTranslateInflight.get(inflightKey) === task) {
+        this.liveTranslateInflight.delete(inflightKey);
+      }
     }
   }
 
   private async resolveLiveReflowBlocks(
     pageNum: number,
-    blocks: ReflowBlock[]
+    blocks: ReflowBlock[],
+    signal: AbortSignal
   ): Promise<ReflowBlock[]> {
     if (
       !this.liveTranslateEnabled ||
@@ -1044,8 +1091,18 @@ class FolioApp {
       return blocks;
     }
 
+    if (!this.getLiveBookCache(this.activeBookId).has(pageNum)) {
+      this.cancelLivePrefetch();
+    }
+
     try {
-      return await this.translateSinglePageBlocks(this.activeBookId, pageNum, blocks, true);
+      return await this.translateSinglePageBlocks(
+        this.activeBookId,
+        pageNum,
+        blocks,
+        'interactive',
+        signal
+      );
     } catch {
       return blocks;
     }
@@ -1065,23 +1122,28 @@ class FolioApp {
     const nextPage = pageNum + 1;
     if (this.getLiveBookCache(bookId).has(nextPage)) return;
 
-    this.livePrefetchAbort?.abort();
+    this.cancelLivePrefetch();
     const controller = new AbortController();
     this.livePrefetchAbort = controller;
 
-    void this.pdfEngine
-      .extractPageFlowBlocks(nextPage)
-      .then((nextData) => {
-        if (controller.signal.aborted || nextData.blocks.length === 0) return;
-        return this.translateSinglePageBlocks(
-          bookId,
-          nextPage,
-          nextData.blocks,
-          false,
-          controller.signal
-        );
-      })
-      .catch(() => undefined);
+    this.livePrefetchTimer = window.setTimeout(() => {
+      this.livePrefetchTimer = null;
+      if (controller.signal.aborted) return;
+
+      void this.pdfEngine
+        .extractPageFlowBlocks(nextPage)
+        .then((nextData) => {
+          if (controller.signal.aborted || nextData.blocks.length === 0) return;
+          return this.translateSinglePageBlocks(
+            bookId,
+            nextPage,
+            nextData.blocks,
+            'prefetch',
+            controller.signal
+          );
+        })
+        .catch(() => undefined);
+    }, 600);
   }
 
   private async handleLiveTranslateToggle(): Promise<void> {
@@ -1092,8 +1154,7 @@ class FolioApp {
 
     if (!this.toggleLiveTranslate.checked) {
       this.liveTranslateEnabled = false;
-      this.livePrefetchAbort?.abort();
-      this.livePrefetchAbort = null;
+      this.cancelLivePrefetch();
       this.showToast(t('translateLiveOffToast'));
       await this.reader.reloadCurrentView();
       return;

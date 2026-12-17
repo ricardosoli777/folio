@@ -4,7 +4,7 @@ import type { OutlineNode, ReflowBlock, ReflowPageData, SearchMatch } from './ty
 
 pdfjsLib.GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
-interface RawTextItem {
+export interface RawTextItem {
   str: string;
   x: number;
   y: number;
@@ -18,7 +18,155 @@ interface VisualLine {
   xStart: number;
   xEnd: number;
   fontSize: number;
+  weightedFontSum: number;
+  charCount: number;
   text: string;
+}
+
+export function buildReflowBlocksFromItems(
+  rawItems: RawTextItem[],
+  pageWidth: number,
+  pageHeight: number
+): ReflowBlock[] {
+  const sorted = [...rawItems].sort((a, b) => {
+    const dy = b.y - a.y;
+    if (Math.abs(dy) > Math.min(a.height, b.height) * 0.45) {
+      return dy;
+    }
+    return a.x - b.x;
+  });
+
+  const lines: VisualLine[] = [];
+  for (const item of sorted) {
+    const trimmed = item.str;
+    const itemChars = trimmed.replace(/\s+/g, '').length;
+    if (!trimmed.trim()) continue;
+
+    const last = lines[lines.length - 1];
+    if (last && Math.abs(last.y - item.y) <= Math.max(last.fontSize, item.height) * 0.45) {
+      const gap = item.x - last.xEnd;
+      const needsSpace =
+        gap > item.height * 0.16 &&
+        !last.text.endsWith(' ') &&
+        !trimmed.startsWith(' ') &&
+        !/^[,.;:!?)}\]]/.test(trimmed);
+      last.text += (needsSpace ? ' ' : '') + trimmed;
+      last.xEnd = Math.max(last.xEnd, item.x + item.width);
+      last.weightedFontSum += item.height * Math.max(1, itemChars);
+      last.charCount += Math.max(1, itemChars);
+      last.fontSize = last.weightedFontSum / last.charCount;
+    } else {
+      const weight = Math.max(1, itemChars);
+      lines.push({
+        y: item.y,
+        xStart: item.x,
+        xEnd: item.x + item.width,
+        fontSize: item.height,
+        weightedFontSum: item.height * weight,
+        charCount: weight,
+        text: trimmed.trimStart()
+      });
+    }
+  }
+
+  const filteredLines = lines
+    .map((l) => ({
+      ...l,
+      text: l.text
+        .replace(/\.{4,}/g, ' · ')
+        .replace(/(?:\.\s+){4,}\.?/g, ' · ')
+        .replace(/(?:\s*·\s*){2,}/g, ' · ')
+        .replace(/\s+/g, ' ')
+        .trim()
+    }))
+    .filter((l) => {
+      if (!l.text) return false;
+      const atBottom = l.y < pageHeight * 0.065;
+      const isPageNum = /^\d{1,4}$/.test(l.text);
+      return !(atBottom && isPageNum);
+    });
+
+  if (filteredLines.length === 0) {
+    return [];
+  }
+
+  const sizes = filteredLines.map((l) => l.fontSize).sort((a, b) => a - b);
+  const medianSize = sizes[Math.floor(sizes.length / 2)] || 12;
+
+  const gaps: number[] = [];
+  for (let i = 1; i < filteredLines.length; i++) {
+    const g = filteredLines[i - 1].y - filteredLines[i].y;
+    if (g > 2 && g < medianSize * 3) gaps.push(g);
+  }
+  gaps.sort((a, b) => a - b);
+  const medianGap = gaps[Math.floor(gaps.length / 2)] || medianSize * 1.4;
+
+  const xStarts = filteredLines.map((l) => l.xStart).sort((a, b) => a - b);
+  const xEnds = filteredLines.map((l) => l.xEnd).sort((a, b) => a - b);
+  const textLeft = xStarts[Math.floor(xStarts.length * 0.15)] ?? 0;
+  const textRight = xEnds[Math.floor(xEnds.length * 0.85)] ?? pageWidth;
+  const columnWidth = Math.max(pageWidth * 0.35, textRight - textLeft);
+
+  const blocks: ReflowBlock[] = [];
+  let currentPara = '';
+  let prevLine: VisualLine | null = null;
+
+  const flushPara = () => {
+    const cleaned = currentPara.replace(/\s+/g, ' ').trim();
+    if (cleaned) {
+      blocks.push({ kind: 'paragraph', text: cleaned });
+    }
+    currentPara = '';
+  };
+
+  for (const line of filteredLines) {
+    const isHeading = line.text.length <= 110 && line.fontSize >= medianSize * 1.24;
+    const isSubheading =
+      !isHeading &&
+      line.text.length <= 110 &&
+      (line.fontSize >= medianSize * 1.14 ||
+        (line.text.length <= 64 &&
+          /^(cap[ií]tulo|chapter|se[cç][aã]o|parte|part|\d+\.\s)/i.test(line.text)));
+
+    if (isHeading || isSubheading) {
+      flushPara();
+      blocks.push({
+        kind: isHeading ? 'heading' : 'subheading',
+        text: line.text
+      });
+      prevLine = line;
+      continue;
+    }
+
+    if (prevLine) {
+      const yGap = prevLine.y - line.y;
+      const prevWidth = prevLine.xEnd - prevLine.xStart;
+      const prevEndsSentence = /[.!?:»”"'’)]$/.test(prevLine.text);
+      const hasFirstLineIndent = line.xStart - textLeft >= medianSize * 0.9 && prevEndsSentence;
+      const prevLooksShort =
+        prevWidth < columnWidth * 0.72 &&
+        prevLine.xEnd < textRight - columnWidth * 0.16 &&
+        prevEndsSentence;
+      const paragraphBreak = yGap > medianGap * 1.42 || hasFirstLineIndent || prevLooksShort;
+
+      if (paragraphBreak) {
+        flushPara();
+      }
+    }
+
+    if (!currentPara) {
+      currentPara = line.text;
+    } else if (/[-‐]\s*$/.test(currentPara) && /^[a-záéíóúâêôãõç]/i.test(line.text)) {
+      currentPara = currentPara.replace(/[-‐]\s*$/, '') + line.text;
+    } else {
+      currentPara += ' ' + line.text;
+    }
+
+    prevLine = line;
+  }
+
+  flushPara();
+  return blocks;
 }
 
 export class PdfEngine {
@@ -262,126 +410,12 @@ export class PdfEngine {
       return result;
     }
 
-    // Group items into visual lines (top to bottom -> higher Y first in PDF coordinates)
-    const sorted = [...rawItems].sort((a, b) => {
-      const dy = b.y - a.y;
-      if (Math.abs(dy) > Math.min(a.height, b.height) * 0.45) {
-        return dy;
-      }
-      return a.x - b.x;
-    });
-
-    const lines: VisualLine[] = [];
-    for (const item of sorted) {
-      const trimmed = item.str;
-      if (!trimmed.trim()) continue;
-
-      const last = lines[lines.length - 1];
-      if (last && Math.abs(last.y - item.y) <= Math.max(last.fontSize, item.height) * 0.45) {
-        const gap = item.x - last.xEnd;
-        const needsSpace =
-          gap > item.height * 0.16 &&
-          !last.text.endsWith(' ') &&
-          !trimmed.startsWith(' ') &&
-          !/^[,.;:!?)}\]]/.test(trimmed);
-        last.text += (needsSpace ? ' ' : '') + trimmed;
-        last.xEnd = Math.max(last.xEnd, item.x + item.width);
-        last.fontSize = Math.max(last.fontSize, item.height);
-      } else {
-        lines.push({
-          y: item.y,
-          xStart: item.x,
-          xEnd: item.x + item.width,
-          fontSize: item.height,
-          text: trimmed.trimStart()
-        });
-      }
-    }
-
-    // Clean spacing & filter tiny running page numbers at very top/bottom edge if numeric-only
-    const filteredLines = lines
-      .map((l) => ({ ...l, text: l.text.replace(/\s+/g, ' ').trim() }))
-      .filter((l) => {
-        if (!l.text) return false;
-        const atBottom = l.y < viewport.height * 0.065;
-        const isPageNum = /^\d{1,4}$/.test(l.text);
-        return !(atBottom && isPageNum);
-      });
-
-    if (filteredLines.length === 0) {
+    const blocks = buildReflowBlocksFromItems(rawItems, viewport.width, viewport.height);
+    if (blocks.length === 0) {
       const result: ReflowPageData = { pageNum, blocks: [], isImageOnly: true };
       this.reflowCache.set(pageNum, result);
       return result;
     }
-
-    // Median body font size
-    const sizes = filteredLines.map((l) => l.fontSize).sort((a, b) => a - b);
-    const medianSize = sizes[Math.floor(sizes.length / 2)] || 12;
-
-    // Median vertical line spacing
-    const gaps: number[] = [];
-    for (let i = 1; i < filteredLines.length; i++) {
-      const g = filteredLines[i - 1].y - filteredLines[i].y;
-      if (g > 2 && g < medianSize * 3) gaps.push(g);
-    }
-    gaps.sort((a, b) => a - b);
-    const medianGap = gaps[Math.floor(gaps.length / 2)] || medianSize * 1.4;
-
-    const blocks: ReflowBlock[] = [];
-    let currentPara = '';
-    let prevLine: VisualLine | null = null;
-
-    const flushPara = () => {
-      const cleaned = currentPara.replace(/\s+/g, ' ').trim();
-      if (cleaned) {
-        blocks.push({ kind: 'paragraph', text: cleaned });
-      }
-      currentPara = '';
-    };
-
-    for (const line of filteredLines) {
-      const isHeading = line.fontSize >= medianSize * 1.24;
-      const isSubheading =
-        !isHeading &&
-        (line.fontSize >= medianSize * 1.09 ||
-          (line.text.length <= 64 &&
-            /^(cap[ií]tulo|chapter|se[cç][aã]o|parte|part|\d+\.\s)/i.test(line.text)));
-
-      if (isHeading || isSubheading) {
-        flushPara();
-        blocks.push({
-          kind: isHeading ? 'heading' : 'subheading',
-          text: line.text
-        });
-        prevLine = line;
-        continue;
-      }
-
-      if (prevLine) {
-        const yGap = prevLine.y - line.y;
-        const prevLooksShort =
-          prevLine.xEnd - prevLine.xStart < viewport.width * 0.56 &&
-          /[.!?:»”)]$/.test(prevLine.text);
-        const paragraphBreak = yGap > medianGap * 1.38 || prevLooksShort;
-
-        if (paragraphBreak) {
-          flushPara();
-        }
-      }
-
-      if (!currentPara) {
-        currentPara = line.text;
-      } else if (/[-‐]\s*$/.test(currentPara) && /^[a-záéíóúâêôãõç]/i.test(line.text)) {
-        // De-hyphenate wrapped Portuguese/English words across lines
-        currentPara = currentPara.replace(/[-‐]\s*$/, '') + line.text;
-      } else {
-        currentPara += ' ' + line.text;
-      }
-
-      prevLine = line;
-    }
-
-    flushPara();
 
     const result: ReflowPageData = { pageNum, blocks, isImageOnly: false };
     if (!includeShortPages || totalChars >= 25) {

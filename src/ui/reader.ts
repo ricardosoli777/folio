@@ -18,7 +18,12 @@ export interface ReaderControllerOptions {
   onRequestSearch: () => void;
   onRequestMarkStopped: () => void;
   onRequestFullscreen: () => void;
-  resolveReflowBlocks?: (pageNum: number, blocks: ReflowBlock[]) => Promise<ReflowBlock[]>;
+  resolveReflowBlocks?: (
+    pageNum: number,
+    blocks: ReflowBlock[],
+    signal: AbortSignal
+  ) => Promise<ReflowBlock[]>;
+  isReflowPageInstant?: (pageNum: number) => boolean;
   onAfterReflowPage?: (pageNum: number) => void;
 }
 
@@ -42,7 +47,12 @@ export class ReaderController {
   private onRequestSearch: () => void;
   private onRequestMarkStopped: () => void;
   private onRequestFullscreen: () => void;
-  private resolveReflowBlocks?: (pageNum: number, blocks: ReflowBlock[]) => Promise<ReflowBlock[]>;
+  private resolveReflowBlocks?: (
+    pageNum: number,
+    blocks: ReflowBlock[],
+    signal: AbortSignal
+  ) => Promise<ReflowBlock[]>;
+  private isReflowPageInstant?: (pageNum: number) => boolean;
   private onAfterReflowPage?: (pageNum: number) => void;
 
   private scrollEl = document.getElementById('reader-scroll')!;
@@ -68,6 +78,7 @@ export class ReaderController {
   private observer: IntersectionObserver | null = null;
   private resizeObserver: ResizeObserver | null = null;
   private renderGeneration = 0;
+  private activeReflowAbort: AbortController | null = null;
   private scrollTrackRaf: number | null = null;
   private resizeDebounce: number | null = null;
   private lastTapTime = 0;
@@ -86,6 +97,7 @@ export class ReaderController {
     this.onRequestMarkStopped = options.onRequestMarkStopped;
     this.onRequestFullscreen = options.onRequestFullscreen;
     this.resolveReflowBlocks = options.resolveReflowBlocks;
+    this.isReflowPageInstant = options.isReflowPageInstant;
     this.onAfterReflowPage = options.onAfterReflowPage;
 
     this.bindInteractions();
@@ -145,6 +157,7 @@ export class ReaderController {
 
   clear(): void {
     this.renderGeneration++;
+    this.abortActiveReflow();
     this.finishPendingTurn();
     this.observer?.disconnect();
     this.observer = null;
@@ -498,12 +511,20 @@ export class ReaderController {
     }
   }
 
+  private abortActiveReflow(): void {
+    if (this.activeReflowAbort) {
+      this.activeReflowAbort.abort();
+      this.activeReflowAbort = null;
+    }
+  }
+
   private async rebuildLayout(
     targetPage: number,
     targetLeafOrRatio = 0,
     direction: TurnDirection = 'none'
   ): Promise<void> {
     const gen = ++this.renderGeneration;
+    this.abortActiveReflow();
     this.observer?.disconnect();
     this.observer = null;
     this.slots.clear();
@@ -591,11 +612,14 @@ export class ReaderController {
     genOverride?: number
   ): Promise<void> {
     const gen = genOverride ?? ++this.renderGeneration;
+    this.abortActiveReflow();
+    const abortController = new AbortController();
+    this.activeReflowAbort = abortController;
     this.scrollEl.scrollTop = 0;
 
     const stage = this.ensureBookStage();
     const data = await this.engine.extractPageFlowBlocks(pageNum);
-    if (gen !== this.renderGeneration) return;
+    if (gen !== this.renderGeneration || abortController.signal.aborted) return;
 
     this.currentPage = pageNum;
     const settings = this.getSettings();
@@ -672,10 +696,42 @@ export class ReaderController {
       this.mountLeafWithTurn(leafEl, direction);
       this.onPageChange(pageNum, this.numPages, 0, 1);
     } else {
+      const needsAsyncResolve =
+        Boolean(this.resolveReflowBlocks) && !(this.isReflowPageInstant?.(pageNum) ?? true);
+
+      if (needsAsyncResolve) {
+        this.currentLeaves = [];
+        this.currentLeafIndex = 0;
+        const placeholderBody = document.createElement('div');
+        placeholderBody.className = 'reflow-leaf-body';
+        const statusBox = document.createElement('div');
+        statusBox.className = 'reflow-translating-box';
+        const dot = document.createElement('span');
+        dot.className = 'reflow-translating-dot';
+        dot.setAttribute('aria-hidden', 'true');
+        const label = document.createElement('span');
+        label.textContent = t('translateLivePageToast', { page: pageNum });
+        statusBox.append(dot, label);
+        placeholderBody.appendChild(statusBox);
+        const placeholderCol = document.createElement('div');
+        placeholderCol.className = 'reflow-leaf-column';
+        placeholderCol.appendChild(placeholderBody);
+        const placeholderLeaf = this.createLeafShell('reflow-leaf');
+        placeholderLeaf.appendChild(placeholderCol);
+        this.mountLeafWithTurn(placeholderLeaf, direction);
+        this.onPageChange(pageNum, this.numPages, 0, 1);
+      }
+
       const blocksToRender = this.resolveReflowBlocks
-        ? await this.resolveReflowBlocks(pageNum, data.blocks)
+        ? await this.resolveReflowBlocks(pageNum, data.blocks, abortController.signal)
         : data.blocks;
-      if (gen !== this.renderGeneration) return;
+      if (gen !== this.renderGeneration || abortController.signal.aborted) return;
+
+      const freshLeafEl = needsAsyncResolve ? this.createLeafShell('reflow-leaf') : leafEl;
+      const freshColumn = document.createElement('div');
+      freshColumn.className = 'reflow-leaf-column';
+      const freshBody = document.createElement('div');
+      freshBody.className = 'reflow-leaf-body';
 
       const cacheTag =
         blocksToRender !== data.blocks
@@ -701,24 +757,24 @@ export class ReaderController {
           const h = document.createElement('h2');
           h.className = 'reflow-heading';
           h.textContent = block.text;
-          body.appendChild(h);
+          freshBody.appendChild(h);
         } else if (block.kind === 'subheading') {
           const h = document.createElement('h3');
           h.className = 'reflow-subheading';
           h.textContent = block.text;
-          body.appendChild(h);
+          freshBody.appendChild(h);
         } else {
           const p = document.createElement('p');
           p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
           p.textContent = block.text;
-          body.appendChild(p);
+          freshBody.appendChild(p);
         }
       }
 
-      column.append(body);
-      leafEl.appendChild(column);
+      freshColumn.append(freshBody);
+      freshLeafEl.appendChild(freshColumn);
 
-      this.mountLeafWithTurn(leafEl, direction);
+      this.mountLeafWithTurn(freshLeafEl, needsAsyncResolve ? 'none' : direction);
       this.onPageChange(pageNum, this.numPages, targetLeafIdx, leaves.length);
       this.onAfterReflowPage?.(pageNum);
     }

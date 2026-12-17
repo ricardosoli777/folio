@@ -1,4 +1,7 @@
 import type { ReflowBlock } from './types';
+import type { WorkerInMessage, WorkerOutMessage } from './translatorWorker';
+
+export type TranslationPriority = 'interactive' | 'prefetch';
 
 export interface TranslatorProgress {
   phase: 'preparing' | 'downloading' | 'translating';
@@ -11,8 +14,16 @@ export interface TranslatorProgress {
 export interface LocalTranslationSession {
   engine: 'chrome' | 'local-model';
   maxChunkChars: number;
-  translate: (text: string) => Promise<string>;
-  translateBatch: (texts: string[], signal?: AbortSignal) => Promise<string[]>;
+  translate: (
+    text: string,
+    signal?: AbortSignal,
+    priority?: TranslationPriority
+  ) => Promise<string>;
+  translateBatch: (
+    texts: string[],
+    signal?: AbortSignal,
+    priority?: TranslationPriority
+  ) => Promise<string[]>;
   destroy: () => void;
 }
 
@@ -38,30 +49,6 @@ interface ChromeTranslatorGlobal {
   }) => Promise<ChromeTranslatorInstance>;
 }
 
-type TranslationPipelineOutput =
-  | Array<{ translation_text?: string }>
-  | { translation_text?: string };
-
-interface TransformersModule {
-  env: {
-    allowLocalModels: boolean;
-    useBrowserCache: boolean;
-  };
-  pipeline: (
-    task: 'translation',
-    model: string,
-    opts?: {
-      dtype?: string;
-      device?: string;
-      progress_callback?: (info: { status?: string; progress?: number }) => void;
-    }
-  ) => Promise<(input: string | string[]) => Promise<TranslationPipelineOutput>>;
-}
-
-const TRANSFORMERS_CDN =
-  'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js';
-const LOCAL_EN_PT_MODEL = 'Xenova/opus-mt-en-ROMANCE';
-
 let cachedSession: LocalTranslationSession | null = null;
 let pendingSessionPromise: Promise<LocalTranslationSession> | null = null;
 
@@ -71,17 +58,129 @@ function checkAborted(signal?: AbortSignal): void {
   }
 }
 
-async function hasWebGpuAdapter(): Promise<boolean> {
-  try {
-    const nav = navigator as Navigator & {
-      gpu?: { requestAdapter?: () => Promise<unknown | null> };
-    };
-    if (!nav.gpu || typeof nav.gpu.requestAdapter !== 'function') return false;
-    const adapter = await nav.gpu.requestAdapter();
-    return Boolean(adapter);
-  } catch {
-    return false;
+export function cleanSourceForTranslation(text: string): string {
+  return text
+    .replace(/\.{4,}/g, ' · ')
+    .replace(/(?:\.\s+){4,}\.?/g, ' · ')
+    .replace(/(?:\s*·\s*){2,}/g, ' · ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function isTranslatableText(text: string): boolean {
+  const letters = text.match(/[A-Za-zÀ-ÿ]/g);
+  return Boolean(letters && letters.length >= 2);
+}
+
+function countPunctuationRatio(text: string): { ratio: number; len: number } {
+  const nonWs = text.replace(/\s+/g, '');
+  if (!nonWs) return { ratio: 0, len: 0 };
+  const punct = nonWs.match(/[.,;:!?…\-–—'"()[\]{}·•*_/\\]/g);
+  return {
+    ratio: (punct ? punct.length : 0) / nonWs.length,
+    len: nonWs.length
+  };
+}
+
+export function isCorruptedTranslation(translated: string, original: string): boolean {
+  const out = translated.trim();
+  const orig = original.trim();
+  if (!out) return true;
+
+  if (/\.{5,}/.test(out) || /(?:\.\s*){6,}/.test(out)) return true;
+  if (/(.)\1{7,}/.test(out)) return true;
+  if (/>>\s*pt/i.test(out)) return true;
+
+  const origStats = countPunctuationRatio(orig);
+  const outStats = countPunctuationRatio(out);
+  if (outStats.len >= 10 && origStats.ratio < 0.2 && outStats.ratio > 0.45) {
+    return true;
   }
+
+  if (orig.length > 25 && out.length > orig.length * 3.2) {
+    return true;
+  }
+
+  return false;
+}
+
+function splitIntoClauses(text: string, maxChars = 85): string[] {
+  const clean = cleanSourceForTranslation(text);
+  if (clean.length <= maxChars) return clean ? [clean] : [];
+
+  const parts = clean.split(/(?<=[,;:\u2014–])\s+/);
+  const clauses: string[] = [];
+  let buf = '';
+
+  for (const part of parts) {
+    const piece = part.trim();
+    if (!piece) continue;
+    if (piece.length > maxChars) {
+      if (buf) {
+        clauses.push(buf);
+        buf = '';
+      }
+      const words = piece.split(/\s+/);
+      for (const word of words) {
+        if (!buf) buf = word;
+        else if (buf.length + 1 + word.length <= maxChars) buf += ' ' + word;
+        else {
+          clauses.push(buf);
+          buf = word;
+        }
+      }
+      continue;
+    }
+
+    if (!buf) buf = piece;
+    else if (buf.length + 1 + piece.length <= maxChars) buf += ' ' + piece;
+    else {
+      clauses.push(buf);
+      buf = piece;
+    }
+  }
+
+  if (buf) clauses.push(buf);
+  return clauses;
+}
+
+async function translateWithGuard(
+  rawText: string,
+  translateFn: (cleanChunk: string, signal?: AbortSignal, priority?: TranslationPriority) => Promise<string>,
+  signal?: AbortSignal,
+  priority: TranslationPriority = 'interactive'
+): Promise<string> {
+  const clean = cleanSourceForTranslation(rawText);
+  if (!clean) return '';
+  if (!isTranslatableText(clean)) return clean;
+
+  checkAborted(signal);
+  const candidate = await translateFn(clean, signal, priority);
+  if (!isCorruptedTranslation(candidate, clean)) {
+    return candidate.replace(/\s+/g, ' ').trim();
+  }
+
+  if (clean.length > 90) {
+    const clauses = splitIntoClauses(clean, 85);
+    if (clauses.length > 1) {
+      const recovered: string[] = [];
+      for (const clause of clauses) {
+        checkAborted(signal);
+        if (!isTranslatableText(clause)) {
+          recovered.push(clause);
+          continue;
+        }
+        const subOut = await translateFn(clause, signal, priority);
+        recovered.push(isCorruptedTranslation(subOut, clause) ? clause : subOut.trim());
+      }
+      const joined = recovered.join(' ').replace(/\s+/g, ' ').trim();
+      if (!isCorruptedTranslation(joined, clean)) {
+        return joined;
+      }
+    }
+  }
+
+  return clean;
 }
 
 async function tryChromeBuiltInTranslator(
@@ -121,29 +220,169 @@ async function tryChromeBuiltInTranslator(
     }
   });
 
+  const rawTranslate = async (text: string, itemSignal?: AbortSignal): Promise<string> => {
+    checkAborted(itemSignal);
+    return instance.translate(text);
+  };
+
+  const translateOne = (
+    text: string,
+    itemSignal?: AbortSignal,
+    priority: TranslationPriority = 'interactive'
+  ) => translateWithGuard(text, rawTranslate, itemSignal, priority);
+
   return {
     engine: 'chrome',
     maxChunkChars: 1600,
-    translate: (text: string) => instance.translate(text),
-    translateBatch: async (texts: string[], batchSignal?: AbortSignal) => {
+    translate: translateOne,
+    translateBatch: async (
+      texts: string[],
+      batchSignal?: AbortSignal,
+      priority: TranslationPriority = 'interactive'
+    ) => {
       const results: string[] = [];
       for (let i = 0; i < texts.length; i += 4) {
         checkAborted(batchSignal);
         const slice = texts.slice(i, i + 4);
-        const batchOut = await Promise.all(slice.map((item) => instance.translate(item)));
+        const batchOut = await Promise.all(
+          slice.map((item) => translateOne(item, batchSignal, priority))
+        );
         results.push(...batchOut);
       }
       return results;
     },
-    destroy: () => undefined
+    destroy: () => {
+      instance.destroy?.();
+    }
   };
 }
 
-function extractTranslatedTexts(output: TranslationPipelineOutput, fallbacks: string[]): string[] {
-  if (Array.isArray(output)) {
-    return fallbacks.map((orig, idx) => output[idx]?.translation_text?.trim() || orig);
+class WorkerTranslatorClient {
+  private worker: Worker;
+  private nextId = 1;
+  private progressListeners = new Set<(p: TranslatorProgress) => void>();
+  private pending = new Map<
+    number,
+    {
+      resolve: (value: string) => void;
+      reject: (reason?: unknown) => void;
+      cleanupAbort?: () => void;
+    }
+  >();
+
+  constructor() {
+    this.worker = new Worker(new URL('./translatorWorker.ts', import.meta.url), {
+      type: 'module'
+    });
+
+    this.worker.addEventListener('message', (event: MessageEvent<WorkerOutMessage>) => {
+      const msg = event.data;
+      if (!msg) return;
+
+      if (msg.type === 'progress') {
+        for (const listener of this.progressListeners) {
+          listener({
+            phase: msg.phase,
+            percent: msg.percent,
+            engine: 'local-model'
+          });
+        }
+        return;
+      }
+
+      const entry = this.pending.get(msg.id);
+      if (!entry) return;
+
+      this.pending.delete(msg.id);
+      entry.cleanupAbort?.();
+
+      if (msg.type === 'init-done') {
+        entry.resolve('');
+      } else if (msg.type === 'result') {
+        entry.resolve(msg.text);
+      } else if (msg.type === 'cancelled') {
+        entry.reject(new DOMException('Translation aborted', 'AbortError'));
+      } else {
+        entry.reject(new Error(msg.message || 'Worker translation failed'));
+      }
+    });
+
+    this.worker.addEventListener('error', (event) => {
+      const err = new Error(event.message || 'Translation worker error');
+      for (const [id, entry] of this.pending.entries()) {
+        this.pending.delete(id);
+        entry.cleanupAbort?.();
+        entry.reject(err);
+      }
+    });
   }
-  return [output?.translation_text?.trim() || fallbacks[0] || ''];
+
+  private sendRequest(
+    buildMsg: (id: number) => WorkerInMessage,
+    signal?: AbortSignal,
+    onProgress?: (p: TranslatorProgress) => void
+  ): Promise<string> {
+    checkAborted(signal);
+    const id = this.nextId++;
+    if (onProgress) {
+      this.progressListeners.add(onProgress);
+    }
+
+    return new Promise<string>((resolve, reject) => {
+      const onAbort = () => {
+        const entry = this.pending.get(id);
+        if (!entry) return;
+        this.pending.delete(id);
+        if (onProgress) this.progressListeners.delete(onProgress);
+        this.worker.postMessage({ type: 'cancel', id } satisfies WorkerInMessage);
+        reject(new DOMException('Translation aborted', 'AbortError'));
+      };
+
+      let cleanupAbort: (() => void) | undefined;
+      if (signal) {
+        signal.addEventListener('abort', onAbort, { once: true });
+        cleanupAbort = () => {
+          signal.removeEventListener('abort', onAbort);
+          if (onProgress) this.progressListeners.delete(onProgress);
+        };
+      } else if (onProgress) {
+        cleanupAbort = () => {
+          this.progressListeners.delete(onProgress);
+        };
+      }
+
+      this.pending.set(id, { resolve, reject, cleanupAbort });
+      this.worker.postMessage(buildMsg(id));
+    });
+  }
+
+  async init(
+    onProgress: (p: TranslatorProgress) => void,
+    signal?: AbortSignal
+  ): Promise<void> {
+    await this.sendRequest((id) => ({ type: 'init', id }), signal, onProgress);
+  }
+
+  translate(
+    text: string,
+    signal?: AbortSignal,
+    priority: TranslationPriority = 'interactive'
+  ): Promise<string> {
+    return this.sendRequest(
+      (id) => ({ type: 'translate', id, text, priority }),
+      signal
+    );
+  }
+
+  destroy(): void {
+    for (const [id, entry] of this.pending.entries()) {
+      this.pending.delete(id);
+      entry.cleanupAbort?.();
+      entry.reject(new DOMException('Translation aborted', 'AbortError'));
+    }
+    this.progressListeners.clear();
+    this.worker.terminate();
+  }
 }
 
 async function createUniversalBrowserTranslator(
@@ -151,84 +390,51 @@ async function createUniversalBrowserTranslator(
   signal?: AbortSignal
 ): Promise<LocalTranslationSession> {
   checkAborted(signal);
-  onProgress({ phase: 'downloading', percent: 5, engine: 'local-model' });
-
-  const mod = (await import(/* @vite-ignore */ TRANSFORMERS_CDN)) as unknown as TransformersModule;
-  checkAborted(signal);
-
-  mod.env.allowLocalModels = false;
-  mod.env.useBrowserCache = true;
-
-  let highestPct = 5;
-  const progressCb = (info: { status?: string; progress?: number }) => {
-    if (typeof info.progress === 'number') {
-      const pct = Math.max(highestPct, Math.min(99, Math.round(info.progress)));
-      highestPct = pct;
-      onProgress({ phase: 'downloading', percent: pct, engine: 'local-model' });
-    }
-  };
-
-  let runPipeline: (input: string | string[]) => Promise<TranslationPipelineOutput>;
-  const webGpuReady = await hasWebGpuAdapter();
-  checkAborted(signal);
-
-  if (webGpuReady) {
-    try {
-      runPipeline = await mod.pipeline('translation', LOCAL_EN_PT_MODEL, {
-        dtype: 'q8',
-        device: 'webgpu',
-        progress_callback: progressCb
-      });
-    } catch {
-      runPipeline = await mod.pipeline('translation', LOCAL_EN_PT_MODEL, {
-        dtype: 'q8',
-        progress_callback: progressCb
-      });
-    }
-  } else {
-    runPipeline = await mod.pipeline('translation', LOCAL_EN_PT_MODEL, {
-      dtype: 'q8',
-      progress_callback: progressCb
-    });
+  if (typeof Worker === 'undefined') {
+    throw new Error('Web Workers are unavailable in this browser');
   }
 
-  checkAborted(signal);
+  onProgress({ phase: 'downloading', percent: 5, engine: 'local-model' });
+  const client = new WorkerTranslatorClient();
 
-  const batchSize = typeof window !== 'undefined' && window.innerWidth < 900 ? 2 : 4;
+  try {
+    await client.init(onProgress, signal);
+  } catch (err) {
+    client.destroy();
+    throw err;
+  }
 
-  const translateSingle = async (text: string): Promise<string> => {
-    const out = await runPipeline(`>>pt<< ${text}`);
-    return extractTranslatedTexts(out, [text])[0];
-  };
+  const rawTranslate = (
+    text: string,
+    itemSignal?: AbortSignal,
+    priority: TranslationPriority = 'interactive'
+  ) => client.translate(text, itemSignal, priority);
+
+  const translateOne = (
+    text: string,
+    itemSignal?: AbortSignal,
+    priority: TranslationPriority = 'interactive'
+  ) => translateWithGuard(text, rawTranslate, itemSignal, priority);
 
   return {
     engine: 'local-model',
-    maxChunkChars: 420,
-    translate: translateSingle,
-    translateBatch: async (texts: string[], batchSignal?: AbortSignal) => {
+    maxChunkChars: 220,
+    translate: translateOne,
+    translateBatch: async (
+      texts: string[],
+      batchSignal?: AbortSignal,
+      priority: TranslationPriority = 'interactive'
+    ) => {
       const results: string[] = [];
-      for (let i = 0; i < texts.length; i += batchSize) {
+      for (const item of texts) {
         checkAborted(batchSignal);
-        const slice = texts.slice(i, i + batchSize);
-        if (slice.length === 1) {
-          results.push(await translateSingle(slice[0]));
-          continue;
-        }
-        try {
-          const prefixed = slice.map((item) => `>>pt<< ${item}`);
-          const out = await runPipeline(prefixed);
-          results.push(...extractTranslatedTexts(out, slice));
-        } catch (err) {
-          if ((err as { name?: string })?.name === 'AbortError') throw err;
-          for (const item of slice) {
-            checkAborted(batchSignal);
-            results.push(await translateSingle(item));
-          }
-        }
+        results.push(await translateOne(item, batchSignal, priority));
       }
       return results;
     },
-    destroy: () => undefined
+    destroy: () => {
+      client.destroy();
+    }
   };
 }
 
@@ -287,7 +493,7 @@ export async function createEnToPtTranslator(
 }
 
 function splitIntoChunks(text: string, maxChars: number): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = cleanSourceForTranslation(text);
   if (!clean) return [];
   if (clean.length <= maxChars) return [clean];
 
@@ -330,13 +536,14 @@ function splitIntoChunks(text: string, maxChars: number): string[] {
 export async function translatePlainText(
   text: string,
   session: LocalTranslationSession,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  priority: TranslationPriority = 'interactive'
 ): Promise<string> {
   const chunks = splitIntoChunks(text, session.maxChunkChars);
   if (chunks.length === 0) return '';
 
   checkAborted(signal);
-  const translated = await session.translateBatch(chunks, signal);
+  const translated = await session.translateBatch(chunks, signal, priority);
   return translated.join(' ').replace(/\s+/g, ' ').trim();
 }
 
@@ -344,17 +551,18 @@ export async function translateReflowBlocks(
   blocks: ReflowBlock[],
   session: LocalTranslationSession,
   onProgress: (p: TranslatorProgress) => void,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  priority: TranslationPriority = 'interactive'
 ): Promise<ReflowBlock[]> {
   const cleanedBlocks = blocks
-    .map((b) => ({ kind: b.kind, text: b.text.replace(/\s+/g, ' ').trim() }))
+    .map((b) => ({ kind: b.kind, text: cleanSourceForTranslation(b.text) }))
     .filter((b) => b.text.length > 0);
 
   const total = cleanedBlocks.length;
   if (total === 0) return [];
 
   const result: ReflowBlock[] = [];
-  const blockGroupSize = session.engine === 'chrome' ? 6 : 4;
+  const blockGroupSize = session.engine === 'chrome' ? 6 : 1;
 
   for (let start = 0; start < total; start += blockGroupSize) {
     checkAborted(signal);
@@ -365,7 +573,7 @@ export async function translateReflowBlocks(
       flatChunks.push(...list);
     }
 
-    const flatTranslated = await session.translateBatch(flatChunks, signal);
+    const flatTranslated = await session.translateBatch(flatChunks, signal, priority);
 
     let cursor = 0;
     for (let j = 0; j < group.length; j++) {

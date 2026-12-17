@@ -1465,7 +1465,7 @@ html[data-dark='true'] .page-curl-fold {
 }
 
 .reflow-subheading {
-  margin: 0.85em 0 0.45em;
+  margin: 0.65em 0 0.35em;
   font-size: 1.12em;
   line-height: 1.34;
   font-weight: 600;
@@ -1473,12 +1473,44 @@ html[data-dark='true'] .page-curl-fold {
 }
 
 .reflow-para {
-  margin: 0 0 0.86em;
+  margin: 0 0 0.55em;
   text-align: left;
 }
 
 .reflow-para.continuation {
   text-indent: 0;
+}
+
+.reflow-translating-box {
+  height: 100%;
+  padding: 24px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  font-family: var(--font-ui);
+  font-size: 14px;
+  color: var(--ui-muted);
+}
+
+.reflow-translating-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: folioPulseDot 1.1s ease-in-out infinite;
+}
+
+@keyframes folioPulseDot {
+  0%,
+  100% {
+    opacity: 0.3;
+    transform: scale(0.85);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.1);
+  }
 }
 
 .reflow-image-wrap {
@@ -2914,6 +2946,10 @@ html[data-dark='true'] .page-curl-fold {
     top: 5px;
     right: 5px;
     font-size: 13px;
+  }
+
+  .reflow-para {
+    margin: 0 0 0.48em;
   }
 
   .nfe-parties-grid {
