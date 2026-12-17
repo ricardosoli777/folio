@@ -245,6 +245,8 @@ const PT_BR = {
   translateLivePageToast: 'Traduzindo pág. {page}...',
   translateLiveOnToast: 'Tradução ao ler ativada (próxima página pré-carrega sozinha).',
   translateLiveOffToast: 'Voltando ao texto original.',
+  translateBlockedByBilingualToast:
+    'Modo bilíngue ativo: o texto fica original na tela e só o áudio é traduzido. Desligue o Modo bilíngue para traduzir a página.',
   translateBtn: 'Gerar PDF completo em PT-BR',
   translateHint:
     'Roda 100% local no navegador (sem chave de API) e salva uma cópia traduzida na biblioteca.',
@@ -605,6 +607,8 @@ const EN: Record<I18nKey, string> = {
   translateLivePageToast: 'Translating p. {page}...',
   translateLiveOnToast: 'Live translation on (next page prefetches automatically).',
   translateLiveOffToast: 'Switched back to original text.',
+  translateBlockedByBilingualToast:
+    'Bilingual mode is active: text stays original and only audio is translated. Turn off Bilingual mode to translate the page.',
   translateBtn: 'Export full book PDF in PT-BR',
   translateHint:
     'Runs 100% locally in your browser (no API key) and saves a translated copy to your library.',

@@ -189,6 +189,7 @@ class FolioApp {
   private btnDriveDisconnect = document.getElementById('btn-drive-disconnect')!;
 
   private btnTranslatePt = document.getElementById('btn-translate-pt') as HTMLButtonElement;
+  private rowLiveTranslate = document.getElementById('row-live-translate')!;
   private toggleLiveTranslate = document.getElementById('toggle-live-translate') as HTMLInputElement;
   private translateProgressBox = document.getElementById('translate-progress-box')!;
   private translateStatusText = document.getElementById('translate-status-text')!;
@@ -456,6 +457,13 @@ class FolioApp {
           raw === 'en-to-pt' || raw === 'pt-to-en' ? raw : 'off';
         this.tts.setBilingualMode(mode);
         this.syncTtsBilingualChips(mode);
+
+        if (mode !== 'off' && this.liveTranslateEnabled) {
+          this.liveTranslateEnabled = false;
+          this.toggleLiveTranslate.checked = false;
+          this.cancelLivePrefetch();
+          void this.reader.reloadCurrentView();
+        }
 
         if (mode === 'en-to-pt') {
           this.showToast(t('ttsBilingualEnPtToast'));
@@ -1629,6 +1637,7 @@ class FolioApp {
     document.querySelectorAll<HTMLButtonElement>('[data-tts-bilingual]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.ttsBilingual === mode);
     });
+    this.rowLiveTranslate.classList.toggle('is-bilingual-locked', mode !== 'off');
   }
 
   private async translateTextForBilingualAudio(
@@ -2269,6 +2278,13 @@ class FolioApp {
       this.cancelLivePrefetch();
       this.showToast(t('translateLiveOffToast'));
       await this.reader.reloadCurrentView();
+      return;
+    }
+
+    if (this.tts.bilingualMode !== 'off') {
+      this.toggleLiveTranslate.checked = false;
+      this.liveTranslateEnabled = false;
+      this.showToast(t('translateBlockedByBilingualToast'));
       return;
     }
 

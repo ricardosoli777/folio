@@ -2557,6 +2557,10 @@ html[data-dark='false'] .reflow-leaf-body {
   font-weight: 600;
 }
 
+.translate-live-row.is-bilingual-locked {
+  opacity: 0.55;
+}
+
 .translate-action-btn {
   width: 100%;
   min-height: 40px;
