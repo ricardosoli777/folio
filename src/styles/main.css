@@ -3048,6 +3048,24 @@ html[data-dark='true'] .tts-speaking {
   gap: 5px;
 }
 
+.tts-bilingual-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.tts-bilingual-label {
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+
+.tts-bilingual-hint {
+  margin: 0;
+}
+
 .tts-mini-bar {
   position: fixed;
   left: 50%;

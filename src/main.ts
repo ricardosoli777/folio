@@ -29,16 +29,19 @@ import { buildTranslatedPdf, buildTranslatedPdfFromPages } from './pdfBuilder';
 import { PdfEngine } from './pdfEngine';
 import {
   createEnToPtTranslator,
+  createLocalTranslator,
   hasCachedTranslator,
   translatePlainText,
   translateReflowBlocks,
   type LocalTranslationSession,
+  type TranslationDirection,
   type TranslationPriority
 } from './translator';
 import {
   EDGE_NEURAL_VOICES,
   OPENAI_NEURAL_VOICES,
   TtsReaderController,
+  type TtsBilingualMode,
   type TtsNoticeCode,
   type TtsState
 } from './ttsReader';
@@ -121,6 +124,7 @@ class FolioApp {
   private liveTranslateInflight = new Map<string, Promise<ReflowBlock[]>>();
   private livePrefetchAbort: AbortController | null = null;
   private livePrefetchTimer: number | null = null;
+  private bilingualAudioCache = new Map<string, string>();
   private sharedOnlyMode = false;
   private sharedRecord: StoredBook | null = null;
   private quickLocalMode = false;
@@ -294,6 +298,8 @@ class FolioApp {
       onEndOfBook: () => this.showToast(t('ttsEndedToast')),
       onError: () => this.showToast(t('ttsUnsupportedToast')),
       getOpenAiApiKey: () => getSavedOpenAiKey(),
+      translateSpeechText: (text, direction, signal) =>
+        this.translateTextForBilingualAudio(text, direction, signal),
       onNotice: (code: TtsNoticeCode) => {
         if (code === 'fallback_offline') {
           this.showToast(t('ttsFallbackOfflineToast'));
@@ -439,6 +445,28 @@ class FolioApp {
           this.tts.setRate(rate);
           this.syncTtsSpeedChips(rate);
           this.btnTtsBarRate.textContent = `${rate}x`;
+        }
+      });
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-bilingual]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const raw = btn.dataset.ttsBilingual;
+        const mode: TtsBilingualMode =
+          raw === 'en-to-pt' || raw === 'pt-to-en' ? raw : 'off';
+        this.tts.setBilingualMode(mode);
+        this.syncTtsBilingualChips(mode);
+
+        if (mode === 'en-to-pt') {
+          this.showToast(t('ttsBilingualEnPtToast'));
+        } else if (mode === 'pt-to-en') {
+          this.showToast(t('ttsBilingualPtEnToast'));
+        } else {
+          this.showToast(t('ttsBilingualOffToast'));
+        }
+
+        if (mode !== 'off' && !hasCachedTranslator(mode)) {
+          void createLocalTranslator(mode, () => undefined).catch(() => undefined);
         }
       });
     });
@@ -1587,6 +1615,7 @@ class FolioApp {
           : t('aiListenBtn');
     this.btnTtsBarRate.textContent = `${this.tts.rate}x`;
     this.syncTtsSpeedChips(this.tts.rate);
+    this.syncTtsBilingualChips(this.tts.bilingualMode);
   }
 
   private syncTtsSpeedChips(rate: number): void {
@@ -1594,6 +1623,49 @@ class FolioApp {
       const val = Number(btn.dataset.ttsRate);
       btn.classList.toggle('active', Math.abs(val - rate) < 0.05);
     });
+  }
+
+  private syncTtsBilingualChips(mode: TtsBilingualMode): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-bilingual]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.ttsBilingual === mode);
+    });
+  }
+
+  private async translateTextForBilingualAudio(
+    text: string,
+    direction: TranslationDirection,
+    signal?: AbortSignal
+  ): Promise<string> {
+    if (direction === 'en-to-pt' && this.liveTranslateEnabled) {
+      return text;
+    }
+
+    const cacheKey = `${direction}:${text}`;
+    const cached = this.bilingualAudioCache.get(cacheKey);
+    if (cached) return cached;
+
+    if (!hasCachedTranslator(direction)) {
+      this.showToast(t('ttsBilingualPreparingToast'));
+    }
+
+    try {
+      const session = await createLocalTranslator(direction, () => undefined, signal);
+      const translated = await translatePlainText(text, session, signal, 'interactive');
+      const result = translated || text;
+      if (this.bilingualAudioCache.size >= 400) {
+        const oldestKey = this.bilingualAudioCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.bilingualAudioCache.delete(oldestKey);
+        }
+      }
+      this.bilingualAudioCache.set(cacheKey, result);
+      return result;
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') {
+        throw err;
+      }
+      return text;
+    }
   }
 
   private populateTtsVoices(): void {

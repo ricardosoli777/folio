@@ -1,13 +1,23 @@
 const TRANSFORMERS_CDN =
   'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js';
-const LOCAL_EN_PT_MODEL = 'Xenova/opus-mt-en-ROMANCE';
-const TARGET_PREFIX = '>>pt<<';
 
+export type WorkerDirection = 'en-to-pt' | 'pt-to-en';
 export type WorkerPriority = 'interactive' | 'prefetch';
 
+const DIRECTION_MODELS: Record<WorkerDirection, { model: string; prefix: string }> = {
+  'en-to-pt': { model: 'Xenova/opus-mt-en-ROMANCE', prefix: '>>pt<< ' },
+  'pt-to-en': { model: 'Xenova/opus-mt-ROMANCE-en', prefix: '' }
+};
+
 export type WorkerInMessage =
-  | { type: 'init'; id: number }
-  | { type: 'translate'; id: number; text: string; priority: WorkerPriority }
+  | { type: 'init'; id: number; direction?: WorkerDirection }
+  | {
+      type: 'translate';
+      id: number;
+      text: string;
+      priority: WorkerPriority;
+      direction?: WorkerDirection;
+    }
   | { type: 'cancel'; id: number };
 
 export type WorkerOutMessage =
@@ -70,12 +80,13 @@ interface QueuedTranslateJob {
   id: number;
   text: string;
   priority: WorkerPriority;
+  direction: WorkerDirection;
 }
 
 const workerScope = globalThis as unknown as WorkerScopeLike;
 
-let pipelinePromise: Promise<TranslationPipelineFn> | null = null;
-let loadedPipeline: TranslationPipelineFn | null = null;
+const pipelinePromises = new Map<WorkerDirection, Promise<TranslationPipelineFn>>();
+const loadedPipelines = new Map<WorkerDirection, TranslationPipelineFn>();
 
 const interactiveQueue: QueuedTranslateJob[] = [];
 const prefetchQueue: QueuedTranslateJob[] = [];
@@ -87,11 +98,13 @@ function postOut(msg: WorkerOutMessage): void {
   workerScope.postMessage(msg);
 }
 
-async function ensurePipeline(): Promise<TranslationPipelineFn> {
-  if (loadedPipeline) return loadedPipeline;
-  if (pipelinePromise) return pipelinePromise;
+async function ensurePipeline(direction: WorkerDirection): Promise<TranslationPipelineFn> {
+  const existing = loadedPipelines.get(direction);
+  if (existing) return existing;
+  const inflight = pipelinePromises.get(direction);
+  if (inflight) return inflight;
 
-  pipelinePromise = (async () => {
+  const task = (async () => {
     postOut({ type: 'progress', phase: 'downloading', percent: 5 });
 
     const mod = (await import(
@@ -119,21 +132,25 @@ async function ensurePipeline(): Promise<TranslationPipelineFn> {
       }
     };
 
-    const pipe = await mod.pipeline('translation', LOCAL_EN_PT_MODEL, {
+    const spec = DIRECTION_MODELS[direction];
+    const pipe = await mod.pipeline('translation', spec.model, {
       dtype: 'q8',
       device: 'wasm',
       progress_callback: progressCb
     });
 
-    loadedPipeline = pipe;
+    loadedPipelines.set(direction, pipe);
     postOut({ type: 'progress', phase: 'preparing', percent: 100 });
     return pipe;
   })();
 
+  pipelinePromises.set(direction, task);
   try {
-    return await pipelinePromise;
+    return await task;
   } catch (err) {
-    pipelinePromise = null;
+    if (pipelinePromises.get(direction) === task) {
+      pipelinePromises.delete(direction);
+    }
     throw err;
   }
 }
@@ -172,15 +189,16 @@ async function pumpQueue(): Promise<void> {
 
       activeJobId = job.id;
       try {
-        const pipe = await ensurePipeline();
+        const pipe = await ensurePipeline(job.direction);
         if (cancelledIds.has(job.id)) {
           cancelledIds.delete(job.id);
           postOut({ type: 'cancelled', id: job.id });
           continue;
         }
 
+        const spec = DIRECTION_MODELS[job.direction];
         const maxNew = Math.min(256, Math.max(48, Math.ceil(job.text.length * 0.9)));
-        const out = await pipe(`${TARGET_PREFIX} ${job.text}`, {
+        const out = await pipe(`${spec.prefix}${job.text}`, {
           do_sample: false,
           num_beams: 1,
           max_new_tokens: maxNew,
@@ -233,7 +251,8 @@ workerScope.addEventListener('message', (event: MessageEvent<WorkerInMessage>) =
   if (!msg) return;
 
   if (msg.type === 'init') {
-    void ensurePipeline()
+    const dir: WorkerDirection = msg.direction === 'pt-to-en' ? 'pt-to-en' : 'en-to-pt';
+    void ensurePipeline(dir)
       .then(() => {
         postOut({ type: 'init-done', id: msg.id });
       })
@@ -259,10 +278,12 @@ workerScope.addEventListener('message', (event: MessageEvent<WorkerInMessage>) =
   }
 
   if (msg.type === 'translate') {
+    const dir: WorkerDirection = msg.direction === 'pt-to-en' ? 'pt-to-en' : 'en-to-pt';
     const job: QueuedTranslateJob = {
       id: msg.id,
       text: msg.text,
-      priority: msg.priority
+      priority: msg.priority,
+      direction: dir
     };
     if (msg.priority === 'interactive') {
       interactiveQueue.push(job);

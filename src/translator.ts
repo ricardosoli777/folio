@@ -2,6 +2,7 @@ import type { ReflowBlock } from './types';
 import type { WorkerInMessage, WorkerOutMessage } from './translatorWorker';
 
 export type TranslationPriority = 'interactive' | 'prefetch';
+export type TranslationDirection = 'en-to-pt' | 'pt-to-en';
 
 export interface TranslatorProgress {
   phase: 'preparing' | 'downloading' | 'translating';
@@ -49,8 +50,11 @@ interface ChromeTranslatorGlobal {
   }) => Promise<ChromeTranslatorInstance>;
 }
 
-let cachedSession: LocalTranslationSession | null = null;
-let pendingSessionPromise: Promise<LocalTranslationSession> | null = null;
+const cachedSessions = new Map<TranslationDirection, LocalTranslationSession>();
+const pendingSessionPromises = new Map<
+  TranslationDirection,
+  Promise<LocalTranslationSession>
+>();
 
 function checkAborted(signal?: AbortSignal): void {
   if (signal?.aborted) {
@@ -184,6 +188,7 @@ async function translateWithGuard(
 }
 
 async function tryChromeBuiltInTranslator(
+  direction: TranslationDirection,
   onProgress: (p: TranslatorProgress) => void,
   signal?: AbortSignal
 ): Promise<LocalTranslationSession | null> {
@@ -192,7 +197,10 @@ async function tryChromeBuiltInTranslator(
     return null;
   }
 
-  const opts = { sourceLanguage: 'en', targetLanguage: 'pt' };
+  const opts =
+    direction === 'pt-to-en'
+      ? { sourceLanguage: 'pt', targetLanguage: 'en' }
+      : { sourceLanguage: 'en', targetLanguage: 'pt' };
   const status = await api.availability(opts);
   if (status === 'unavailable') {
     return null;
@@ -357,19 +365,21 @@ class WorkerTranslatorClient {
   }
 
   async init(
+    direction: TranslationDirection,
     onProgress: (p: TranslatorProgress) => void,
     signal?: AbortSignal
   ): Promise<void> {
-    await this.sendRequest((id) => ({ type: 'init', id }), signal, onProgress);
+    await this.sendRequest((id) => ({ type: 'init', id, direction }), signal, onProgress);
   }
 
   translate(
     text: string,
+    direction: TranslationDirection,
     signal?: AbortSignal,
     priority: TranslationPriority = 'interactive'
   ): Promise<string> {
     return this.sendRequest(
-      (id) => ({ type: 'translate', id, text, priority }),
+      (id) => ({ type: 'translate', id, text, priority, direction }),
       signal
     );
   }
@@ -386,6 +396,7 @@ class WorkerTranslatorClient {
 }
 
 async function createUniversalBrowserTranslator(
+  direction: TranslationDirection,
   onProgress: (p: TranslatorProgress) => void,
   signal?: AbortSignal
 ): Promise<LocalTranslationSession> {
@@ -398,7 +409,7 @@ async function createUniversalBrowserTranslator(
   const client = new WorkerTranslatorClient();
 
   try {
-    await client.init(onProgress, signal);
+    await client.init(direction, onProgress, signal);
   } catch (err) {
     client.destroy();
     throw err;
@@ -408,7 +419,7 @@ async function createUniversalBrowserTranslator(
     text: string,
     itemSignal?: AbortSignal,
     priority: TranslationPriority = 'interactive'
-  ) => client.translate(text, itemSignal, priority);
+  ) => client.translate(text, direction, itemSignal, priority);
 
   const translateOne = (
     text: string,
@@ -438,26 +449,29 @@ async function createUniversalBrowserTranslator(
   };
 }
 
-export function hasCachedTranslator(): boolean {
-  return cachedSession !== null;
+export function hasCachedTranslator(direction: TranslationDirection = 'en-to-pt'): boolean {
+  return cachedSessions.has(direction);
 }
 
 /**
- * Returns a cached EN -> PT translator session or initializes one locally.
+ * Returns a cached bidirectional translator session or initializes one locally.
  * Invoke directly inside a click/change user-gesture so Chrome's Translator API
  * receives activation when downloading the on-device language pack.
  */
-export async function createEnToPtTranslator(
+export async function createLocalTranslator(
+  direction: TranslationDirection,
   onProgress: (p: TranslatorProgress) => void,
   signal?: AbortSignal
 ): Promise<LocalTranslationSession> {
-  if (cachedSession) {
-    onProgress({ phase: 'preparing', percent: 100, engine: cachedSession.engine });
-    return cachedSession;
+  const existing = cachedSessions.get(direction);
+  if (existing) {
+    onProgress({ phase: 'preparing', percent: 100, engine: existing.engine });
+    return existing;
   }
 
-  if (pendingSessionPromise) {
-    const session = await pendingSessionPromise;
+  const pending = pendingSessionPromises.get(direction);
+  if (pending) {
+    const session = await pending;
     checkAborted(signal);
     return session;
   }
@@ -466,9 +480,9 @@ export async function createEnToPtTranslator(
 
   const initTask = (async (): Promise<LocalTranslationSession> => {
     try {
-      const chromeSession = await tryChromeBuiltInTranslator(onProgress, signal);
+      const chromeSession = await tryChromeBuiltInTranslator(direction, onProgress, signal);
       if (chromeSession) {
-        cachedSession = chromeSession;
+        cachedSessions.set(direction, chromeSession);
         return chromeSession;
       }
     } catch (err) {
@@ -477,19 +491,26 @@ export async function createEnToPtTranslator(
       }
     }
 
-    const fallbackSession = await createUniversalBrowserTranslator(onProgress, signal);
-    cachedSession = fallbackSession;
+    const fallbackSession = await createUniversalBrowserTranslator(direction, onProgress, signal);
+    cachedSessions.set(direction, fallbackSession);
     return fallbackSession;
   })();
 
-  pendingSessionPromise = initTask;
+  pendingSessionPromises.set(direction, initTask);
   try {
     return await initTask;
   } finally {
-    if (pendingSessionPromise === initTask) {
-      pendingSessionPromise = null;
+    if (pendingSessionPromises.get(direction) === initTask) {
+      pendingSessionPromises.delete(direction);
     }
   }
+}
+
+export async function createEnToPtTranslator(
+  onProgress: (p: TranslatorProgress) => void,
+  signal?: AbortSignal
+): Promise<LocalTranslationSession> {
+  return createLocalTranslator('en-to-pt', onProgress, signal);
 }
 
 function splitIntoChunks(text: string, maxChars: number): string[] {

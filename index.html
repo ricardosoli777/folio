@@ -491,6 +491,17 @@
             <button type="button" class="preset-chip" data-tts-rate="1.5">1.5x</button>
             <button type="button" class="preset-chip" data-tts-rate="1.75">1.75x</button>
           </div>
+          <div class="tts-bilingual-block" id="tts-bilingual-block">
+            <span class="tts-bilingual-label" data-i18n="ttsBilingualLabel">Modo bilíngue (áudio traduzido)</span>
+            <div class="segmented full" id="tts-bilingual-switch">
+              <button type="button" class="seg-btn active" data-tts-bilingual="off" data-i18n="ttsBilingualOff">Desligado</button>
+              <button type="button" class="seg-btn" data-tts-bilingual="en-to-pt">EN → PT</button>
+              <button type="button" class="seg-btn" data-tts-bilingual="pt-to-en">PT → EN</button>
+            </div>
+            <p class="translate-hint tts-bilingual-hint" data-i18n="ttsBilingualHint">
+              Mantém o texto original na tela enquanto narra o áudio traduzido (EN → PT ou PT → EN).
+            </p>
+          </div>
         </div>
 
         <div class="appearance-section" id="translate-section" hidden>

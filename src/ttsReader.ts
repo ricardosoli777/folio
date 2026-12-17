@@ -1,5 +1,6 @@
 export type TtsState = 'idle' | 'loading' | 'playing' | 'paused';
 export type TtsProvider = 'edge' | 'openai' | 'browser';
+export type TtsBilingualMode = 'off' | 'en-to-pt' | 'pt-to-en';
 export type TtsNoticeCode = 'fallback_offline' | 'openai_key_invalid' | 'openai_fallback_edge';
 
 export interface TtsVoiceOption {
@@ -20,6 +21,7 @@ interface TtsPrefs {
   openAiEnabled: boolean;
   lastEdgeVoiceURI: string;
   lastOpenAiVoiceURI: string;
+  bilingualMode: TtsBilingualMode;
 }
 
 const TTS_PREFS_KEY = 'folio.tts.v1';
@@ -179,7 +181,8 @@ function loadTtsPrefs(): TtsPrefs {
         voiceURI: '',
         openAiEnabled: false,
         lastEdgeVoiceURI: '',
-        lastOpenAiVoiceURI: 'openai:coral'
+        lastOpenAiVoiceURI: 'openai:coral',
+        bilingualMode: 'off'
       };
     }
     const parsed = JSON.parse(raw) as Partial<TtsPrefs>;
@@ -199,14 +202,26 @@ function loadTtsPrefs(): TtsPrefs {
       parsed.lastOpenAiVoiceURI.startsWith('openai:')
         ? parsed.lastOpenAiVoiceURI
         : 'openai:coral';
-    return { rate, voiceURI, openAiEnabled, lastEdgeVoiceURI, lastOpenAiVoiceURI };
+    const bilingualMode: TtsBilingualMode =
+      parsed.bilingualMode === 'en-to-pt' || parsed.bilingualMode === 'pt-to-en'
+        ? parsed.bilingualMode
+        : 'off';
+    return {
+      rate,
+      voiceURI,
+      openAiEnabled,
+      lastEdgeVoiceURI,
+      lastOpenAiVoiceURI,
+      bilingualMode
+    };
   } catch {
     return {
       rate: 1.0,
       voiceURI: '',
       openAiEnabled: false,
       lastEdgeVoiceURI: '',
-      lastOpenAiVoiceURI: 'openai:coral'
+      lastOpenAiVoiceURI: 'openai:coral',
+      bilingualMode: 'off'
     };
   }
 }
@@ -228,6 +243,11 @@ export interface TtsReaderCallbacks {
   onError?: () => void;
   getOpenAiApiKey?: () => Promise<string>;
   onNotice?: (code: TtsNoticeCode) => void;
+  translateSpeechText?: (
+    text: string,
+    direction: 'en-to-pt' | 'pt-to-en',
+    signal?: AbortSignal
+  ) => Promise<string>;
 }
 
 interface SpeechChunkItem {
@@ -308,6 +328,36 @@ export class TtsReaderController {
 
   get isOpenAiEnabled(): boolean {
     return this.prefs.openAiEnabled;
+  }
+
+  get bilingualMode(): TtsBilingualMode {
+    return this.prefs.bilingualMode;
+  }
+
+  private resolveBilingualVoiceAndLang(
+    provider: TtsProvider,
+    baseVoiceId: string,
+    itemBlockIdx: number,
+    defaultLang: string
+  ): { voiceId: string; targetLang: string } {
+    const mode = this.prefs.bilingualMode;
+    if (mode === 'off' || itemBlockIdx < 0) {
+      return { voiceId: baseVoiceId, targetLang: defaultLang };
+    }
+
+    if (mode === 'en-to-pt') {
+      const voiceId =
+        provider === 'edge' && !baseVoiceId.startsWith('pt-')
+          ? 'pt-BR-FranciscaNeural'
+          : baseVoiceId;
+      return { voiceId, targetLang: 'pt-BR' };
+    }
+
+    const voiceId =
+      provider === 'edge' && !baseVoiceId.startsWith('en-')
+        ? 'en-US-AndrewMultilingualNeural'
+        : baseVoiceId;
+    return { voiceId, targetLang: 'en-US' };
   }
 
   getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
@@ -611,6 +661,15 @@ export class TtsReaderController {
     const signal = this.audioAbort.signal;
 
     const job = (async () => {
+      let textToSpeak = item.text;
+      const mode = this.prefs.bilingualMode;
+      if (mode !== 'off' && item.blockIdx >= 0 && this.callbacks.translateSpeechText) {
+        textToSpeak = await this.callbacks.translateSpeechText(item.text, mode, signal);
+        if (gen !== this.generation || signal.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+      }
+
       const userApiKey =
         provider === 'openai' && this.callbacks.getOpenAiApiKey
           ? await this.callbacks.getOpenAiApiKey()
@@ -625,7 +684,7 @@ export class TtsReaderController {
         headers: { 'Content-Type': 'application/json' },
         signal,
         body: JSON.stringify({
-          text: item.text,
+          text: textToSpeak || item.text,
           provider,
           voice: voiceId,
           userApiKey: userApiKey || undefined
@@ -670,15 +729,42 @@ export class TtsReaderController {
     void this.fetchNeuralAudioUrl(gen, nextIdx, provider, voiceId).catch(() => undefined);
   }
 
-  private speakChunkViaBrowser(gen: number, item: SpeechChunkItem, rawVoiceId: string): void {
+  private async speakChunkViaBrowser(
+    gen: number,
+    item: SpeechChunkItem,
+    rawVoiceId: string
+  ): Promise<void> {
     if (!this.isBrowserSpeechSupported()) {
       this.stop();
       this.callbacks.onError?.();
       return;
     }
 
-    const lang = document.documentElement.lang || 'pt-BR';
-    const subPieces = item.text.length > 220 ? splitTextForSpeech(item.text, 220) : [item.text];
+    const defaultLang = document.documentElement.lang || 'pt-BR';
+    const { targetLang } = this.resolveBilingualVoiceAndLang(
+      'browser',
+      rawVoiceId,
+      item.blockIdx,
+      defaultLang
+    );
+    const useOverrideLang = this.prefs.bilingualMode !== 'off' && item.blockIdx >= 0;
+    const effectiveRawVoice = useOverrideLang ? '' : rawVoiceId;
+
+    let spokenText = item.text;
+    const mode = this.prefs.bilingualMode;
+    if (mode !== 'off' && item.blockIdx >= 0 && this.callbacks.translateSpeechText) {
+      this.setState('loading');
+      try {
+        spokenText = await this.callbacks.translateSpeechText(item.text, mode);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') return;
+        spokenText = item.text;
+      }
+      if (gen !== this.generation) return;
+    }
+
+    const subPieces =
+      spokenText.length > 220 ? splitTextForSpeech(spokenText, 220) : [spokenText];
     let subIdx = 0;
 
     this.setState('playing');
@@ -692,12 +778,12 @@ export class TtsReaderController {
       }
 
       const utter = new SpeechSynthesisUtterance(subPieces[subIdx]);
-      const voice = this.resolveBrowserVoice(rawVoiceId, lang);
+      const voice = this.resolveBrowserVoice(effectiveRawVoice, targetLang);
       if (voice) {
         utter.voice = voice;
         utter.lang = voice.lang;
       } else {
-        utter.lang = lang;
+        utter.lang = targetLang;
       }
       utter.rate = this.prefs.rate;
 
@@ -754,7 +840,7 @@ export class TtsReaderController {
     const provider: TtsProvider = this.sessionForcedProvider ?? target.provider;
 
     if (provider === 'browser') {
-      this.speakChunkViaBrowser(
+      void this.speakChunkViaBrowser(
         gen,
         item,
         target.provider === 'browser' ? target.voiceId : ''
@@ -767,7 +853,7 @@ export class TtsReaderController {
       if (this.isBrowserSpeechSupported()) {
         this.notifyOnce('fallback_offline');
         this.sessionForcedProvider = 'browser';
-        this.speakChunkViaBrowser(gen, item, '');
+        void this.speakChunkViaBrowser(gen, item, '');
       } else {
         this.stop();
         this.callbacks.onError?.();
@@ -775,10 +861,16 @@ export class TtsReaderController {
       return;
     }
 
-    const neuralVoiceId =
+    const baseNeuralVoiceId =
       this.sessionForcedProvider === 'edge' && target.provider !== 'edge'
         ? (this.prefs.lastEdgeVoiceURI || this.getDefaultEdgeVoiceURI(lang)).slice('edge:'.length)
         : target.voiceId;
+    const neuralVoiceId = this.resolveBilingualVoiceAndLang(
+      provider,
+      baseNeuralVoiceId,
+      item.blockIdx,
+      lang
+    ).voiceId;
 
     const alreadyCached = this.resolvedUrls.has(this.cursor);
     if (!alreadyCached) {
@@ -808,7 +900,7 @@ export class TtsReaderController {
         this.notifyOnce('fallback_offline');
         this.sessionForcedProvider = 'browser';
         this.clearPrefetchCache();
-        this.speakChunkViaBrowser(gen, item, '');
+        void this.speakChunkViaBrowser(gen, item, '');
         return;
       }
 
@@ -837,7 +929,7 @@ export class TtsReaderController {
         this.notifyOnce('fallback_offline');
         this.sessionForcedProvider = 'browser';
         this.clearPrefetchCache();
-        this.speakChunkViaBrowser(gen, item, '');
+        void this.speakChunkViaBrowser(gen, item, '');
       } else {
         this.stop();
         this.callbacks.onError?.();
@@ -859,7 +951,7 @@ export class TtsReaderController {
         this.notifyOnce('fallback_offline');
         this.sessionForcedProvider = 'browser';
         this.clearPrefetchCache();
-        this.speakChunkViaBrowser(gen, item, '');
+        void this.speakChunkViaBrowser(gen, item, '');
       } else {
         this.stop();
         this.callbacks.onError?.();
@@ -922,12 +1014,19 @@ export class TtsReaderController {
       const provider = this.sessionForcedProvider ?? target.provider;
 
       if (provider === 'edge' || provider === 'openai') {
-        const neuralVoiceId =
+        const baseNeuralVoiceId =
           this.sessionForcedProvider === 'edge' && target.provider !== 'edge'
             ? (this.prefs.lastEdgeVoiceURI || this.getDefaultEdgeVoiceURI(lang)).slice(
                 'edge:'.length
               )
             : target.voiceId;
+        const nextItemBlockIdx = this.queue[currentIdx + 1]?.blockIdx ?? -1;
+        const neuralVoiceId = this.resolveBilingualVoiceAndLang(
+          provider,
+          baseNeuralVoiceId,
+          nextItemBlockIdx,
+          lang
+        ).voiceId;
 
         this.audioEl.onended = () => {
           if (gen !== this.generation) return;
@@ -1050,6 +1149,21 @@ export class TtsReaderController {
     }
 
     saveTtsPrefs(this.prefs);
+    if (this.state === 'playing' || this.state === 'loading') {
+      const gen = ++this.generation;
+      this.clearActiveSpeechAndAudio();
+      void this.speakCurrentCursor(gen);
+    } else if (this.state === 'paused') {
+      this.clearActiveSpeechAndAudio();
+    }
+  }
+
+  setBilingualMode(mode: TtsBilingualMode): void {
+    this.sessionForcedProvider = null;
+    this.noticedCodes.clear();
+    this.prefs.bilingualMode = mode;
+    saveTtsPrefs(this.prefs);
+
     if (this.state === 'playing' || this.state === 'loading') {
       const gen = ++this.generation;
       this.clearActiveSpeechAndAudio();

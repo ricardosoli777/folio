@@ -305,6 +305,14 @@ const PT_BR = {
   ttsFallbackOfflineToast: 'Sem rede para voz neural — continuando com voz offline.',
   ttsOpenAiKeyInvalidToast: 'Chave OpenAI inválida para áudio — usando voz neural integrada.',
   ttsOpenAiFallbackToast: 'OpenAI TTS indisponível agora — usando voz neural integrada.',
+  ttsBilingualLabel: 'Modo bilíngue (áudio traduzido)',
+  ttsBilingualOff: 'Desligado',
+  ttsBilingualHint:
+    'Mantém o texto original na tela enquanto narra o áudio traduzido (EN → PT ou PT → EN).',
+  ttsBilingualEnPtToast: 'Modo bilíngue ativado: texto em inglês → áudio em PT-BR.',
+  ttsBilingualPtEnToast: 'Modo bilíngue ativado: texto em português → áudio em inglês.',
+  ttsBilingualOffToast: 'Modo bilíngue desligado (áudio no idioma do livro).',
+  ttsBilingualPreparingToast: 'Preparando tradutor local para o modo bilíngue...',
 
   // AI Passage Explainer
   aiExplainBtnTitle: 'Explicar trecho ou página com IA',
@@ -657,6 +665,14 @@ const EN: Record<I18nKey, string> = {
   ttsFallbackOfflineToast: 'Neural voice unavailable — continuing with offline voice.',
   ttsOpenAiKeyInvalidToast: 'Invalid OpenAI key for audio — using built-in neural voice.',
   ttsOpenAiFallbackToast: 'OpenAI TTS unavailable right now — using built-in neural voice.',
+  ttsBilingualLabel: 'Bilingual mode (translated audio)',
+  ttsBilingualOff: 'Off',
+  ttsBilingualHint:
+    'Keeps original text on screen while narrating translated audio (EN → PT or PT → EN).',
+  ttsBilingualEnPtToast: 'Bilingual mode enabled: English text → PT-BR audio.',
+  ttsBilingualPtEnToast: 'Bilingual mode enabled: Portuguese text → English audio.',
+  ttsBilingualOffToast: 'Bilingual mode off (audio in book language).',
+  ttsBilingualPreparingToast: 'Preparing local translator for bilingual audio...',
 
   // AI Passage Explainer
   aiExplainBtnTitle: 'Explain passage or page with AI',
