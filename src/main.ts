@@ -131,6 +131,7 @@ class FolioApp {
   private aiHistory: ExplainChatMessage[] = [];
   private aiAbort: AbortController | null = null;
   private voiceInput = new VoiceInputController();
+  private aiQuestionWasDictated = false;
   private selectionDebounceTimer: number | null = null;
   private pendingSelectionText = '';
 
@@ -533,15 +534,16 @@ class FolioApp {
       this.tts.prepareAudioGesture();
       const lang = getLocale() === 'en' ? 'en-US' : 'pt-BR';
 
-      this.voiceInput.start(lang, {
+      this.voiceInput.start(lang, this.inputAiQuestion.value, {
         onStart: () => {
           this.btnAiMic.classList.add('is-listening');
           this.btnAiMic.setAttribute('aria-pressed', 'true');
           this.aiMicStatus.hidden = false;
-          this.inputAiQuestion.value = '';
         },
-        onInterim: (text) => {
+        onTranscript: (text) => {
           this.inputAiQuestion.value = text;
+          this.aiQuestionWasDictated = Boolean(text.trim());
+          this.inputAiQuestion.scrollLeft = this.inputAiQuestion.scrollWidth;
         },
         onEnd: () => {
           this.resetAiMicUi();
@@ -559,26 +561,32 @@ class FolioApp {
           } else {
             this.showToast(t('aiMicErrorToast'));
           }
-        },
-        onFinal: (spokenText) => {
-          this.inputAiQuestion.value = '';
-          this.setActiveAiModeChip('explain');
-          void this.runAiExplanation('ask', spokenText, true);
         }
       });
+    });
+
+    this.inputAiQuestion.addEventListener('input', () => {
+      if (!this.inputAiQuestion.value.trim()) {
+        this.aiQuestionWasDictated = false;
+      }
     });
 
     this.aiQuestionForm.addEventListener('submit', (e) => {
       e.preventDefault();
       if (this.voiceInput.isListening) {
-        this.voiceInput.stop();
-        return;
+        this.voiceInput.abort();
+        this.resetAiMicUi();
       }
       const q = this.inputAiQuestion.value.trim();
       if (!q || !this.aiCurrentPassage) return;
+      const speakReply = this.aiQuestionWasDictated;
+      this.aiQuestionWasDictated = false;
       this.inputAiQuestion.value = '';
+      if (speakReply) {
+        this.tts.prepareAudioGesture();
+      }
       this.setActiveAiModeChip('explain');
-      void this.runAiExplanation('ask', q, false);
+      void this.runAiExplanation('ask', q, speakReply);
     });
 
     document.getElementById('btn-ai-copy')!.addEventListener('click', () => {
@@ -1695,6 +1703,7 @@ class FolioApp {
   private async openAiExplainPanel(passage: string): Promise<void> {
     this.voiceInput.abort();
     this.resetAiMicUi();
+    this.aiQuestionWasDictated = false;
     this.aiCurrentPassage = passage.slice(0, 4500);
     this.aiCurrentMode = 'explain';
     this.aiCurrentAnswer = '';
@@ -1719,6 +1728,7 @@ class FolioApp {
   private closeAiExplainPanel(): void {
     this.voiceInput.abort();
     this.resetAiMicUi();
+    this.aiQuestionWasDictated = false;
     this.aiAbort?.abort();
     this.aiAbort = null;
     this.aiBackdrop.hidden = true;

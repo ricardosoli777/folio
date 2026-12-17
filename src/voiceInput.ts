@@ -7,8 +7,7 @@ export type VoiceInputErrorCode =
 
 export interface VoiceInputCallbacks {
   onStart?: () => void;
-  onInterim?: (text: string) => void;
-  onFinal?: (text: string) => void;
+  onTranscript?: (text: string) => void;
   onEnd?: () => void;
   onError?: (code: VoiceInputErrorCode) => void;
 }
@@ -67,13 +66,23 @@ export function isVoiceInputSupported(): boolean {
 export class VoiceInputController {
   private recognition: SpeechRecognitionInstanceLike | null = null;
   private listening = false;
-  private aborted = false;
+  private generation = 0;
+  private restartTimer: number | null = null;
+  private stopActiveSessionFn: (() => void) | null = null;
+  private abortActiveSessionFn: (() => void) | null = null;
 
   get isListening(): boolean {
     return this.listening;
   }
 
-  start(lang: string, callbacks: VoiceInputCallbacks): void {
+  private clearRestartTimer(): void {
+    if (this.restartTimer !== null) {
+      window.clearTimeout(this.restartTimer);
+      this.restartTimer = null;
+    }
+  }
+
+  start(lang: string, initialText: string, callbacks: VoiceInputCallbacks): void {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       callbacks.onError?.('unsupported');
@@ -82,101 +91,191 @@ export class VoiceInputController {
 
     this.abort();
 
-    const recognition = new Ctor();
-    recognition.lang = lang;
-    recognition.continuous = false;
-    recognition.interimResults = true;
-    recognition.maxAlternatives = 1;
+    const gen = ++this.generation;
+    const prefix = initialText.replace(/\s+/g, ' ').trim();
+    let committed = '';
+    let manualStop = false;
+    let aborted = false;
+    let fatalError = false;
+    let restartCount = 0;
+    let startedOnce = false;
 
-    this.recognition = recognition;
-    this.aborted = false;
-    this.listening = true;
-
-    let finalTranscript = '';
-    let latestTranscript = '';
-    let errorEmitted = false;
-
-    recognition.onstart = () => {
-      if (this.recognition !== recognition) return;
-      callbacks.onStart?.();
+    const buildFullText = (finalPart: string, interimPart: string): string => {
+      return [prefix, committed, finalPart, interimPart]
+        .filter((part) => Boolean(part && part.trim()))
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim();
     };
 
-    recognition.onresult = (ev) => {
-      if (this.recognition !== recognition || this.aborted) return;
-      let interim = '';
-      for (let i = ev.resultIndex; i < ev.results.length; i++) {
-        const res = ev.results[i];
-        const piece = res?.[0]?.transcript ?? '';
-        if (!piece) continue;
-        if (res?.isFinal) {
-          finalTranscript += piece;
-        } else {
-          interim += piece;
+    const finishSession = (emitEnd: boolean): void => {
+      if (gen !== this.generation) return;
+      this.clearRestartTimer();
+      this.recognition = null;
+      this.listening = false;
+      this.stopActiveSessionFn = null;
+      this.abortActiveSessionFn = null;
+      if (emitEnd) {
+        callbacks.onEnd?.();
+      }
+    };
+
+    this.stopActiveSessionFn = () => {
+      if (gen !== this.generation) return;
+      manualStop = true;
+      this.clearRestartTimer();
+      const active = this.recognition;
+      if (active) {
+        try {
+          active.stop();
+        } catch {
+          finishSession(true);
+        }
+      } else {
+        finishSession(true);
+      }
+    };
+
+    this.abortActiveSessionFn = () => {
+      if (gen !== this.generation) return;
+      aborted = true;
+      this.clearRestartTimer();
+      const active = this.recognition;
+      this.recognition = null;
+      this.listening = false;
+      this.stopActiveSessionFn = null;
+      this.abortActiveSessionFn = null;
+      if (active) {
+        try {
+          active.abort();
+        } catch {
+          // ignore
         }
       }
-      latestTranscript = `${finalTranscript}${interim}`.replace(/\s+/g, ' ').trim();
-      callbacks.onInterim?.(latestTranscript);
     };
 
-    recognition.onerror = (ev) => {
-      if (this.recognition !== recognition) return;
-      const code = ev.error || '';
-      if (code === 'aborted' || this.aborted) return;
-      errorEmitted = true;
-      this.listening = false;
+    this.listening = true;
 
-      if (code === 'not-allowed' || code === 'service-not-allowed') {
-        callbacks.onError?.('permission_denied');
-      } else if (code === 'no-speech') {
-        callbacks.onError?.('no_speech');
-      } else if (code === 'audio-capture') {
-        callbacks.onError?.('no_mic');
-      } else {
+    const launchInstance = (): void => {
+      if (gen !== this.generation || manualStop || aborted || fatalError) return;
+
+      const recognition = new Ctor();
+      recognition.lang = lang;
+      recognition.continuous = true;
+      recognition.interimResults = true;
+      recognition.maxAlternatives = 1;
+      this.recognition = recognition;
+
+      let sessionFinal = '';
+      let sessionInterim = '';
+
+      recognition.onstart = () => {
+        if (gen !== this.generation || this.recognition !== recognition || aborted) return;
+        if (!startedOnce) {
+          startedOnce = true;
+          callbacks.onStart?.();
+        }
+      };
+
+      recognition.onresult = (ev) => {
+        if (gen !== this.generation || this.recognition !== recognition || aborted) return;
+        let finalAccum = '';
+        let interimAccum = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const res = ev.results[i];
+          const piece = res?.[0]?.transcript ?? '';
+          if (!piece) continue;
+          if (res?.isFinal) {
+            finalAccum += piece + ' ';
+          } else {
+            interimAccum += piece + ' ';
+          }
+        }
+        sessionFinal = finalAccum.trim();
+        sessionInterim = interimAccum.trim();
+        callbacks.onTranscript?.(buildFullText(sessionFinal, sessionInterim));
+      };
+
+      recognition.onerror = (ev) => {
+        if (gen !== this.generation || this.recognition !== recognition || aborted) return;
+        const code = ev.error || '';
+        if (code === 'aborted') return;
+
+        if (code === 'no-speech') {
+          // Allow continuous pauses while thinking; onend will seamlessly restart
+          return;
+        }
+
+        fatalError = true;
+        finishSession(false);
+
+        if (code === 'not-allowed' || code === 'service-not-allowed') {
+          callbacks.onError?.('permission_denied');
+        } else if (code === 'audio-capture') {
+          callbacks.onError?.('no_mic');
+        } else {
+          callbacks.onError?.('failed');
+        }
+      };
+
+      recognition.onend = () => {
+        if (gen !== this.generation || this.recognition !== recognition) return;
+        this.recognition = null;
+
+        const segment = (sessionFinal || sessionInterim).trim();
+        if (segment) {
+          committed = [committed, segment].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
+          callbacks.onTranscript?.(buildFullText('', ''));
+        }
+
+        if (!manualStop && !aborted && !fatalError && restartCount < 20) {
+          restartCount++;
+          this.clearRestartTimer();
+          this.restartTimer = window.setTimeout(() => {
+            this.restartTimer = null;
+            launchInstance();
+          }, 120);
+          return;
+        }
+
+        if (!fatalError && !aborted) {
+          finishSession(true);
+        }
+      };
+
+      try {
+        recognition.start();
+      } catch {
+        fatalError = true;
+        finishSession(true);
         callbacks.onError?.('failed');
       }
     };
 
-    recognition.onend = () => {
-      if (this.recognition !== recognition) return;
-      this.recognition = null;
-      this.listening = false;
-      callbacks.onEnd?.();
-
-      const captured = (finalTranscript || latestTranscript).replace(/\s+/g, ' ').trim();
-      if (!this.aborted && !errorEmitted && captured) {
-        callbacks.onFinal?.(captured);
-      }
-    };
-
-    try {
-      recognition.start();
-    } catch {
-      this.recognition = null;
-      this.listening = false;
-      callbacks.onEnd?.();
-      callbacks.onError?.('failed');
-    }
+    launchInstance();
   }
 
   stop(): void {
-    if (!this.recognition) return;
-    try {
-      this.recognition.stop();
-    } catch {
-      // ignore
-    }
+    this.stopActiveSessionFn?.();
   }
 
   abort(): void {
+    this.generation++;
+    this.clearRestartTimer();
+    if (this.abortActiveSessionFn) {
+      this.abortActiveSessionFn();
+      return;
+    }
     const active = this.recognition;
-    if (!active) return;
-    this.aborted = true;
-    this.listening = false;
     this.recognition = null;
-    try {
-      active.abort();
-    } catch {
-      // ignore
+    this.listening = false;
+    this.stopActiveSessionFn = null;
+    if (active) {
+      try {
+        active.abort();
+      } catch {
+        // ignore
+      }
     }
   }
 }
