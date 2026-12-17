@@ -15,6 +15,7 @@
     "@fontsource/inter": "^5.0.0",
     "@fontsource/literata": "^5.0.0",
     "mammoth": "^1.9.0",
+    "msedge-tts": "^2.1.1",
     "pdfjs-dist": "^5.2.133",
     "xlsx": "^0.18.5"
   },

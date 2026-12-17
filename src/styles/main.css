@@ -3161,6 +3161,17 @@ html[data-dark='true'] .tts-speaking {
   font-size: 12px;
 }
 
+.openai-tts-toggle-row {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--ui-border);
+}
+
+.openai-tts-hint {
+  margin-top: 4px;
+  margin-bottom: 0;
+}
+
 .ai-answer-box {
   padding: 12px 14px;
   border-radius: 12px;

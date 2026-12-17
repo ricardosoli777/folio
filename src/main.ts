@@ -34,7 +34,13 @@ import {
   type LocalTranslationSession,
   type TranslationPriority
 } from './translator';
-import { TtsReaderController, type TtsState } from './ttsReader';
+import {
+  EDGE_NEURAL_VOICES,
+  OPENAI_NEURAL_VOICES,
+  TtsReaderController,
+  type TtsNoticeCode,
+  type TtsState
+} from './ttsReader';
 import {
   buildBookId,
   deleteArchivedBook,
@@ -215,6 +221,7 @@ class FolioApp {
     'btn-sheet-ai-key-clear'
   ) as HTMLButtonElement;
   private sheetAiKeyStatus = document.getElementById('sheet-ai-key-status')!;
+  private toggleOpenAiTts = document.getElementById('toggle-openai-tts') as HTMLInputElement;
 
   constructor() {
     this.purgeLegacyLiveTranslateCache();
@@ -270,7 +277,17 @@ class FolioApp {
       onVoicesChanged: () => this.populateTtsVoices(),
       onEmpty: () => this.showToast(t('ttsEmptyToast')),
       onEndOfBook: () => this.showToast(t('ttsEndedToast')),
-      onError: () => this.showToast(t('ttsUnsupportedToast'))
+      onError: () => this.showToast(t('ttsUnsupportedToast')),
+      getOpenAiApiKey: () => getSavedOpenAiKey(),
+      onNotice: (code: TtsNoticeCode) => {
+        if (code === 'fallback_offline') {
+          this.showToast(t('ttsFallbackOfflineToast'));
+        } else if (code === 'openai_key_invalid') {
+          this.showToast(t('ttsOpenAiKeyInvalidToast'));
+        } else if (code === 'openai_fallback_edge') {
+          this.showToast(t('ttsOpenAiFallbackToast'));
+        }
+      }
     });
 
     this.bindGlobalEvents();
@@ -377,6 +394,28 @@ class FolioApp {
 
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
+      this.toggleOpenAiTts.checked = this.tts.isOpenAiEnabled;
+    });
+
+    this.toggleOpenAiTts.addEventListener('change', () => {
+      void (async () => {
+        if (this.toggleOpenAiTts.checked) {
+          const key = await getSavedOpenAiKey();
+          if (!key) {
+            this.toggleOpenAiTts.checked = false;
+            this.showToast(t('ttsOpenAiNeedKeyToast'));
+            this.inputSheetAiKey.focus();
+            return;
+          }
+          this.tts.setOpenAiEnabled(true);
+          this.populateTtsVoices();
+          this.showToast(t('ttsOpenAiEnabledToast'));
+        } else {
+          this.tts.setOpenAiEnabled(false);
+          this.populateTtsVoices();
+          this.showToast(t('ttsOpenAiDisabledToast'));
+        }
+      })();
     });
     document.querySelectorAll<HTMLButtonElement>('[data-tts-rate]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1431,13 +1470,18 @@ class FolioApp {
   }
 
   private syncTtsUi(state: TtsState): void {
-    const isPlaying = state === 'playing';
+    const isPlaying = state === 'playing' || state === 'loading';
     const isActive = state !== 'idle';
 
     this.btnTtsToggle.classList.toggle('is-playing', isPlaying);
     this.btnTtsToggle.setAttribute('aria-pressed', String(isPlaying));
     this.ttsMiniBar.hidden = !isActive;
-    this.ttsBarPlayLabel.textContent = isPlaying ? t('ttsPauseBtn') : t('ttsPlayBtn');
+    this.ttsBarPlayLabel.textContent =
+      state === 'loading'
+        ? t('ttsLoadingBtn')
+        : state === 'playing'
+          ? t('ttsPauseBtn')
+          : t('ttsPlayBtn');
     this.btnTtsBarRate.textContent = `${this.tts.rate}x`;
     this.syncTtsSpeedChips(this.tts.rate);
   }
@@ -1451,24 +1495,34 @@ class FolioApp {
 
   private populateTtsVoices(): void {
     if (!this.ttsVoiceSelect) return;
-    const voices = this.tts.listVoices(getLocale());
-    const current = this.tts.voiceURI;
+    const locale = getLocale();
+    const effective = this.tts.getEffectiveVoiceURI(locale);
     this.ttsVoiceSelect.innerHTML = '';
 
-    const defaultOpt = document.createElement('option');
-    defaultOpt.value = '';
-    defaultOpt.textContent = t('ttsVoiceDefault');
-    this.ttsVoiceSelect.appendChild(defaultOpt);
-
-    for (const v of voices.slice(0, 28)) {
-      const opt = document.createElement('option');
-      opt.value = v.voiceURI;
-      opt.textContent = `${v.name} (${v.lang})`;
-      if (v.voiceURI === current) {
-        opt.selected = true;
+    const appendGroup = (label: string, items: readonly { voiceURI: string; name: string; lang: string }[], includeLang: boolean) => {
+      if (items.length === 0) return;
+      const group = document.createElement('optgroup');
+      group.label = label;
+      for (const v of items) {
+        const opt = document.createElement('option');
+        opt.value = v.voiceURI;
+        opt.textContent = includeLang ? `${v.name} (${v.lang})` : v.name;
+        if (v.voiceURI === effective) {
+          opt.selected = true;
+        }
+        group.appendChild(opt);
       }
-      this.ttsVoiceSelect.appendChild(opt);
+      this.ttsVoiceSelect.appendChild(group);
+    };
+
+    if (this.tts.isOpenAiEnabled) {
+      appendGroup(t('ttsGroupOpenAi'), OPENAI_NEURAL_VOICES, false);
     }
+
+    appendGroup(t('ttsGroupNeural'), EDGE_NEURAL_VOICES, false);
+
+    const browserVoices = this.tts.listBrowserVoices(locale).slice(0, 20);
+    appendGroup(t('ttsGroupOffline'), browserVoices, true);
   }
 
   private scheduleSelectionCheck(): void {
@@ -1630,6 +1684,12 @@ class FolioApp {
     this.sheetAiKeyStatus.textContent = key ? t('aiKeyStatusSaved') : t('aiKeyStatusEmpty');
     this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
     this.btnSheetAiKeyClear.hidden = !key;
+
+    if (!key && this.tts.isOpenAiEnabled) {
+      this.tts.setOpenAiEnabled(false);
+    }
+    this.toggleOpenAiTts.checked = Boolean(key) && this.tts.isOpenAiEnabled;
+    this.populateTtsVoices();
   }
 
   private renderAiAnswerText(text: string): void {
