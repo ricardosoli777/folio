@@ -25,6 +25,7 @@ export interface ReaderControllerOptions {
   ) => Promise<ReflowBlock[]>;
   isReflowPageInstant?: (pageNum: number) => boolean;
   onAfterReflowPage?: (pageNum: number) => void;
+  onManualNavigation?: () => void;
 }
 
 interface PageSlot {
@@ -54,6 +55,7 @@ export class ReaderController {
   ) => Promise<ReflowBlock[]>;
   private isReflowPageInstant?: (pageNum: number) => boolean;
   private onAfterReflowPage?: (pageNum: number) => void;
+  private onManualNavigation?: () => void;
 
   private scrollEl = document.getElementById('reader-scroll')!;
   private containerEl = document.getElementById('pages-container')!;
@@ -99,6 +101,7 @@ export class ReaderController {
     this.resolveReflowBlocks = options.resolveReflowBlocks;
     this.isReflowPageInstant = options.isReflowPageInstant;
     this.onAfterReflowPage = options.onAfterReflowPage;
+    this.onManualNavigation = options.onManualNavigation;
 
     this.bindInteractions();
   }
@@ -221,6 +224,7 @@ export class ReaderController {
 
   async goToPage(page: number, direction: TurnDirection = 'none'): Promise<void> {
     if (this.numPages === 0) return;
+    this.onManualNavigation?.();
     const target = Math.max(1, Math.min(this.numPages, Math.round(page)));
 
     if (this.docKind === 'word') {
@@ -259,6 +263,7 @@ export class ReaderController {
 
   stepPage(delta: number): void {
     if (this.numPages === 0) return;
+    this.onManualNavigation?.();
     const direction: TurnDirection = delta > 0 ? 'next' : 'prev';
 
     if (this.docKind === 'word') {
@@ -334,6 +339,108 @@ export class ReaderController {
     await this.rebuildLayout(this.currentPage, 0, 'none');
   }
 
+  async getCurrentPageSpeakableBlocks(): Promise<Array<{ idx: number; text: string }>> {
+    if (this.numPages === 0) return [];
+    const activeLeaf = this.containerEl.querySelector<HTMLElement>('.reflow-leaf.active-leaf') ??
+      this.activeLeafEl;
+    if (activeLeaf) {
+      const domBlocks = Array.from(activeLeaf.querySelectorAll<HTMLElement>('[data-tts-idx]'));
+      if (domBlocks.length > 0) {
+        return domBlocks
+          .map((el) => ({
+            idx: Number(el.dataset.ttsIdx || 0),
+            text: (el.textContent || '').replace(/\s+/g, ' ').trim()
+          }))
+          .filter((item) => item.text.length > 0);
+      }
+    }
+
+    if (this.docKind === 'word') {
+      const leaf = this.currentLeaves[this.currentLeafIndex];
+      if (!leaf) return [];
+      return leaf.blocks
+        .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
+        .filter((item) => item.text.length > 0);
+    }
+
+    const data = await this.engine.extractPageFlowBlocks(this.currentPage, true);
+    return data.blocks
+      .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
+      .filter((item) => item.text.length > 0);
+  }
+
+  async getCurrentPagePlainText(): Promise<string> {
+    const blocks = await this.getCurrentPageSpeakableBlocks();
+    return blocks.map((b) => b.text).join('\n\n');
+  }
+
+  highlightTtsBlock(idx: number | null): void {
+    this.containerEl.querySelectorAll<HTMLElement>('.tts-speaking').forEach((el) => {
+      el.classList.remove('tts-speaking');
+    });
+    if (idx === null) return;
+    const scope =
+      this.activeLeafEl && this.activeLeafEl.isConnected ? this.activeLeafEl : this.containerEl;
+    const target = scope.querySelector<HTMLElement>(`[data-tts-idx="${idx}"]`);
+    target?.classList.add('tts-speaking');
+  }
+
+  async advanceOneStepForTts(): Promise<boolean> {
+    if (this.numPages === 0) return false;
+
+    if (this.docKind === 'word') {
+      const nextLeaf = this.currentLeafIndex + 1;
+      if (nextLeaf < this.numPages) {
+        this.renderWordLeaf(nextLeaf, 'next');
+        return true;
+      }
+      return false;
+    }
+
+    const settings = this.getSettings();
+    if (settings.readingEngine === 'reflow') {
+      if (this.currentLeafIndex + 1 < this.currentLeaves.length) {
+        await this.renderReflowPage(this.currentPage, this.currentLeafIndex + 1, 'next', true);
+        return true;
+      }
+      if (this.currentPage < this.numPages) {
+        await this.renderReflowPage(this.currentPage + 1, 0, 'next', true);
+        return true;
+      }
+      return false;
+    }
+
+    if (this.effectivePdfViewMode() === 'spread') {
+      const pair = this.getSpreadPages(this.currentPage);
+      const next = pair[pair.length - 1] + 1;
+      if (next >= 1 && next <= this.numPages) {
+        this.currentPage = next;
+        await this.rebuildLayout(next, 0, 'next');
+        return true;
+      }
+      return false;
+    }
+
+    if (this.currentPage < this.numPages) {
+      const next = this.currentPage + 1;
+      this.currentPage = next;
+      if (this.effectivePdfViewMode() === 'scroll') {
+        this.onPageChange(next, this.numPages, 0, 1);
+        const slot = this.slots.get(next);
+        if (slot) {
+          slot.sheet.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } else {
+          await this.rebuildLayout(next, 0, 'none');
+        }
+      } else {
+        await this.rebuildLayout(next, 0, 'next');
+      }
+      return true;
+    }
+
+    return false;
+  }
+
   private repaginateWordPreservingRatio(): void {
     const ratio = this.numPages > 1 ? this.currentLeafIndex / Math.max(1, this.numPages) : 0;
     const stage = this.ensureBookStage();
@@ -370,20 +477,24 @@ export class ReaderController {
       emptyBox.appendChild(p);
       body.appendChild(emptyBox);
     } else {
-      for (const block of leafData.blocks) {
+      for (let blockIdx = 0; blockIdx < leafData.blocks.length; blockIdx++) {
+        const block = leafData.blocks[blockIdx];
         if (block.kind === 'heading') {
           const h = document.createElement('h2');
           h.className = 'reflow-heading';
+          h.dataset.ttsIdx = String(blockIdx);
           h.textContent = block.text;
           body.appendChild(h);
         } else if (block.kind === 'subheading') {
           const h = document.createElement('h3');
           h.className = 'reflow-subheading';
+          h.dataset.ttsIdx = String(blockIdx);
           h.textContent = block.text;
           body.appendChild(h);
         } else {
           const p = document.createElement('p');
           p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
+          p.dataset.ttsIdx = String(blockIdx);
           p.textContent = block.text;
           body.appendChild(p);
         }
@@ -755,20 +866,24 @@ export class ReaderController {
       this.currentLeafIndex = targetLeafIdx;
       const chosenLeaf = leaves[targetLeafIdx];
 
-      for (const block of chosenLeaf.blocks) {
+      for (let blockIdx = 0; blockIdx < chosenLeaf.blocks.length; blockIdx++) {
+        const block = chosenLeaf.blocks[blockIdx];
         if (block.kind === 'heading') {
           const h = document.createElement('h2');
           h.className = 'reflow-heading';
+          h.dataset.ttsIdx = String(blockIdx);
           h.textContent = block.text;
           freshBody.appendChild(h);
         } else if (block.kind === 'subheading') {
           const h = document.createElement('h3');
           h.className = 'reflow-subheading';
+          h.dataset.ttsIdx = String(blockIdx);
           h.textContent = block.text;
           freshBody.appendChild(h);
         } else {
           const p = document.createElement('p');
           p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
+          p.dataset.ttsIdx = String(blockIdx);
           p.textContent = block.text;
           freshBody.appendChild(p);
         }

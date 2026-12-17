@@ -150,6 +150,33 @@
 
           <button
             type="button"
+            class="icon-btn reader-only book-reader-only desktop-only"
+            id="btn-ai-explain"
+            data-i18n-title="aiExplainBtnTitle"
+            data-i18n-aria="aiExplainBtnTitle"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Zm6.5 11l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn reader-only book-reader-only"
+            id="btn-tts-toggle"
+            data-i18n-title="ttsBtnTitle"
+            data-i18n-aria="ttsBtnTitle"
+            aria-pressed="false"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 10v4h4l5 4V6L8 10H4Zm12.5-1.5a5 5 0 0 1 0 7m2.8-9.5a8.5 8.5 0 0 1 0 12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
             class="icon-btn reader-only book-reader-only"
             id="btn-bookmark"
             data-i18n-title="markStoppedTitle"
@@ -402,6 +429,32 @@
           </button>
         </div>
 
+        <div class="appearance-section" id="ai-section" hidden>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-sheet-ai-explain"
+            data-i18n="aiExplainPageBtn"
+          >
+            Explicar esta página com IA
+          </button>
+        </div>
+
+        <div class="appearance-section" id="tts-section" hidden>
+          <span class="section-label" data-i18n="ttsSectionLabel">Leitura em Áudio (Voz)</span>
+          <label class="tts-voice-row">
+            <span data-i18n="ttsVoiceLabel">Voz</span>
+            <select id="tts-voice-select" class="tts-voice-select"></select>
+          </label>
+          <div class="tts-speed-row" id="tts-speed-chips">
+            <button type="button" class="preset-chip" data-tts-rate="0.85">0.85x</button>
+            <button type="button" class="preset-chip" data-tts-rate="1">1.0x</button>
+            <button type="button" class="preset-chip" data-tts-rate="1.25">1.25x</button>
+            <button type="button" class="preset-chip" data-tts-rate="1.5">1.5x</button>
+            <button type="button" class="preset-chip" data-tts-rate="1.75">1.75x</button>
+          </div>
+        </div>
+
         <div class="appearance-section" id="translate-section" hidden>
           <span class="section-label" data-i18n="sectionTranslate">Tradução Local (EN → PT-BR)</span>
           <p class="translate-hint" data-i18n="translateHint">
@@ -608,6 +661,97 @@
 
       <!-- Toast Notification -->
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+
+      <!-- Selection Quick Explain Pill -->
+      <button
+        type="button"
+        class="floating-action-pill"
+        id="selection-explain-pill"
+        data-i18n="aiExplainSelectionBtn"
+        hidden
+      >
+        Explicar trecho
+      </button>
+
+      <!-- Compact Audio Playback Bar -->
+      <div class="tts-mini-bar" id="tts-mini-bar" hidden>
+        <button type="button" class="tts-bar-btn primary" id="btn-tts-bar-play">
+          <span id="tts-bar-play-label" data-i18n="ttsPauseBtn">Pausar</span>
+        </button>
+        <button type="button" class="tts-bar-btn" id="btn-tts-bar-rate">1.0x</button>
+        <button type="button" class="tts-bar-btn" id="btn-tts-bar-stop" data-i18n="ttsStopBtn">Parar</button>
+      </div>
+
+      <!-- AI Passage Explainer Sheet / Popover -->
+      <div class="sheet-backdrop" id="ai-backdrop" hidden></div>
+      <section class="ai-explain-panel" id="ai-explain-panel" role="dialog" aria-modal="true" hidden>
+        <div class="appearance-header">
+          <div>
+            <h3 data-i18n="aiPanelTitle">Explicar com IA</h3>
+            <p data-i18n="aiPanelSubtitle">Explicação clara sem sair da leitura</p>
+          </div>
+          <div class="ai-header-actions">
+            <button
+              type="button"
+              class="icon-btn small"
+              id="btn-ai-key-toggle"
+              data-i18n-title="aiKeyConfigTitle"
+              data-i18n-aria="aiKeyConfigTitle"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="8" cy="14" r="4" fill="none" stroke="currentColor" stroke-width="1.8" />
+                <path d="M11 11l8-8m-3 3l2 2m-4-4l2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+              </svg>
+            </button>
+            <button type="button" class="icon-btn small" id="btn-ai-close" data-i18n-aria="closeLabel">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+
+        <blockquote class="ai-excerpt-quote" id="ai-excerpt-quote"></blockquote>
+
+        <div class="ai-mode-row" id="ai-mode-chips">
+          <button type="button" class="seg-btn active" data-ai-mode="explain" data-i18n="aiModeExplain">Explicar</button>
+          <button type="button" class="seg-btn" data-ai-mode="simplify" data-i18n="aiModeSimplify">Simplificar</button>
+          <button type="button" class="seg-btn" data-ai-mode="summary" data-i18n="aiModeSummary">Resumir</button>
+        </div>
+
+        <div class="ai-key-box" id="ai-key-box" hidden>
+          <p class="drive-hint" data-i18n="aiNeedKeyHint"></p>
+          <div class="ai-key-input-row">
+            <input
+              type="password"
+              id="input-ai-key"
+              data-i18n-placeholder="aiKeyPlaceholder"
+              data-i18n-aria="aiKeyLabel"
+              autocomplete="off"
+            />
+            <button type="button" class="secondary-btn small" id="btn-ai-key-save" data-i18n="aiKeySaveBtn">
+              Salvar chave
+            </button>
+          </div>
+        </div>
+
+        <div class="ai-answer-box" id="ai-answer-box"></div>
+
+        <div class="ai-answer-actions" id="ai-answer-actions" hidden>
+          <button type="button" class="secondary-btn small" id="btn-ai-listen" data-i18n="aiListenBtn">Ouvir</button>
+          <button type="button" class="secondary-btn small" id="btn-ai-copy" data-i18n="aiCopyBtn">Copiar</button>
+        </div>
+
+        <form class="ai-question-form" id="ai-question-form">
+          <input
+            type="text"
+            id="input-ai-question"
+            data-i18n-placeholder="aiQuestionPlaceholder"
+            data-i18n-aria="aiQuestionPlaceholder"
+          />
+          <button type="submit" class="cta-btn small" id="btn-ai-ask" data-i18n="aiAskBtn">Perguntar</button>
+        </form>
+      </section>
 
       <!-- Matte Kindle Anti-Glare Optical Veil -->
       <div class="anti-glare-veil" id="anti-glare-veil" aria-hidden="true"></div>

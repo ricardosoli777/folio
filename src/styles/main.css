@@ -2965,6 +2965,238 @@ html[data-dark='false'] .reflow-leaf-body {
   transition: background-color 0.15s ease;
 }
 
+/* ---------- Text-to-Speech Audio Reader & AI Passage Explainer ---------- */
+.tts-speaking {
+  background: rgba(130, 70, 35, 0.13);
+  border-radius: 6px;
+  padding: 2px 6px;
+  margin-left: -6px;
+  margin-right: -6px;
+  transition: background-color 0.2s ease;
+}
+
+html[data-dark='true'] .tts-speaking {
+  background: rgba(200, 146, 99, 0.16);
+}
+
+#btn-tts-toggle.is-playing {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.tts-voice-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12.5px;
+  color: var(--ui-muted);
+}
+
+.tts-voice-select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border);
+  background: var(--paper-bg);
+  color: var(--ui-text);
+  font-size: 12.5px;
+}
+
+.tts-speed-row {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 5px;
+}
+
+.tts-mini-bar {
+  position: fixed;
+  left: 50%;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 48;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 999px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(12px);
+}
+
+.tts-bar-btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background: var(--paper-bg);
+  color: var(--ui-text);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.tts-bar-btn.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.floating-action-pill {
+  position: fixed;
+  left: 50%;
+  bottom: calc(22px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 49;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 13.5px;
+  font-weight: 700;
+  box-shadow: var(--shadow-float);
+}
+
+.ai-explain-panel {
+  position: fixed;
+  top: calc(var(--topbar-height) + env(safe-area-inset-top) + 8px);
+  right: 14px;
+  width: min(410px, calc(100vw - 28px));
+  max-height: calc(100dvh - 86px);
+  overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  z-index: 62;
+  background: var(--paper-bg);
+  border: 1px solid var(--ui-border);
+  border-radius: 18px;
+  box-shadow: var(--shadow-float);
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ai-explain-panel::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ai-excerpt-quote {
+  margin: 0;
+  padding: 9px 12px;
+  border-left: 3px solid var(--accent);
+  background: var(--ui-surface);
+  border-radius: 0 10px 10px 0;
+  font-family: var(--reading-font);
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ui-muted);
+  max-height: 92px;
+  overflow: hidden;
+}
+
+.ai-mode-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+}
+
+.ai-key-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+}
+
+.ai-key-input-row {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-key-input-row input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--ui-border);
+  background: var(--paper-bg);
+  font-size: 12.5px;
+}
+
+.ai-answer-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--ui-bg);
+  border: 1px solid var(--ui-border);
+  font-family: var(--reading-font);
+  font-size: 15px;
+  line-height: 1.62;
+  color: var(--ui-text);
+  min-height: 54px;
+}
+
+.ai-answer-box p {
+  margin: 0 0 0.7em;
+}
+
+.ai-answer-box p:last-child {
+  margin-bottom: 0;
+}
+
+.ai-loading-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-family: var(--font-ui);
+  font-size: 13.5px;
+  color: var(--ui-muted);
+}
+
+.ai-answer-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.ai-question-form {
+  display: flex;
+  gap: 6px;
+}
+
+.ai-question-form input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  font-size: 13px;
+}
+
+.cta-btn.small {
+  min-height: 38px;
+  padding: 0 14px;
+  font-size: 13px;
+}
+
 /* ---------- Responsive Mobile Adjustments (< 640px) ---------- */
 @media (max-width: 760px) {
   .shelf-toolbar {
@@ -3014,19 +3246,19 @@ html[data-dark='false'] .reflow-leaf-body {
   }
 
   body.reading-mode .topbar-right {
-    gap: 4px;
+    gap: 3px;
   }
 
   body.reading-mode .back-library-btn {
-    height: 34px;
-    padding: 0 9px 0 6px;
-    font-size: 12px;
+    height: 32px;
+    padding: 0 7px 0 5px;
+    font-size: 11.5px;
   }
 
   body.reading-mode .page-pill-btn {
-    height: 34px;
-    padding: 0 8px;
-    font-size: 12px;
+    height: 32px;
+    padding: 0 7px;
+    font-size: 11.5px;
   }
 
   .shared-install-pill {
@@ -3037,20 +3269,20 @@ html[data-dark='false'] .reflow-leaf-body {
   }
 
   body.reading-mode .text-size-quick-btn {
-    min-width: 32px;
-    height: 34px;
-    padding: 0 6px;
-    font-size: 12.5px;
+    min-width: 30px;
+    height: 32px;
+    padding: 0 5px;
+    font-size: 12px;
   }
 
   body.reading-mode .icon-btn {
-    width: 34px;
-    height: 34px;
+    width: 31px;
+    height: 32px;
   }
 
   body.reading-mode .paper-pill-btn {
-    width: 34px;
-    height: 34px;
+    width: 31px;
+    height: 32px;
   }
 
   /* Spacious icon pills on mobile so NOTHING is squished */
@@ -3152,7 +3384,8 @@ html[data-dark='false'] .reflow-leaf-body {
   }
 
   /* Bottom Sheet on Mobile */
-  .appearance-panel {
+  .appearance-panel,
+  .ai-explain-panel {
     top: auto;
     left: 0;
     right: 0;

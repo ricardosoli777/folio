@@ -12,6 +12,13 @@ import '@fontsource/atkinson-hyperlegible/latin-700.css';
 import '@fontsource/atkinson-hyperlegible/latin-400-italic.css';
 import './styles/main.css';
 
+import {
+  ExplainApiError,
+  getSavedOpenAiKey,
+  requestPassageExplanation,
+  saveOpenAiKey,
+  type ExplainMode
+} from './aiExplain';
 import { inspectExcelMetadata, renderExcelViewer } from './docEngines/excelEngine';
 import { extractWordDocument } from './docEngines/wordEngine';
 import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
@@ -27,6 +34,7 @@ import {
   type LocalTranslationSession,
   type TranslationPriority
 } from './translator';
+import { TtsReaderController, type TtsState } from './ttsReader';
 import {
   buildBookId,
   deleteArchivedBook,
@@ -89,6 +97,7 @@ class FolioApp {
   private reader: ReaderController;
   private sidebar: SidebarController;
   private search: SearchController;
+  private tts: TtsReaderController;
 
   private activeBookId: string | null = null;
   private activeBookName = '';
@@ -104,6 +113,12 @@ class FolioApp {
   private livePrefetchTimer: number | null = null;
   private sharedOnlyMode = false;
   private sharedRecord: StoredBook | null = null;
+  private aiCurrentPassage = '';
+  private aiCurrentMode: ExplainMode = 'explain';
+  private aiCurrentAnswer = '';
+  private aiAbort: AbortController | null = null;
+  private selectionDebounceTimer: number | null = null;
+  private pendingSelectionText = '';
 
   private activeFilter: ShelfFilter = 'all';
   private libraryQuery = '';
@@ -169,6 +184,30 @@ class FolioApp {
     'btn-sheet-shared-install'
   ) as HTMLButtonElement;
 
+  // TTS & AI Explain DOM references
+  private btnTtsToggle = document.getElementById('btn-tts-toggle') as HTMLButtonElement;
+  private ttsMiniBar = document.getElementById('tts-mini-bar')!;
+  private btnTtsBarPlay = document.getElementById('btn-tts-bar-play')!;
+  private ttsBarPlayLabel = document.getElementById('tts-bar-play-label')!;
+  private btnTtsBarRate = document.getElementById('btn-tts-bar-rate')!;
+  private btnTtsBarStop = document.getElementById('btn-tts-bar-stop')!;
+  private ttsVoiceSelect = document.getElementById('tts-voice-select') as HTMLSelectElement;
+
+  private btnAiExplain = document.getElementById('btn-ai-explain') as HTMLButtonElement;
+  private btnSheetAiExplain = document.getElementById('btn-sheet-ai-explain') as HTMLButtonElement;
+  private selectionExplainPill = document.getElementById(
+    'selection-explain-pill'
+  ) as HTMLButtonElement;
+  private aiBackdrop = document.getElementById('ai-backdrop')!;
+  private aiPanel = document.getElementById('ai-explain-panel')!;
+  private aiExcerptQuote = document.getElementById('ai-excerpt-quote')!;
+  private aiKeyBox = document.getElementById('ai-key-box')!;
+  private inputAiKey = document.getElementById('input-ai-key') as HTMLInputElement;
+  private aiAnswerBox = document.getElementById('ai-answer-box')!;
+  private aiAnswerActions = document.getElementById('ai-answer-actions')!;
+  private aiQuestionForm = document.getElementById('ai-question-form') as HTMLFormElement;
+  private inputAiQuestion = document.getElementById('input-ai-question') as HTMLInputElement;
+
   constructor() {
     this.purgeLegacyLiveTranslateCache();
     applyStaticTranslations();
@@ -213,10 +252,22 @@ class FolioApp {
       isReflowPageInstant: (pageNum) => this.isLiveReflowPageInstant(pageNum),
       resolveReflowBlocks: (pageNum, blocks, signal) =>
         this.resolveLiveReflowBlocks(pageNum, blocks, signal),
-      onAfterReflowPage: (pageNum) => this.prefetchNextTranslatedPage(pageNum)
+      onAfterReflowPage: (pageNum) => this.prefetchNextTranslatedPage(pageNum),
+      onManualNavigation: () => this.tts.stop()
+    });
+
+    this.tts = new TtsReaderController({
+      onStateChange: (state) => this.syncTtsUi(state),
+      onHighlight: (blockIdx) => this.reader.highlightTtsBlock(blockIdx),
+      onVoicesChanged: () => this.populateTtsVoices(),
+      onEmpty: () => this.showToast(t('ttsEmptyToast')),
+      onEndOfBook: () => this.showToast(t('ttsEndedToast')),
+      onError: () => this.showToast(t('ttsUnsupportedToast'))
     });
 
     this.bindGlobalEvents();
+    this.syncTtsUi('idle');
+    this.populateTtsVoices();
     this.syncDriveUi();
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
@@ -288,6 +339,112 @@ class FolioApp {
 
     this.btnSheetSharedInstall.addEventListener('click', () => {
       void this.triggerInstallAppFlow();
+    });
+
+    // Text-to-Speech Audio Reader
+    const toggleTtsPlayback = () => {
+      void this.tts.togglePlayPause(
+        () => this.reader.getCurrentPageSpeakableBlocks(),
+        () => this.reader.advanceOneStepForTts()
+      );
+    };
+    this.btnTtsToggle.addEventListener('click', toggleTtsPlayback);
+    this.btnTtsBarPlay.addEventListener('click', toggleTtsPlayback);
+    this.btnTtsBarStop.addEventListener('click', () => this.tts.stop());
+    this.btnTtsBarRate.addEventListener('click', () => {
+      const next = this.tts.cycleRate();
+      this.syncTtsSpeedChips(next);
+      this.btnTtsBarRate.textContent = `${next}x`;
+    });
+
+    this.ttsVoiceSelect.addEventListener('change', () => {
+      this.tts.setVoice(this.ttsVoiceSelect.value);
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-rate]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const rate = Number(btn.dataset.ttsRate);
+        if (Number.isFinite(rate)) {
+          this.tts.setRate(rate);
+          this.syncTtsSpeedChips(rate);
+          this.btnTtsBarRate.textContent = `${rate}x`;
+        }
+      });
+    });
+
+    // AI Passage Explainer
+    this.btnAiExplain.addEventListener('click', () => {
+      void this.openAiExplainForSelectionOrPage(false);
+    });
+    this.btnSheetAiExplain.addEventListener('click', () => {
+      this.appearance.close();
+      void this.openAiExplainForSelectionOrPage(false);
+    });
+    this.selectionExplainPill.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.selectionExplainPill.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const passage = this.pendingSelectionText;
+      this.hideSelectionExplainPill();
+      if (passage) {
+        void this.openAiExplainPanel(passage);
+      }
+    });
+
+    document.getElementById('btn-ai-close')!.addEventListener('click', () => {
+      this.closeAiExplainPanel();
+    });
+    this.aiBackdrop.addEventListener('click', () => this.closeAiExplainPanel());
+
+    document.getElementById('btn-ai-key-toggle')!.addEventListener('click', () => {
+      this.aiKeyBox.hidden = !this.aiKeyBox.hidden;
+      if (!this.aiKeyBox.hidden) {
+        this.inputAiKey.value = getSavedOpenAiKey();
+        this.inputAiKey.focus();
+      }
+    });
+
+    document.getElementById('btn-ai-key-save')!.addEventListener('click', () => {
+      saveOpenAiKey(this.inputAiKey.value);
+      this.aiKeyBox.hidden = true;
+      this.showToast(t('aiKeySavedToast'));
+      if (this.aiCurrentPassage) {
+        void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
+      }
+    });
+
+    document.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const mode = btn.dataset.aiMode as ExplainMode;
+        if (!mode || !this.aiCurrentPassage) return;
+        this.setActiveAiModeChip(mode);
+        void this.runAiExplanation(mode);
+      });
+    });
+
+    this.aiQuestionForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const q = this.inputAiQuestion.value.trim();
+      if (!q || !this.aiCurrentPassage) return;
+      this.setActiveAiModeChip('explain');
+      void this.runAiExplanation('ask', q);
+    });
+
+    document.getElementById('btn-ai-copy')!.addEventListener('click', () => {
+      if (!this.aiCurrentAnswer) return;
+      void navigator.clipboard
+        .writeText(this.aiCurrentAnswer)
+        .then(() => this.showToast(t('aiCopiedToast')))
+        .catch(() => undefined);
+    });
+
+    document.getElementById('btn-ai-listen')!.addEventListener('click', () => {
+      if (!this.aiCurrentAnswer) return;
+      void this.tts.speakStandaloneText(this.aiCurrentAnswer);
+    });
+
+    document.addEventListener('selectionchange', () => {
+      this.scheduleSelectionCheck();
     });
 
     this.btnTranslatePt.addEventListener('click', () => {
@@ -465,6 +622,8 @@ class FolioApp {
         closeDriveModal();
       } else if (!this.installModal.hidden) {
         closeInstall();
+      } else if (!this.aiPanel.hidden) {
+        this.closeAiExplainPanel();
       } else if (this.appearance.isOpen()) {
         this.appearance.close();
       } else if (this.search.isOpen()) {
@@ -742,6 +901,9 @@ class FolioApp {
       this.activeBookFormat = format;
       this.activeDriveFileId = ephemeral ? undefined : record.driveFileId;
       this.cancelLivePrefetch();
+      this.tts.stop();
+      this.closeAiExplainPanel();
+      this.hideSelectionExplainPill();
       this.liveTranslateEnabled = false;
       this.toggleLiveTranslate.checked = false;
       if (!ephemeral) {
@@ -1114,6 +1276,9 @@ class FolioApp {
   private closeBookToLibrary(): void {
     this.translateAbort?.abort();
     this.cancelLivePrefetch();
+    this.tts.stop();
+    this.closeAiExplainPanel();
+    this.hideSelectionExplainPill();
     this.liveTranslateEnabled = false;
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
@@ -1143,6 +1308,216 @@ class FolioApp {
 
     this.appearanceBtnLabel.textContent = t('paperButton');
     void this.refreshLibrary();
+  }
+
+  private syncTtsUi(state: TtsState): void {
+    const isPlaying = state === 'playing';
+    const isActive = state !== 'idle';
+
+    this.btnTtsToggle.classList.toggle('is-playing', isPlaying);
+    this.btnTtsToggle.setAttribute('aria-pressed', String(isPlaying));
+    this.ttsMiniBar.hidden = !isActive;
+    this.ttsBarPlayLabel.textContent = isPlaying ? t('ttsPauseBtn') : t('ttsPlayBtn');
+    this.btnTtsBarRate.textContent = `${this.tts.rate}x`;
+    this.syncTtsSpeedChips(this.tts.rate);
+  }
+
+  private syncTtsSpeedChips(rate: number): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-rate]').forEach((btn) => {
+      const val = Number(btn.dataset.ttsRate);
+      btn.classList.toggle('active', Math.abs(val - rate) < 0.05);
+    });
+  }
+
+  private populateTtsVoices(): void {
+    if (!this.ttsVoiceSelect) return;
+    const voices = this.tts.listVoices(getLocale());
+    const current = this.tts.voiceURI;
+    this.ttsVoiceSelect.innerHTML = '';
+
+    const defaultOpt = document.createElement('option');
+    defaultOpt.value = '';
+    defaultOpt.textContent = t('ttsVoiceDefault');
+    this.ttsVoiceSelect.appendChild(defaultOpt);
+
+    for (const v of voices.slice(0, 28)) {
+      const opt = document.createElement('option');
+      opt.value = v.voiceURI;
+      opt.textContent = `${v.name} (${v.lang})`;
+      if (v.voiceURI === current) {
+        opt.selected = true;
+      }
+      this.ttsVoiceSelect.appendChild(opt);
+    }
+  }
+
+  private scheduleSelectionCheck(): void {
+    if (this.selectionDebounceTimer !== null) {
+      window.clearTimeout(this.selectionDebounceTimer);
+    }
+    this.selectionDebounceTimer = window.setTimeout(() => {
+      this.selectionDebounceTimer = null;
+      this.updateSelectionPillFromBrowser();
+    }, 180);
+  }
+
+  private updateSelectionPillFromBrowser(): void {
+    if (
+      !this.activeBookId ||
+      (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') ||
+      !this.aiPanel.hidden
+    ) {
+      this.hideSelectionExplainPill();
+      return;
+    }
+
+    const sel = window.getSelection();
+    if (!sel || sel.isCollapsed) {
+      this.hideSelectionExplainPill();
+      return;
+    }
+
+    const text = sel.toString().replace(/\s+/g, ' ').trim();
+    const anchor = sel.anchorNode;
+    const insideReader = Boolean(
+      anchor &&
+        this.readerScroll.contains(anchor.nodeType === 1 ? anchor : anchor.parentNode)
+    );
+
+    if (!insideReader || text.length < 8) {
+      this.hideSelectionExplainPill();
+      return;
+    }
+
+    this.pendingSelectionText = text.slice(0, 4500);
+    this.selectionExplainPill.hidden = false;
+  }
+
+  private hideSelectionExplainPill(): void {
+    this.pendingSelectionText = '';
+    this.selectionExplainPill.hidden = true;
+  }
+
+  private setActiveAiModeChip(mode: ExplainMode): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.aiMode === mode);
+    });
+  }
+
+  private async openAiExplainForSelectionOrPage(preferSelection: boolean): Promise<void> {
+    if (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') return;
+
+    const selText = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() || '';
+    if (selText.length >= 8) {
+      this.hideSelectionExplainPill();
+      await this.openAiExplainPanel(selText);
+      return;
+    }
+
+    if (preferSelection && this.pendingSelectionText.length >= 8) {
+      const passage = this.pendingSelectionText;
+      this.hideSelectionExplainPill();
+      await this.openAiExplainPanel(passage);
+      return;
+    }
+
+    const pageText = (await this.reader.getCurrentPagePlainText()).trim();
+    if (!pageText) {
+      this.showToast(t('aiEmptySelectionToast'));
+      return;
+    }
+    await this.openAiExplainPanel(pageText);
+  }
+
+  private async openAiExplainPanel(passage: string): Promise<void> {
+    this.aiCurrentPassage = passage.slice(0, 4500);
+    this.aiCurrentMode = 'explain';
+    this.aiCurrentAnswer = '';
+    this.inputAiQuestion.value = '';
+    this.setActiveAiModeChip('explain');
+
+    const preview =
+      this.aiCurrentPassage.length > 240
+        ? `${this.aiCurrentPassage.slice(0, 240).trim()}…`
+        : this.aiCurrentPassage;
+    this.aiExcerptQuote.textContent = preview;
+    this.aiKeyBox.hidden = true;
+    this.aiAnswerActions.hidden = true;
+
+    this.aiBackdrop.hidden = false;
+    this.aiPanel.hidden = false;
+
+    await this.runAiExplanation('explain');
+  }
+
+  private closeAiExplainPanel(): void {
+    this.aiAbort?.abort();
+    this.aiAbort = null;
+    this.aiBackdrop.hidden = true;
+    this.aiPanel.hidden = true;
+  }
+
+  private async runAiExplanation(mode: ExplainMode, question?: string): Promise<void> {
+    if (!this.aiCurrentPassage) return;
+
+    this.aiAbort?.abort();
+    const controller = new AbortController();
+    this.aiAbort = controller;
+    this.aiCurrentMode = mode;
+    this.aiCurrentAnswer = '';
+    this.aiAnswerActions.hidden = true;
+    this.aiAnswerBox.innerHTML = `<div class="ai-loading-row"><span class="reflow-translating-dot" aria-hidden="true"></span><span>${t('aiLoadingText')}</span></div>`;
+
+    try {
+      const result = await requestPassageExplanation({
+        passage: this.aiCurrentPassage,
+        mode,
+        question,
+        bookTitle: formatDisplayTitle(this.activeBookName),
+        locale: getLocale(),
+        signal: controller.signal
+      });
+
+      if (controller.signal.aborted) return;
+      this.aiCurrentAnswer = result.explanation;
+      this.renderAiAnswerText(result.explanation);
+      this.aiAnswerActions.hidden = false;
+      this.aiKeyBox.hidden = true;
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
+        this.aiKeyBox.hidden = false;
+        this.inputAiKey.value = getSavedOpenAiKey();
+        this.aiAnswerBox.textContent = t('aiNeedKeyHint');
+      } else if (err instanceof ExplainApiError && err.code === 'INVALID_API_KEY') {
+        this.aiKeyBox.hidden = false;
+        this.inputAiKey.value = getSavedOpenAiKey();
+        this.aiAnswerBox.textContent = t('aiInvalidKeyToast');
+      } else {
+        this.aiAnswerBox.textContent = t('aiErrorToast');
+      }
+    } finally {
+      if (this.aiAbort === controller) {
+        this.aiAbort = null;
+      }
+    }
+  }
+
+  private renderAiAnswerText(text: string): void {
+    this.aiAnswerBox.innerHTML = '';
+    const paragraphs = text
+      .split(/\n{2,}/)
+      .map((p) => p.trim())
+      .filter(Boolean);
+    if (paragraphs.length === 0) {
+      this.aiAnswerBox.textContent = text;
+      return;
+    }
+    for (const para of paragraphs) {
+      const p = document.createElement('p');
+      p.textContent = para;
+      this.aiAnswerBox.appendChild(p);
+    }
   }
 
   private queueDriveProgressSync(lastPage: number, markedPage: number | null): void {

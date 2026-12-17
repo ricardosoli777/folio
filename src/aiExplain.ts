@@ -1,0 +1,95 @@
+export type ExplainMode = 'explain' | 'simplify' | 'summary' | 'ask';
+
+const OPENAI_KEY_STORAGE = 'folio.openai.key.v1';
+
+export class ExplainApiError extends Error {
+  readonly code: 'MISSING_API_KEY' | 'INVALID_API_KEY' | 'NETWORK_ERROR' | 'EXPLAIN_FAILED';
+
+  constructor(code: 'MISSING_API_KEY' | 'INVALID_API_KEY' | 'NETWORK_ERROR' | 'EXPLAIN_FAILED') {
+    super(code);
+    this.code = code;
+  }
+}
+
+export function getSavedOpenAiKey(): string {
+  try {
+    return localStorage.getItem(OPENAI_KEY_STORAGE)?.trim() ?? '';
+  } catch {
+    return '';
+  }
+}
+
+export function saveOpenAiKey(key: string): void {
+  try {
+    const clean = key.trim();
+    if (clean) {
+      localStorage.setItem(OPENAI_KEY_STORAGE, clean);
+    } else {
+      localStorage.removeItem(OPENAI_KEY_STORAGE);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+export function clearOpenAiKey(): void {
+  saveOpenAiKey('');
+}
+
+export async function requestPassageExplanation(params: {
+  passage: string;
+  mode: ExplainMode;
+  question?: string;
+  bookTitle?: string;
+  locale: 'pt-BR' | 'en';
+  signal?: AbortSignal;
+}): Promise<{ explanation: string; model: string }> {
+  const userApiKey = getSavedOpenAiKey();
+
+  let res: Response;
+  try {
+    res = await fetch('./api/explain', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      signal: params.signal,
+      body: JSON.stringify({
+        passage: params.passage,
+        mode: params.mode,
+        question: params.question || undefined,
+        bookTitle: params.bookTitle || undefined,
+        locale: params.locale,
+        userApiKey: userApiKey || undefined
+      })
+    });
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') {
+      throw err;
+    }
+    throw new ExplainApiError('NETWORK_ERROR');
+  }
+
+  const data = (await res.json().catch(() => ({}))) as {
+    explanation?: string;
+    model?: string;
+    error?: string;
+  };
+
+  if (!res.ok) {
+    if (data.error === 'MISSING_API_KEY') {
+      throw new ExplainApiError('MISSING_API_KEY');
+    }
+    if (data.error === 'INVALID_API_KEY') {
+      throw new ExplainApiError('INVALID_API_KEY');
+    }
+    throw new ExplainApiError('EXPLAIN_FAILED');
+  }
+
+  if (!data.explanation) {
+    throw new ExplainApiError('EXPLAIN_FAILED');
+  }
+
+  return {
+    explanation: data.explanation,
+    model: data.model || 'gpt-6-luna'
+  };
+}

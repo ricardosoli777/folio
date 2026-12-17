@@ -1,14 +1,18 @@
 {
+  "id": "/",
   "name": "Folio — Leitor Offline de Documentos",
   "short_name": "Folio",
   "description": "Leitor offline em papel de livro para PDF, XML (NF-e), Word e Excel no celular e no PC.",
-  "start_url": "./",
-  "scope": "./",
+  "start_url": "/",
+  "scope": "/",
   "display": "standalone",
   "orientation": "any",
   "background_color": "#E7DEC9",
   "theme_color": "#E7DEC9",
   "lang": "pt-BR",
+  "launch_handler": {
+    "client_mode": ["focus-existing", "auto"]
+  },
   "icons": [
     {
       "src": "./icon-192.png",
@@ -31,11 +35,10 @@
   ],
   "file_handlers": [
     {
-      "action": "./",
+      "action": "/",
       "accept": {
         "application/pdf": [".pdf"],
         "application/xml": [".xml"],
-        "text/xml": [".xml"],
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
         "application/vnd.ms-excel": [".xls"],
@@ -44,7 +47,7 @@
     }
   ],
   "share_target": {
-    "action": "./share-target",
+    "action": "/share-target",
     "method": "POST",
     "enctype": "multipart/form-data",
     "params": {
