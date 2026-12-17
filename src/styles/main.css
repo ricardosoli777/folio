@@ -3417,20 +3417,26 @@ html[data-dark='true'] .tts-speaking {
     gap: 7px;
   }
 
+  body.reading-mode .topbar {
+    padding: env(safe-area-inset-top) 8px 0 8px;
+    gap: 4px;
+  }
+
   body.reading-mode .topbar-right {
-    gap: 3px;
+    gap: 2px;
   }
 
   body.reading-mode .back-library-btn {
     height: 32px;
-    padding: 0 7px 0 5px;
-    font-size: 11.5px;
+    padding: 0 6px 0 4px;
+    gap: 2px;
+    font-size: 11px;
   }
 
   body.reading-mode .page-pill-btn {
     height: 32px;
-    padding: 0 7px;
-    font-size: 11.5px;
+    padding: 0 5px;
+    font-size: 11px;
   }
 
   .shared-install-pill {
@@ -3441,19 +3447,24 @@ html[data-dark='true'] .tts-speaking {
   }
 
   body.reading-mode .text-size-quick-btn {
-    min-width: 30px;
+    min-width: 26px;
     height: 32px;
-    padding: 0 5px;
-    font-size: 12px;
+    padding: 0 4px;
+    font-size: 11.5px;
   }
 
   body.reading-mode .icon-btn {
-    width: 31px;
+    width: 29px;
     height: 32px;
   }
 
+  body.reading-mode .icon-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
   body.reading-mode .paper-pill-btn {
-    width: 31px;
+    width: 29px;
     height: 32px;
   }
 
@@ -3572,6 +3583,18 @@ html[data-dark='true'] .tts-speaking {
     left: 10px;
     right: 10px;
     width: auto;
+  }
+}
+
+@media (max-width: 380px) {
+  body.reading-mode .back-library-btn {
+    width: 30px;
+    padding: 0;
+    justify-content: center;
+  }
+
+  body.reading-mode .back-library-btn .back-lib-label {
+    display: none;
   }
 }
 
