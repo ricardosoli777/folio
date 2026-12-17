@@ -280,11 +280,25 @@ async function verifyGoogleEmail(accessToken: string): Promise<string | null> {
         Authorization: `Bearer ${accessToken}`
       }
     });
-    if (!res.ok) return null;
-    const data = (await res.json().catch(() => null)) as {
-      user?: { emailAddress?: unknown };
-    } | null;
-    const email = typeof data?.user?.emailAddress === 'string' ? data.user.emailAddress.trim().toLowerCase() : '';
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as {
+        user?: { emailAddress?: unknown };
+      } | null;
+      const email =
+        typeof data?.user?.emailAddress === 'string'
+          ? data.user.emailAddress.trim().toLowerCase()
+          : '';
+      if (email) return email;
+    }
+
+    const userInfoRes = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+    if (!userInfoRes.ok) return null;
+    const info = (await userInfoRes.json().catch(() => null)) as { email?: unknown } | null;
+    const email = typeof info?.email === 'string' ? info.email.trim().toLowerCase() : '';
     return email || null;
   } catch {
     return null;
@@ -385,7 +399,10 @@ export async function POST(request: Request): Promise<Response> {
       return jsonResponse({ error: 'MISSING_GOOGLE_TOKEN' }, 400);
     }
     const verifiedEmail = await verifyGoogleEmail(googleAccessToken);
-    if (!verifiedEmail || !cfg.allowedEmails.includes(verifiedEmail)) {
+    if (!verifiedEmail) {
+      return jsonResponse({ error: 'INVALID_GOOGLE_TOKEN' }, 401);
+    }
+    if (!cfg.allowedEmails.includes(verifiedEmail)) {
       return jsonResponse({ error: 'NOT_OWNER' }, 403);
     }
     const ownerSessionToken = await createOwnerSessionToken(verifiedEmail, cfg.secretMaterial);
@@ -406,14 +423,8 @@ export async function POST(request: Request): Promise<Response> {
   let mintedOwnerToken = '';
   let cookieHeaderToSet = '';
 
-  if (userKey) {
-    provider = userKey.startsWith('sk-or-') ? 'openrouter' : 'openai';
-    apiKey = userKey;
-  } else {
-    if (!cfg.primaryServerKey || cfg.allowedEmails.length === 0) {
-      return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
-    }
-
+  let ownerVerified = false;
+  if (cfg.primaryServerKey && cfg.allowedEmails.length > 0) {
     const cookieEmail = cookieToken
       ? await verifyOwnerSessionToken(cookieToken, cfg.allowedEmails, cfg.secretMaterial)
       : null;
@@ -423,20 +434,21 @@ export async function POST(request: Request): Promise<Response> {
         : null;
 
     if (cookieEmail) {
-      // Authenticated via HttpOnly cookie
+      ownerVerified = true;
     } else if (bodyEmail) {
+      ownerVerified = true;
       cookieHeaderToSet = buildOwnerCookieHeader(bodyOwnerToken);
     } else if (googleAccessToken) {
       const verifiedEmail = await verifyGoogleEmail(googleAccessToken);
-      if (!verifiedEmail || !cfg.allowedEmails.includes(verifiedEmail)) {
-        return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
+      if (verifiedEmail && cfg.allowedEmails.includes(verifiedEmail)) {
+        ownerVerified = true;
+        mintedOwnerToken = await createOwnerSessionToken(verifiedEmail, cfg.secretMaterial);
+        cookieHeaderToSet = buildOwnerCookieHeader(mintedOwnerToken);
       }
-      mintedOwnerToken = await createOwnerSessionToken(verifiedEmail, cfg.secretMaterial);
-      cookieHeaderToSet = buildOwnerCookieHeader(mintedOwnerToken);
-    } else {
-      return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
     }
+  }
 
+  if (ownerVerified) {
     if (cfg.serverOpenRouterKey) {
       provider = 'openrouter';
       apiKey = cfg.serverOpenRouterKey;
@@ -444,6 +456,11 @@ export async function POST(request: Request): Promise<Response> {
       provider = 'openai';
       apiKey = cfg.serverOpenAiKey;
     }
+  } else if (userKey) {
+    provider = userKey.startsWith('sk-or-') ? 'openrouter' : 'openai';
+    apiKey = userKey;
+  } else {
+    return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
   }
 
   const rawPassage = typeof body.passage === 'string' ? body.passage.trim() : '';

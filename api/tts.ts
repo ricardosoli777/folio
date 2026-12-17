@@ -16,6 +16,15 @@ const ALLOWED_EDGE_VOICES = new Set<string>([
   'en-US-BrianMultilingualNeural'
 ]);
 
+const EDGE_VOICE_FALLBACKS: Record<string, string[]> = {
+  'pt-BR-FranciscaNeural': ['pt-BR-ThalitaMultilingualNeural', 'pt-BR-AntonioNeural'],
+  'pt-BR-AntonioNeural': ['pt-BR-FranciscaNeural', 'pt-BR-ThalitaMultilingualNeural'],
+  'pt-BR-ThalitaMultilingualNeural': ['pt-BR-FranciscaNeural', 'pt-BR-AntonioNeural'],
+  'en-US-AndrewMultilingualNeural': ['en-US-BrianMultilingualNeural', 'en-US-AvaMultilingualNeural'],
+  'en-US-AvaMultilingualNeural': ['en-US-BrianMultilingualNeural'],
+  'en-US-BrianMultilingualNeural': ['en-US-AvaMultilingualNeural']
+};
+
 const ALLOWED_OPENAI_VOICES = new Set<string>([
   'coral',
   'nova',
@@ -61,8 +70,8 @@ function concatUint8Arrays(chunks: Uint8Array[]): Uint8Array {
 async function synthesizeWithEdgeTts(text: string, voice: string): Promise<Uint8Array> {
   const safeText = escapeXmlForSsml(text);
   const tts = new MsEdgeTTS({
-    connectionTimeoutMs: 10000,
-    synthesisTimeoutMs: 25000
+    connectionTimeoutMs: 5500,
+    synthesisTimeoutMs: 12000
   });
 
   try {
@@ -191,10 +200,21 @@ export async function POST(request: Request): Promise<Response> {
     ? requestedVoice
     : 'pt-BR-FranciscaNeural';
 
+  const fallbacks = EDGE_VOICE_FALLBACKS[edgeVoice] ?? [];
+  const candidateVoices =
+    edgeVoice === 'en-US-AndrewMultilingualNeural'
+      ? ['en-US-BrianMultilingualNeural', 'en-US-AvaMultilingualNeural', 'en-US-AndrewMultilingualNeural']
+      : Array.from(new Set([edgeVoice, ...fallbacks]));
+  const attemptVoices =
+    candidateVoices.length >= 3
+      ? candidateVoices.slice(0, 3)
+      : [edgeVoice, ...candidateVoices].slice(0, 3);
+
   let lastErr: unknown = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
+  for (let attempt = 0; attempt < attemptVoices.length; attempt++) {
+    const candidateVoice = attemptVoices[attempt];
     try {
-      const audioBytes = await synthesizeWithEdgeTts(text, edgeVoice);
+      const audioBytes = await synthesizeWithEdgeTts(text, candidateVoice);
       if (audioBytes.byteLength >= 64) {
         const bodyCopy = new Uint8Array(audioBytes.byteLength);
         bodyCopy.set(audioBytes);
@@ -203,7 +223,8 @@ export async function POST(request: Request): Promise<Response> {
           headers: {
             'Content-Type': 'audio/mpeg',
             'Cache-Control': 'no-store',
-            'X-Tts-Provider': 'edge'
+            'X-Tts-Provider': 'edge',
+            'X-Tts-Voice': candidateVoice
           }
         });
       }
@@ -211,8 +232,8 @@ export async function POST(request: Request): Promise<Response> {
     } catch (err) {
       lastErr = err;
     }
-    if (attempt === 0) {
-      await new Promise((r) => setTimeout(r, 150));
+    if (attempt < attemptVoices.length - 1) {
+      await new Promise((r) => setTimeout(r, attempt === 0 ? 200 : 450));
     }
   }
 

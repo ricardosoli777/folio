@@ -553,13 +553,29 @@ class FolioApp {
           const promptMode = this.driveSync.isConnected() ? 'consent' : '';
           await this.driveSync.connect(promptMode);
           const googleToken = this.driveSync.getAccessToken();
-          if (googleToken) {
-            await activateOwnerSession(googleToken);
-          }
+          const status = googleToken ? await activateOwnerSession(googleToken) : 'error';
           this.syncDriveUi();
-          this.aiKeyBox.hidden = true;
-          if (this.aiCurrentPassage) {
-            void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
+
+          if (status === 'ok') {
+            this.showToast(t('aiOwnerUnlockedToast'));
+            this.aiKeyBox.hidden = true;
+            if (this.aiCurrentPassage) {
+              const pendingQ = this.inputAiQuestion.value.trim();
+              if (pendingQ) {
+                const speakReply = this.aiQuestionWasDictated;
+                this.aiQuestionWasDictated = false;
+                this.inputAiQuestion.value = '';
+                this.setActiveAiModeChip('explain');
+                void this.runAiExplanation('ask', pendingQ, speakReply);
+              } else {
+                void this.runAiExplanation(this.aiCurrentMode);
+              }
+            }
+          } else if (status === 'not_owner') {
+            this.showToast(t('aiOwnerNotAllowedToast'));
+            this.aiKeyBox.hidden = false;
+          } else {
+            this.showToast(t('driveErrorToast'));
           }
         } catch {
           this.syncDriveUi();
@@ -1947,12 +1963,20 @@ class FolioApp {
       if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
         this.aiKeyBox.hidden = false;
         this.inputAiKey.value = await getSavedOpenAiKey();
-        if (isAsk) this.inputAiQuestion.value = cleanQuestion;
+        if (isAsk) {
+          this.inputAiQuestion.value = cleanQuestion;
+          this.showToast(t('aiNeedAuthToSendToast'));
+          this.aiKeyBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
         this.renderAiConversation(false, t('aiNeedKeyHint'));
       } else if (err instanceof ExplainApiError && err.code === 'INVALID_API_KEY') {
         this.aiKeyBox.hidden = false;
         this.inputAiKey.value = await getSavedOpenAiKey();
-        if (isAsk) this.inputAiQuestion.value = cleanQuestion;
+        if (isAsk) {
+          this.inputAiQuestion.value = cleanQuestion;
+          this.showToast(t('aiNeedAuthToSendToast'));
+          this.aiKeyBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        }
         this.renderAiConversation(false, t('aiInvalidKeyToast'));
       } else {
         this.renderAiConversation(false, t('aiErrorToast'));

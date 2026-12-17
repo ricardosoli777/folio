@@ -87,9 +87,11 @@ export async function clearOwnerSession(): Promise<void> {
   }
 }
 
-export async function activateOwnerSession(googleAccessToken: string): Promise<boolean> {
+export async function activateOwnerSession(
+  googleAccessToken: string
+): Promise<'ok' | 'not_owner' | 'error'> {
   const tok = googleAccessToken.trim();
-  if (!tok) return false;
+  if (!tok) return 'error';
   try {
     const res = await fetch('./api/explain', {
       method: 'POST',
@@ -100,7 +102,8 @@ export async function activateOwnerSession(googleAccessToken: string): Promise<b
         googleAccessToken: tok
       })
     });
-    if (!res.ok) return false;
+    if (res.status === 403) return 'not_owner';
+    if (!res.ok) return 'error';
     const data = (await res.json().catch(() => ({}))) as {
       ok?: string;
       ownerSessionToken?: string;
@@ -108,9 +111,9 @@ export async function activateOwnerSession(googleAccessToken: string): Promise<b
     if (data.ownerSessionToken) {
       await saveOwnerSession(data.ownerSessionToken);
     }
-    return data.ok === 'true';
+    return data.ok === 'true' ? 'ok' : 'error';
   } catch {
-    return false;
+    return 'error';
   }
 }
 

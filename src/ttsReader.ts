@@ -86,12 +86,6 @@ export const EDGE_NEURAL_VOICES: readonly TtsVoiceOption[] = [
     provider: 'edge'
   },
   {
-    voiceURI: 'edge:en-US-AndrewMultilingualNeural',
-    name: 'Andrew (EN/PT · Male)',
-    lang: 'en-US',
-    provider: 'edge'
-  },
-  {
     voiceURI: 'edge:en-US-AvaMultilingualNeural',
     name: 'Ava (EN/PT · Female)',
     lang: 'en-US',
@@ -225,12 +219,20 @@ function loadTtsPrefs(): TtsPrefs {
         ? parsed.rate
         : 1.0;
     const rawVoice = typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '';
-    const voiceURI = isPrefixedVoiceUri(rawVoice) ? rawVoice : '';
+    const migratedVoice =
+      rawVoice === 'edge:en-US-AndrewMultilingualNeural'
+        ? 'edge:en-US-AvaMultilingualNeural'
+        : rawVoice;
+    const voiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
     const openAiEnabled = Boolean(parsed.openAiEnabled) && voiceURI.startsWith('openai:');
-    const lastEdgeVoiceURI =
+    const rawLastEdge =
       typeof parsed.lastEdgeVoiceURI === 'string' && parsed.lastEdgeVoiceURI.startsWith('edge:')
         ? parsed.lastEdgeVoiceURI
         : '';
+    const lastEdgeVoiceURI =
+      rawLastEdge === 'edge:en-US-AndrewMultilingualNeural'
+        ? 'edge:en-US-AvaMultilingualNeural'
+        : rawLastEdge;
     const lastOpenAiVoiceURI =
       typeof parsed.lastOpenAiVoiceURI === 'string' &&
       parsed.lastOpenAiVoiceURI.startsWith('openai:')
@@ -315,6 +317,7 @@ export class TtsReaderController {
   private audioAbort: AbortController | null = null;
   private prefetchMap = new Map<number, Promise<string>>();
   private resolvedUrls = new Map<number, string>();
+  private chunkErrorRetries = new Map<number, number>();
   private crossPageCache = new Map<string, { url?: string; promise: Promise<string> }>();
   private activeObjectUrls = new Set<string>();
   private sessionForcedProvider: TtsProvider | null = null;
@@ -396,7 +399,7 @@ export class TtsReaderController {
 
     const voiceId =
       provider === 'edge' && !baseVoiceId.startsWith('en-')
-        ? 'en-US-AndrewMultilingualNeural'
+        ? 'en-US-AvaMultilingualNeural'
         : baseVoiceId;
     return { voiceId, targetLang: 'en-US' };
   }
@@ -404,7 +407,7 @@ export class TtsReaderController {
   getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
     const lang = (preferredLangPrefix || document.documentElement.lang || 'pt-BR').toLowerCase();
     return lang.startsWith('en')
-      ? 'edge:en-US-AndrewMultilingualNeural'
+      ? 'edge:en-US-AvaMultilingualNeural'
       : 'edge:pt-BR-FranciscaNeural';
   }
 
@@ -757,6 +760,7 @@ export class TtsReaderController {
     this.audioAbort = null;
     this.prefetchMap.clear();
     this.resolvedUrls.clear();
+    this.chunkErrorRetries.clear();
     for (const url of this.activeObjectUrls) {
       try {
         URL.revokeObjectURL(url);
@@ -921,34 +925,64 @@ export class TtsReaderController {
       throw new DOMException('Aborted', 'AbortError');
     }
 
-    const res = await fetch('./api/tts', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        text: textToSpeak || text,
-        provider,
-        voice: voiceId,
-        userApiKey: userApiKey || undefined
-      })
-    });
+    const retryDelays = [350, 850];
+    let lastError: unknown = null;
 
-    if (!res.ok) {
-      const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
-      throw new TtsApiError(res.status, errPayload.error || 'TTS_HTTP_ERROR');
+    for (let attempt = 0; attempt <= retryDelays.length; attempt++) {
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+
+      try {
+        const res = await fetch('./api/tts', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal,
+          body: JSON.stringify({
+            text: textToSpeak || text,
+            provider,
+            voice: voiceId,
+            userApiKey: userApiKey || undefined
+          })
+        });
+
+        if (!res.ok) {
+          const errPayload = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new TtsApiError(res.status, errPayload.error || 'TTS_HTTP_ERROR');
+        }
+
+        const blob = await res.blob();
+        if (blob.size < 64) {
+          throw new TtsApiError(502, 'EMPTY_AUDIO');
+        }
+
+        const url = URL.createObjectURL(blob);
+        if (signal?.aborted) {
+          URL.revokeObjectURL(url);
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return url;
+      } catch (err) {
+        lastError = err;
+        if ((err as { name?: string })?.name === 'AbortError' || signal?.aborted) {
+          throw err;
+        }
+        if (err instanceof TtsApiError) {
+          const isTransientHttp =
+            err.status === 429 || err.status === 502 || err.status === 503 || err.status === 504;
+          if (!isTransientHttp) {
+            throw err;
+          }
+        }
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (isOffline || attempt >= retryDelays.length) {
+          throw err;
+        }
+        await new Promise((resolve) => setTimeout(resolve, retryDelays[attempt]));
+      }
     }
 
-    const blob = await res.blob();
-    if (blob.size < 64) {
-      throw new TtsApiError(502, 'EMPTY_AUDIO');
-    }
-
-    const url = URL.createObjectURL(blob);
-    if (signal?.aborted) {
-      URL.revokeObjectURL(url);
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    return url;
+    throw lastError instanceof Error ? lastError : new TtsApiError(502, 'TTS_HTTP_ERROR');
   }
 
   private async fetchNeuralAudioUrl(
@@ -1230,7 +1264,6 @@ export class TtsReaderController {
     if (!audioEl) {
       if (this.isBrowserSpeechSupported()) {
         this.notifyOnce('fallback_offline');
-        this.sessionForcedProvider = 'browser';
         void this.speakChunkViaBrowser(gen, item, '');
       } else {
         this.stop();
@@ -1275,11 +1308,16 @@ export class TtsReaderController {
         return;
       }
 
-      if (this.isBrowserSpeechSupported()) {
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (isOffline && this.isBrowserSpeechSupported()) {
         this.notifyOnce('fallback_offline');
-        this.sessionForcedProvider = 'browser';
-        this.clearPrefetchCache();
         void this.speakChunkViaBrowser(gen, item, '');
+        return;
+      }
+
+      if (this.cursor + 1 < this.queue.length) {
+        this.cursor++;
+        void this.speakCurrentCursor(gen);
         return;
       }
 
@@ -1304,15 +1342,26 @@ export class TtsReaderController {
       this.prefetchMap.delete(currentIdx);
       this.resolvedUrls.delete(currentIdx);
       this.revokeUrl(url);
-      if (this.isBrowserSpeechSupported()) {
-        this.notifyOnce('fallback_offline');
-        this.sessionForcedProvider = 'browser';
-        this.clearPrefetchCache();
-        void this.speakChunkViaBrowser(gen, item, '');
-      } else {
-        this.stop();
-        this.callbacks.onError?.();
+
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      const tries = this.chunkErrorRetries.get(currentIdx) ?? 0;
+      if (!isOffline && tries < 1) {
+        this.chunkErrorRetries.set(currentIdx, tries + 1);
+        void this.speakCurrentCursor(gen);
+        return;
       }
+      if (isOffline && this.isBrowserSpeechSupported()) {
+        this.notifyOnce('fallback_offline');
+        void this.speakChunkViaBrowser(gen, item, '');
+        return;
+      }
+      if (this.cursor + 1 < this.queue.length) {
+        this.cursor++;
+        void this.speakCurrentCursor(gen);
+        return;
+      }
+      this.stop();
+      this.callbacks.onError?.();
     };
 
     audioEl.muted = false;
@@ -1325,17 +1374,17 @@ export class TtsReaderController {
       if (gen !== this.generation) return;
       this.updateMediaPositionState();
       this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
-    } catch {
+    } catch (err) {
       if (gen !== this.generation) return;
-      if (this.isBrowserSpeechSupported()) {
+      const errName = (err as { name?: string })?.name;
+      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+      if (errName !== 'NotAllowedError' && isOffline && this.isBrowserSpeechSupported()) {
         this.notifyOnce('fallback_offline');
-        this.sessionForcedProvider = 'browser';
-        this.clearPrefetchCache();
         void this.speakChunkViaBrowser(gen, item, '');
-      } else {
-        this.stop();
-        this.callbacks.onError?.();
+        return;
       }
+      this.stopKeepAlive();
+      this.setState('paused');
     }
   }
 
