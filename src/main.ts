@@ -164,6 +164,10 @@ class FolioApp {
   private shareSection = document.getElementById('share-section')!;
   private btnShareActiveBook = document.getElementById('btn-share-active-book') as HTMLButtonElement;
   private btnSaveSharedBook = document.getElementById('btn-save-shared-book') as HTMLButtonElement;
+  private btnSharedInstall = document.getElementById('btn-shared-install') as HTMLButtonElement;
+  private btnSheetSharedInstall = document.getElementById(
+    'btn-sheet-shared-install'
+  ) as HTMLButtonElement;
 
   constructor() {
     this.purgeLegacyLiveTranslateCache();
@@ -278,6 +282,14 @@ class FolioApp {
       void this.saveCurrentSharedBookToLibrary();
     });
 
+    this.btnSharedInstall.addEventListener('click', () => {
+      void this.triggerInstallAppFlow();
+    });
+
+    this.btnSheetSharedInstall.addEventListener('click', () => {
+      void this.triggerInstallAppFlow();
+    });
+
     this.btnTranslatePt.addEventListener('click', () => {
       void this.translateActiveBookToPortuguese();
     });
@@ -337,26 +349,25 @@ class FolioApp {
     });
     brandMenuBackdrop.addEventListener('click', closeBrandMenu);
 
-    // PWA Install prompt + modal (Folio menu on desktop & mobile)
+    // PWA Install prompt + modal (Folio menu on desktop & mobile + shared link view)
     window.addEventListener('beforeinstallprompt', (e) => {
       e.preventDefault();
       this.deferredInstallPrompt = e as BeforeInstallPromptEvent;
+      this.syncShareUi();
     });
 
-    const handleInstallClick = async () => {
-      closeBrandMenu();
-      if (this.deferredInstallPrompt) {
-        await this.deferredInstallPrompt.prompt();
-        const choice = await this.deferredInstallPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          this.deferredInstallPrompt = null;
-        }
-        return;
+    window.addEventListener('appinstalled', () => {
+      this.deferredInstallPrompt = null;
+      if (this.sharedOnlyMode) {
+        void this.ensureSharedBookArchivedOffline();
       }
-      this.installModal.hidden = false;
-      this.installBackdrop.hidden = false;
-    };
-    document.getElementById('btn-install-app-menu')!.addEventListener('click', handleInstallClick);
+      this.syncShareUi();
+    });
+
+    document.getElementById('btn-install-app-menu')!.addEventListener('click', () => {
+      closeBrandMenu();
+      void this.triggerInstallAppFlow();
+    });
 
     const closeInstall = () => {
       this.installModal.hidden = true;
@@ -844,23 +855,88 @@ class FolioApp {
     }
   }
 
+  private isStandaloneApp(): boolean {
+    const mediaStandalone =
+      typeof window.matchMedia === 'function' &&
+      window.matchMedia('(display-mode: standalone)').matches;
+    const iosStandalone = Boolean((navigator as { standalone?: boolean }).standalone);
+    return mediaStandalone || iosStandalone;
+  }
+
+  private async ensureSharedBookArchivedOffline(): Promise<void> {
+    if (!this.sharedRecord) return;
+    const record = this.sharedRecord;
+    try {
+      const existing = await getArchivedBook(record.id);
+      if (existing) {
+        setLastActiveBookId(record.id);
+        return;
+      }
+
+      let coverDataUrl = record.coverDataUrl;
+      let numPages = Math.max(1, this.reader.total || record.numPages || 1);
+      if ((record.format ?? 'pdf') === 'pdf' && !coverDataUrl) {
+        coverDataUrl = await this.pdfEngine.renderCoverThumbnail(1, 360);
+        numPages = Math.max(1, this.pdfEngine.numPages || numPages);
+      }
+
+      const toStore: StoredBook = {
+        ...record,
+        numPages,
+        lastPage: Math.max(1, this.reader.page || 1),
+        coverDataUrl
+      };
+      await saveArchivedBook(toStore);
+      setLastActiveBookId(toStore.id);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }
+
+  private async triggerInstallAppFlow(): Promise<void> {
+    this.appearance.close();
+    if (this.sharedOnlyMode) {
+      void this.ensureSharedBookArchivedOffline();
+    }
+
+    if (this.deferredInstallPrompt) {
+      await this.deferredInstallPrompt.prompt();
+      const choice = await this.deferredInstallPrompt.userChoice;
+      if (choice.outcome === 'accepted') {
+        this.deferredInstallPrompt = null;
+        this.syncShareUi();
+      }
+      return;
+    }
+
+    this.installModal.hidden = false;
+    this.installBackdrop.hidden = false;
+  }
+
   private syncShareUi(): void {
     if (!this.activeBookId) {
       this.sharedBrandPill.hidden = true;
+      this.btnSharedInstall.hidden = !this.sharedOnlyMode || this.isStandaloneApp();
       this.shareSection.hidden = true;
       this.btnShareActiveBook.hidden = true;
+      this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = true;
       return;
     }
 
     this.shareSection.hidden = false;
     if (this.sharedOnlyMode) {
+      const canOfferInstall = !this.isStandaloneApp();
       this.sharedBrandPill.hidden = false;
+      this.btnSharedInstall.hidden = !canOfferInstall;
       this.btnShareActiveBook.hidden = true;
+      this.btnSheetSharedInstall.hidden = !canOfferInstall;
       this.btnSaveSharedBook.hidden = false;
     } else {
       this.sharedBrandPill.hidden = true;
+      this.btnSharedInstall.hidden = true;
       this.btnShareActiveBook.hidden = false;
+      this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = true;
     }
   }
@@ -948,6 +1024,7 @@ class FolioApp {
     document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = true));
     document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
     this.sharedBrandPill.hidden = false;
+    this.btnSharedInstall.hidden = this.isStandaloneApp();
 
     const pagesContainer = document.getElementById('pages-container')!;
     pagesContainer.innerHTML = `<div class="shared-loading-screen"><span class="reflow-translating-dot" aria-hidden="true"></span><p>${t('shareLoadingText')}</p></div>`;

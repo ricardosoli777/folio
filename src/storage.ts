@@ -2,6 +2,7 @@ import { DEFAULT_APPEARANCE } from './themes';
 import type { AppearanceSettings, BookMeta, BookProgress, DocFormat, StoredBook } from './types';
 
 const SETTINGS_KEY = 'folio.settings.v2';
+const KINDLE_MATTE_MIGRATION_KEY = 'folio.kindleMatte.v1';
 const PROGRESS_PREFIX = 'folio.progress.v1.';
 const LAST_BOOK_KEY = 'folio.lastBookId.v1';
 const DB_NAME = 'folio-reader-db';
@@ -36,12 +37,23 @@ export function detectDocFormat(fileName: string, mimeType = ''): DocFormat | nu
 export function loadSettings(): AppearanceSettings {
   try {
     const raw = localStorage.getItem(SETTINGS_KEY);
-    if (!raw) return { ...DEFAULT_APPEARANCE };
+    if (!raw) {
+      localStorage.setItem(KINDLE_MATTE_MIGRATION_KEY, '1');
+      return { ...DEFAULT_APPEARANCE };
+    }
     const parsed = JSON.parse(raw) as Partial<AppearanceSettings>;
-    return {
+    const merged: AppearanceSettings = {
       ...DEFAULT_APPEARANCE,
       ...parsed
     };
+    if (!localStorage.getItem(KINDLE_MATTE_MIGRATION_KEY)) {
+      if (merged.brightness >= 0.99) merged.brightness = 0.96;
+      if (merged.contrast > 1.01) merged.contrast = 1;
+      if (merged.lineHeight >= 1.74) merged.lineHeight = 1.68;
+      localStorage.setItem(KINDLE_MATTE_MIGRATION_KEY, '1');
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+    }
+    return merged;
   } catch {
     return { ...DEFAULT_APPEARANCE };
   }
