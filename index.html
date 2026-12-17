@@ -617,11 +617,11 @@
 
         <div class="appearance-section" id="ai-key-settings-section">
           <div class="label-row">
-            <span class="section-label" data-i18n="aiKeySectionLabel">Assistente IA (OpenAI)</span>
+            <span class="section-label" data-i18n="aiKeySectionLabel">Assistente IA (OpenRouter / OpenAI)</span>
             <span class="ai-key-status-badge" id="sheet-ai-key-status">Nenhuma chave salva ainda</span>
           </div>
           <p class="translate-hint" data-i18n="aiKeySheetHint">
-            Salva localmente no IndexedDB deste aparelho para explicar trechos com o modelo econômico gpt-6-luna.
+            Salva localmente no IndexedDB deste aparelho. Aceita chave OpenRouter (sk-or-..., grátis) ou OpenAI (sk-...).
           </p>
           <div class="ai-key-input-row">
             <input
@@ -814,6 +814,14 @@
               Salvar chave
             </button>
           </div>
+          <button
+            type="button"
+            class="secondary-btn small"
+            id="btn-ai-google-connect"
+            data-i18n="aiGoogleConnectBtn"
+          >
+            Entrar com Google (dono do Folio)
+          </button>
         </div>
 
         <div class="ai-answer-box" id="ai-answer-box"></div>

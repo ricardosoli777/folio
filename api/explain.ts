@@ -10,6 +10,7 @@ interface ExplainBody {
   pageInfo?: unknown;
   locale?: unknown;
   userApiKey?: unknown;
+  googleAccessToken?: unknown;
   history?: unknown;
 }
 
@@ -27,12 +28,15 @@ interface OpenAiErrorPayload {
 }
 
 interface OpenAiChatResponse {
+  model?: string;
   choices?: Array<{
     message?: {
       content?: string | null;
     };
   }>;
 }
+
+type Provider = 'openrouter' | 'openai';
 
 function jsonResponse(body: Record<string, string>, status: number): Response {
   return new Response(JSON.stringify(body), {
@@ -118,6 +122,24 @@ function sanitizeHistory(raw: unknown): Array<{ role: 'user' | 'assistant'; cont
   return clean;
 }
 
+async function verifyGoogleEmail(accessToken: string): Promise<string | null> {
+  try {
+    const res = await fetch('https://www.googleapis.com/drive/v3/about?fields=user(emailAddress)', {
+      headers: {
+        Authorization: `Bearer ${accessToken}`
+      }
+    });
+    if (!res.ok) return null;
+    const data = (await res.json().catch(() => null)) as {
+      user?: { emailAddress?: unknown };
+    } | null;
+    const email = typeof data?.user?.emailAddress === 'string' ? data.user.emailAddress.trim().toLowerCase() : '';
+    return email || null;
+  } catch {
+    return null;
+  }
+}
+
 async function callOpenAiChat(
   apiKey: string,
   model: string,
@@ -145,6 +167,28 @@ async function callOpenAiChat(
   });
 }
 
+async function callOpenRouterChat(
+  apiKey: string,
+  model: string,
+  messages: ChatMessage[],
+  refererOrigin: string
+): Promise<Response> {
+  return fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`,
+      'HTTP-Referer': refererOrigin || 'https://leitor-pdf-papel.vercel.app',
+      'X-Title': 'Folio'
+    },
+    body: JSON.stringify({
+      model,
+      messages,
+      max_tokens: 620
+    })
+  });
+}
+
 export default async function handler(request: Request): Promise<Response> {
   if (request.method !== 'POST') {
     return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
@@ -160,12 +204,42 @@ export default async function handler(request: Request): Promise<Response> {
   const runtimeEnv = (
     globalThis as { process?: { env?: Record<string, string | undefined> } }
   ).process?.env;
-  const serverKey = runtimeEnv?.OPENAI_API_KEY?.trim() || '';
+  const serverOpenRouterKey = runtimeEnv?.OPENROUTER_API_KEY?.trim() || '';
+  const serverOpenAiKey = runtimeEnv?.OPENAI_API_KEY?.trim() || '';
+  const ownerEmailsRaw = runtimeEnv?.FOLIO_OWNER_EMAIL?.trim() || '';
   const userKey = typeof body.userApiKey === 'string' ? body.userApiKey.trim() : '';
-  const apiKey = serverKey || userKey;
+  const googleAccessToken =
+    typeof body.googleAccessToken === 'string' ? body.googleAccessToken.trim() : '';
 
-  if (!apiKey) {
-    return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
+  let provider: Provider;
+  let apiKey = '';
+
+  if (userKey) {
+    provider = userKey.startsWith('sk-or-') ? 'openrouter' : 'openai';
+    apiKey = userKey;
+  } else {
+    const allowedEmails = ownerEmailsRaw
+      .split(',')
+      .map((item) => item.trim().toLowerCase())
+      .filter(Boolean);
+    const hasServerKey = Boolean(serverOpenRouterKey || serverOpenAiKey);
+
+    if (!hasServerKey || allowedEmails.length === 0 || !googleAccessToken) {
+      return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
+    }
+
+    const verifiedEmail = await verifyGoogleEmail(googleAccessToken);
+    if (!verifiedEmail || !allowedEmails.includes(verifiedEmail)) {
+      return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
+    }
+
+    if (serverOpenRouterKey) {
+      provider = 'openrouter';
+      apiKey = serverOpenRouterKey;
+    } else {
+      provider = 'openai';
+      apiKey = serverOpenAiKey;
+    }
   }
 
   const rawPassage = typeof body.passage === 'string' ? body.passage.trim() : '';
@@ -184,14 +258,28 @@ export default async function handler(request: Request): Promise<Response> {
       : 'explain';
   const history = sanitizeHistory(body.history);
 
-  const configuredModel = runtimeEnv?.OPENAI_MODEL?.trim();
-  const models = Array.from(
-    new Set(
-      [configuredModel, 'gpt-6-luna', 'gpt-5.4-nano', 'gpt-4o-mini'].filter(
-        (m): m is string => Boolean(m)
-      )
-    )
-  );
+  const models =
+    provider === 'openrouter'
+      ? Array.from(
+          new Set(
+            [
+              runtimeEnv?.OPENROUTER_MODEL?.trim(),
+              'openrouter/free',
+              'meta-llama/llama-3.3-70b-instruct:free',
+              'google/gemma-3-27b-it:free'
+            ].filter((m): m is string => Boolean(m))
+          )
+        )
+      : Array.from(
+          new Set(
+            [
+              runtimeEnv?.OPENAI_MODEL?.trim(),
+              'gpt-6-luna',
+              'gpt-5.4-nano',
+              'gpt-4o-mini'
+            ].filter((m): m is string => Boolean(m))
+          )
+        );
 
   const isEnglish = locale === 'en';
   const systemPrompt = buildSystemPrompt(isEnglish);
@@ -216,11 +304,16 @@ export default async function handler(request: Request): Promise<Response> {
           }
         ];
 
+  const refererOrigin = request.headers.get('origin') || 'https://leitor-pdf-papel.vercel.app';
+
   for (const model of models) {
     try {
-      let res = await callOpenAiChat(apiKey, model, messages, false);
+      let res =
+        provider === 'openrouter'
+          ? await callOpenRouterChat(apiKey, model, messages, refererOrigin)
+          : await callOpenAiChat(apiKey, model, messages, false);
 
-      if (res.status === 400) {
+      if (provider === 'openai' && res.status === 400) {
         const errBody = (await res.clone().json().catch(() => null)) as OpenAiErrorPayload | null;
         const msg = (errBody?.error?.message || '').toLowerCase();
         if (msg.includes('max_completion_tokens')) {
@@ -232,12 +325,17 @@ export default async function handler(request: Request): Promise<Response> {
         return jsonResponse({ error: 'INVALID_API_KEY' }, 401);
       }
 
-      if (res.status === 404 || res.status === 400) {
+      if (
+        res.status === 404 ||
+        res.status === 400 ||
+        (provider === 'openrouter' && (res.status === 429 || res.status === 502 || res.status === 503))
+      ) {
         const errBody = (await res.json().catch(() => null)) as OpenAiErrorPayload | null;
         const code = errBody?.error?.code || '';
         const msg = (errBody?.error?.message || '').toLowerCase();
         if (
           res.status === 404 ||
+          (provider === 'openrouter' && (res.status === 429 || res.status === 502 || res.status === 503)) ||
           code === 'model_not_found' ||
           msg.includes('model')
         ) {
@@ -256,9 +354,10 @@ export default async function handler(request: Request): Promise<Response> {
         continue;
       }
 
-      return jsonResponse({ explanation, model }, 200);
+      const usedModel = (typeof data.model === 'string' && data.model.trim()) || model;
+      return jsonResponse({ explanation, model: usedModel }, 200);
     } catch {
-      return jsonResponse({ error: 'EXPLAIN_FAILED' }, 502);
+      continue;
     }
   }
 

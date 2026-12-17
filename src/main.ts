@@ -429,6 +429,11 @@ class FolioApp {
             this.inputSheetAiKey.focus();
             return;
           }
+          if (key.startsWith('sk-or-')) {
+            this.toggleOpenAiTts.checked = false;
+            this.showToast(t('ttsOpenAiNeedOpenAiKeyToast'));
+            return;
+          }
           this.tts.setOpenAiEnabled(true);
           this.populateTtsVoices();
           this.showToast(t('ttsOpenAiEnabledToast'));
@@ -523,6 +528,27 @@ class FolioApp {
         this.showToast(val ? t('aiKeySavedToast') : t('aiKeyRemovedToast'));
         if (val && this.aiCurrentPassage) {
           void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
+        }
+      })();
+    });
+
+    document.getElementById('btn-ai-google-connect')!.addEventListener('click', () => {
+      void (async () => {
+        if (!this.driveSync.getClientId()) {
+          this.showToast(t('driveNeedClientIdToast'));
+          return;
+        }
+        try {
+          const promptMode = this.driveSync.isConnected() ? 'consent' : '';
+          await this.driveSync.connect(promptMode);
+          this.syncDriveUi();
+          this.aiKeyBox.hidden = true;
+          if (this.aiCurrentPassage) {
+            void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
+          }
+        } catch {
+          this.syncDriveUi();
+          this.showToast(t('driveErrorToast'));
         }
       })();
     });
@@ -1870,6 +1896,7 @@ class FolioApp {
         bookTitle: formatDisplayTitle(this.activeBookName),
         pageInfo,
         history: priorHistory,
+        googleAccessToken: this.driveSync.getAccessToken() || undefined,
         locale,
         signal: controller.signal
       });
@@ -1918,10 +1945,11 @@ class FolioApp {
     this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
     this.btnSheetAiKeyClear.hidden = !key;
 
-    if (!key && this.tts.isOpenAiEnabled) {
+    const isOpenAiKey = Boolean(key) && !key.startsWith('sk-or-');
+    if (!isOpenAiKey && this.tts.isOpenAiEnabled) {
       this.tts.setOpenAiEnabled(false);
     }
-    this.toggleOpenAiTts.checked = Boolean(key) && this.tts.isOpenAiEnabled;
+    this.toggleOpenAiTts.checked = isOpenAiKey && this.tts.isOpenAiEnabled;
     this.populateTtsVoices();
   }
 

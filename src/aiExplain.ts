@@ -57,6 +57,7 @@ export async function requestPassageExplanation(params: {
   bookTitle?: string;
   pageInfo?: string;
   history?: ExplainChatMessage[];
+  googleAccessToken?: string;
   locale: 'pt-BR' | 'en';
   signal?: AbortSignal;
 }): Promise<{ explanation: string; model: string }> {
@@ -75,6 +76,7 @@ export async function requestPassageExplanation(params: {
         bookTitle: params.bookTitle || undefined,
         pageInfo: params.pageInfo || undefined,
         history: params.history?.length ? params.history : undefined,
+        googleAccessToken: params.googleAccessToken || undefined,
         locale: params.locale,
         userApiKey: userApiKey || undefined
       })

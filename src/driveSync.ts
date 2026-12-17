@@ -2,6 +2,7 @@ import type { BookMeta, StoredBook } from './types';
 
 const DRIVE_CLIENT_ID_KEY = 'folio.gdrive.clientId.v1';
 const DRIVE_EMAIL_KEY = 'folio.gdrive.email.v1';
+const DRIVE_TOKEN_SESSION_KEY = 'folio.gdrive.token.v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER_NAME = 'Folio';
 
@@ -83,6 +84,14 @@ export class DriveSyncService {
   private folderId: string | null = null;
   private userEmail: string | null = this.readSavedEmail();
 
+  constructor() {
+    const saved = this.readSavedToken();
+    if (saved) {
+      this.accessToken = saved.accessToken;
+      this.tokenExpiresAt = saved.expiresAt;
+    }
+  }
+
   hasEnvClientId(): boolean {
     return Boolean(import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim());
   }
@@ -109,6 +118,10 @@ export class DriveSyncService {
 
   isConnected(): boolean {
     return Boolean(this.accessToken && Date.now() < this.tokenExpiresAt);
+  }
+
+  getAccessToken(): string | null {
+    return this.isConnected() ? this.accessToken : null;
   }
 
   getUserEmail(): string | null {
@@ -163,6 +176,7 @@ export class DriveSyncService {
 
     this.accessToken = token.access_token ?? null;
     this.tokenExpiresAt = Date.now() + Math.max(60, (token.expires_in ?? 3500) - 60) * 1000;
+    this.saveToken(this.accessToken, this.tokenExpiresAt);
 
     try {
       const aboutRes = await this.driveFetch(
@@ -185,9 +199,45 @@ export class DriveSyncService {
     this.accessToken = null;
     this.tokenExpiresAt = 0;
     this.folderId = null;
+    this.saveToken(null, 0);
     this.saveEmail(null);
     if (tok && window.google?.accounts?.oauth2?.revoke) {
       window.google.accounts.oauth2.revoke(tok);
+    }
+  }
+
+  private readSavedToken(): { accessToken: string; expiresAt: number } | null {
+    try {
+      const raw = sessionStorage.getItem(DRIVE_TOKEN_SESSION_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { accessToken?: unknown; expiresAt?: unknown };
+      if (
+        typeof parsed.accessToken === 'string' &&
+        parsed.accessToken &&
+        typeof parsed.expiresAt === 'number' &&
+        Date.now() < parsed.expiresAt
+      ) {
+        return { accessToken: parsed.accessToken, expiresAt: parsed.expiresAt };
+      }
+      sessionStorage.removeItem(DRIVE_TOKEN_SESSION_KEY);
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
+  private saveToken(token: string | null, expiresAt: number): void {
+    try {
+      if (token && expiresAt > Date.now()) {
+        sessionStorage.setItem(
+          DRIVE_TOKEN_SESSION_KEY,
+          JSON.stringify({ accessToken: token, expiresAt })
+        );
+      } else {
+        sessionStorage.removeItem(DRIVE_TOKEN_SESSION_KEY);
+      }
+    } catch {
+      // ignore
     }
   }
 
