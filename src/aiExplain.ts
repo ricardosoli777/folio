@@ -1,6 +1,9 @@
+import { getKvValue, setKvValue } from './storage';
+
 export type ExplainMode = 'explain' | 'simplify' | 'summary' | 'ask';
 
-const OPENAI_KEY_STORAGE = 'folio.openai.key.v1';
+const OPENAI_KEY_IDB_KEY = 'openai_api_key';
+const LEGACY_OPENAI_LOCAL_KEY = 'folio.openai.key.v1';
 
 export class ExplainApiError extends Error {
   readonly code: 'MISSING_API_KEY' | 'INVALID_API_KEY' | 'NETWORK_ERROR' | 'EXPLAIN_FAILED';
@@ -11,29 +14,35 @@ export class ExplainApiError extends Error {
   }
 }
 
-export function getSavedOpenAiKey(): string {
-  try {
-    return localStorage.getItem(OPENAI_KEY_STORAGE)?.trim() ?? '';
-  } catch {
-    return '';
-  }
-}
+export async function getSavedOpenAiKey(): Promise<string> {
+  const idbVal = await getKvValue(OPENAI_KEY_IDB_KEY);
+  if (idbVal) return idbVal.trim();
 
-export function saveOpenAiKey(key: string): void {
+  // Migrate any legacy key once if present
   try {
-    const clean = key.trim();
-    if (clean) {
-      localStorage.setItem(OPENAI_KEY_STORAGE, clean);
-    } else {
-      localStorage.removeItem(OPENAI_KEY_STORAGE);
+    const legacy = localStorage.getItem(LEGACY_OPENAI_LOCAL_KEY)?.trim() ?? '';
+    if (legacy) {
+      await setKvValue(OPENAI_KEY_IDB_KEY, legacy);
+      localStorage.removeItem(LEGACY_OPENAI_LOCAL_KEY);
+      return legacy;
     }
   } catch {
-    // ignore storage errors
+    // ignore
+  }
+  return '';
+}
+
+export async function saveOpenAiKey(key: string): Promise<void> {
+  await setKvValue(OPENAI_KEY_IDB_KEY, key);
+  try {
+    localStorage.removeItem(LEGACY_OPENAI_LOCAL_KEY);
+  } catch {
+    // ignore
   }
 }
 
-export function clearOpenAiKey(): void {
-  saveOpenAiKey('');
+export async function clearOpenAiKey(): Promise<void> {
+  await saveOpenAiKey('');
 }
 
 export async function requestPassageExplanation(params: {
@@ -44,7 +53,7 @@ export async function requestPassageExplanation(params: {
   locale: 'pt-BR' | 'en';
   signal?: AbortSignal;
 }): Promise<{ explanation: string; model: string }> {
-  const userApiKey = getSavedOpenAiKey();
+  const userApiKey = await getSavedOpenAiKey();
 
   let res: Response;
   try {

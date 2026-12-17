@@ -566,6 +566,31 @@
           </label>
         </div>
 
+        <div class="appearance-section" id="ai-key-settings-section">
+          <div class="label-row">
+            <span class="section-label" data-i18n="aiKeySectionLabel">Assistente IA (OpenAI)</span>
+            <span class="ai-key-status-badge" id="sheet-ai-key-status">Nenhuma chave salva ainda</span>
+          </div>
+          <p class="translate-hint" data-i18n="aiKeySheetHint">
+            Salva localmente no IndexedDB deste aparelho para explicar trechos com o modelo econômico gpt-6-luna.
+          </p>
+          <div class="ai-key-input-row">
+            <input
+              type="password"
+              id="input-sheet-ai-key"
+              data-i18n-placeholder="aiKeyPlaceholder"
+              data-i18n-aria="aiKeyLabel"
+              autocomplete="off"
+            />
+            <button type="button" class="secondary-btn small" id="btn-sheet-ai-key-save" data-i18n="aiKeySaveBtn">
+              Salvar chave
+            </button>
+          </div>
+          <button type="button" class="text-btn ai-key-clear-btn" id="btn-sheet-ai-key-clear" data-i18n="aiKeyClearBtn" hidden>
+            Remover
+          </button>
+        </div>
+
         <div class="appearance-footer">
           <div class="lang-inline">
             <span data-i18n="langLabel">Idioma</span>

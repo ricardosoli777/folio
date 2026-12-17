@@ -207,6 +207,11 @@ class FolioApp {
   private aiAnswerActions = document.getElementById('ai-answer-actions')!;
   private aiQuestionForm = document.getElementById('ai-question-form') as HTMLFormElement;
   private inputAiQuestion = document.getElementById('input-ai-question') as HTMLInputElement;
+  private inputSheetAiKey = document.getElementById('input-sheet-ai-key') as HTMLInputElement;
+  private btnSheetAiKeyClear = document.getElementById(
+    'btn-sheet-ai-key-clear'
+  ) as HTMLButtonElement;
+  private sheetAiKeyStatus = document.getElementById('sheet-ai-key-status')!;
 
   constructor() {
     this.purgeLegacyLiveTranslateCache();
@@ -268,6 +273,7 @@ class FolioApp {
     this.bindGlobalEvents();
     this.syncTtsUi('idle');
     this.populateTtsVoices();
+    void this.syncAiKeyUi();
     this.syncDriveUi();
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
@@ -284,6 +290,7 @@ class FolioApp {
     onLocaleChange(() => {
       this.appearance.refreshTranslations();
       this.syncDriveUi();
+      void this.syncAiKeyUi();
       void this.refreshLibrary();
     });
   }
@@ -399,18 +406,41 @@ class FolioApp {
     document.getElementById('btn-ai-key-toggle')!.addEventListener('click', () => {
       this.aiKeyBox.hidden = !this.aiKeyBox.hidden;
       if (!this.aiKeyBox.hidden) {
-        this.inputAiKey.value = getSavedOpenAiKey();
-        this.inputAiKey.focus();
+        void getSavedOpenAiKey().then((key) => {
+          this.inputAiKey.value = key;
+          this.inputAiKey.focus();
+        });
       }
     });
 
     document.getElementById('btn-ai-key-save')!.addEventListener('click', () => {
-      saveOpenAiKey(this.inputAiKey.value);
-      this.aiKeyBox.hidden = true;
-      this.showToast(t('aiKeySavedToast'));
-      if (this.aiCurrentPassage) {
-        void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
-      }
+      void (async () => {
+        const val = this.inputAiKey.value.trim();
+        await saveOpenAiKey(val);
+        await this.syncAiKeyUi();
+        this.aiKeyBox.hidden = true;
+        this.showToast(val ? t('aiKeySavedToast') : t('aiKeyRemovedToast'));
+        if (val && this.aiCurrentPassage) {
+          void this.runAiExplanation(this.aiCurrentMode, this.inputAiQuestion.value.trim());
+        }
+      })();
+    });
+
+    document.getElementById('btn-sheet-ai-key-save')!.addEventListener('click', () => {
+      void (async () => {
+        const val = this.inputSheetAiKey.value.trim();
+        await saveOpenAiKey(val);
+        await this.syncAiKeyUi();
+        this.showToast(val ? t('aiKeySavedToast') : t('aiKeyRemovedToast'));
+      })();
+    });
+
+    this.btnSheetAiKeyClear.addEventListener('click', () => {
+      void (async () => {
+        await saveOpenAiKey('');
+        await this.syncAiKeyUi();
+        this.showToast(t('aiKeyRemovedToast'));
+      })();
     });
 
     document.querySelectorAll<HTMLButtonElement>('[data-ai-mode]').forEach((btn) => {
@@ -1487,11 +1517,11 @@ class FolioApp {
       if ((err as { name?: string })?.name === 'AbortError') return;
       if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
         this.aiKeyBox.hidden = false;
-        this.inputAiKey.value = getSavedOpenAiKey();
+        this.inputAiKey.value = await getSavedOpenAiKey();
         this.aiAnswerBox.textContent = t('aiNeedKeyHint');
       } else if (err instanceof ExplainApiError && err.code === 'INVALID_API_KEY') {
         this.aiKeyBox.hidden = false;
-        this.inputAiKey.value = getSavedOpenAiKey();
+        this.inputAiKey.value = await getSavedOpenAiKey();
         this.aiAnswerBox.textContent = t('aiInvalidKeyToast');
       } else {
         this.aiAnswerBox.textContent = t('aiErrorToast');
@@ -1501,6 +1531,15 @@ class FolioApp {
         this.aiAbort = null;
       }
     }
+  }
+
+  private async syncAiKeyUi(): Promise<void> {
+    const key = await getSavedOpenAiKey();
+    this.inputSheetAiKey.value = key;
+    this.inputAiKey.value = key;
+    this.sheetAiKeyStatus.textContent = key ? t('aiKeyStatusSaved') : t('aiKeyStatusEmpty');
+    this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
+    this.btnSheetAiKeyClear.hidden = !key;
   }
 
   private renderAiAnswerText(text: string): void {

@@ -6,8 +6,9 @@ const KINDLE_MATTE_MIGRATION_KEY = 'folio.kindleMatte.v1';
 const PROGRESS_PREFIX = 'folio.progress.v1.';
 const LAST_BOOK_KEY = 'folio.lastBookId.v1';
 const DB_NAME = 'folio-reader-db';
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 const STORE_NAME = 'books';
+const KV_STORE_NAME = 'kv';
 
 export function detectDocFormat(fileName: string, mimeType = ''): DocFormat | null {
   const lower = fileName.toLowerCase();
@@ -126,6 +127,9 @@ function openDb(): Promise<IDBDatabase | null> {
         const db = request.result;
         if (!db.objectStoreNames.contains(STORE_NAME)) {
           db.createObjectStore(STORE_NAME, { keyPath: 'id' });
+        }
+        if (!db.objectStoreNames.contains(KV_STORE_NAME)) {
+          db.createObjectStore(KV_STORE_NAME, { keyPath: 'key' });
         }
       };
       request.onsuccess = () => resolve(request.result);
@@ -308,6 +312,47 @@ export async function deleteArchivedBook(id: string): Promise<void> {
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       tx.objectStore(STORE_NAME).delete(id);
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => resolve();
+    } catch {
+      resolve();
+    }
+  });
+}
+
+export async function getKvValue(key: string): Promise<string> {
+  const db = await openDb();
+  if (!db) return '';
+
+  return new Promise<string>((resolve) => {
+    try {
+      const tx = db.transaction(KV_STORE_NAME, 'readonly');
+      const req = tx.objectStore(KV_STORE_NAME).get(key);
+      req.onsuccess = () => {
+        const rec = req.result as { value?: unknown } | undefined;
+        resolve(typeof rec?.value === 'string' ? rec.value : '');
+      };
+      req.onerror = () => resolve('');
+    } catch {
+      resolve('');
+    }
+  });
+}
+
+export async function setKvValue(key: string, value: string): Promise<void> {
+  const db = await openDb();
+  if (!db) return;
+
+  const clean = value.trim();
+  await new Promise<void>((resolve) => {
+    try {
+      const tx = db.transaction(KV_STORE_NAME, 'readwrite');
+      const store = tx.objectStore(KV_STORE_NAME);
+      if (clean) {
+        store.put({ key, value: clean, updatedAt: Date.now() });
+      } else {
+        store.delete(key);
+      }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     } catch {

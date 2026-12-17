@@ -3141,6 +3141,22 @@ html[data-dark='true'] .tts-speaking {
   font-size: 12.5px;
 }
 
+.ai-key-status-badge {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ui-muted);
+}
+
+.ai-key-status-badge.is-saved {
+  color: var(--fmt-xml);
+}
+
+.ai-key-clear-btn {
+  align-self: flex-start;
+  padding: 0;
+  font-size: 12px;
+}
+
 .ai-answer-box {
   padding: 12px 14px;
   border-radius: 12px;
