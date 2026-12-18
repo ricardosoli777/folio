@@ -8,3 +8,8 @@ dist/
 .DS_Store
 Thumbs.db
 client_secret*.json
+android/.gradle/
+android/build/
+android/app/build/
+android/app/keystore.p12
+android/local.properties

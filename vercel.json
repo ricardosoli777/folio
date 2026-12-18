@@ -48,6 +48,19 @@
       ]
     },
     {
+      "source": "/.well-known/assetlinks.json",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "application/json; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -59,7 +72,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|sw\\.js|manifest\\.webmanifest|icon).*)",
+      "source": "/((?!api/|assets/|\\.well-known/|sw\\.js|manifest\\.webmanifest|icon).*)",
       "destination": "/index.html"
     }
   ]

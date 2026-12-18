@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "app.folio.reader",
+      "sha256_cert_fingerprints": [
+        "B8:56:68:ED:56:D3:8B:AD:23:42:AB:9C:35:8D:75:B2:8E:73:46:D0:CC:B0:36:87:60:16:03:A9:A7:F2:D2:56"
+      ]
+    }
+  }
+]
