@@ -170,13 +170,30 @@ function resolveSaveFileMeta(fileName: string, format: DocFormat | null): SaveFi
   return { suggestedName, ext, mime, description };
 }
 
+interface FolioAndroidBridge {
+  port: MessagePort | null;
+  queue: unknown[];
+  handler: ((data: unknown, port: MessagePort | null) => void) | null;
+}
+
 declare global {
   interface Window {
     launchQueue?: {
       setConsumer: (cb: (params: LaunchQueueConsumer) => void) => void;
     };
     showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<SaveFileHandleLike>;
+    __folioAndroidBridge?: FolioAndroidBridge;
   }
+}
+
+function decodeBase64ToBytes(b64: string): Uint8Array {
+  const binary = window.atob(b64);
+  const len = binary.length;
+  const bytes = new Uint8Array(len);
+  for (let i = 0; i < len; i += 1) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return bytes;
 }
 
 function formatDisplayTitle(fileName: string): string {
@@ -1117,6 +1134,138 @@ class FolioApp {
 
     if (window.location.search.includes('shared=1')) {
       void this.consumeSharedInbox();
+    }
+
+    if (window.location.search.includes('android_open=1')) {
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // ignore
+      }
+      this.showToast(t('loadingPdf'));
+    }
+
+    this.setupAndroidTwaBridge();
+  }
+
+  private setupAndroidTwaBridge(): void {
+    const bridge = window.__folioAndroidBridge;
+    if (!bridge) return;
+
+    interface IncomingTransfer {
+      id: string;
+      name: string;
+      mime: string;
+      totalChunks: number;
+      chunks: Array<Uint8Array | undefined>;
+      received: number;
+    }
+
+    const transfers = new Map<string, IncomingTransfer>();
+
+    const handleMessage = (raw: unknown, port: MessagePort | null): void => {
+      let msg: Record<string, unknown> | null = null;
+      if (typeof raw === 'string') {
+        try {
+          const parsed: unknown = JSON.parse(raw);
+          if (parsed && typeof parsed === 'object') {
+            msg = parsed as Record<string, unknown>;
+          }
+        } catch {
+          return;
+        }
+      } else if (raw && typeof raw === 'object') {
+        msg = raw as Record<string, unknown>;
+      }
+      if (!msg || typeof msg.type !== 'string') return;
+
+      if (msg.type === 'folio_file_start') {
+        const id = typeof msg.id === 'string' ? msg.id : '';
+        const name = typeof msg.name === 'string' ? msg.name : 'documento.pdf';
+        const mime = typeof msg.mime === 'string' ? msg.mime : 'application/octet-stream';
+        const totalChunks = typeof msg.totalChunks === 'number' && msg.totalChunks >= 0 ? msg.totalChunks : 0;
+        if (!id) return;
+        transfers.set(id, {
+          id,
+          name,
+          mime,
+          totalChunks,
+          chunks: new Array<Uint8Array | undefined>(totalChunks),
+          received: 0
+        });
+        this.showToast(t('loadingPdf'));
+        return;
+      }
+
+      if (msg.type === 'folio_file_chunk') {
+        const id = typeof msg.id === 'string' ? msg.id : '';
+        const index = typeof msg.index === 'number' ? msg.index : -1;
+        const data = typeof msg.data === 'string' ? msg.data : '';
+        const transfer = transfers.get(id);
+        if (!transfer || index < 0 || index >= transfer.totalChunks) return;
+        try {
+          if (!transfer.chunks[index]) {
+            transfer.received += 1;
+          }
+          transfer.chunks[index] = decodeBase64ToBytes(data);
+        } catch {
+          transfers.delete(id);
+          this.showToast(t('loadError'));
+        }
+        return;
+      }
+
+      if (msg.type === 'folio_file_end') {
+        const id = typeof msg.id === 'string' ? msg.id : '';
+        const transfer = transfers.get(id);
+        if (!transfer) return;
+        transfers.delete(id);
+
+        let totalBytes = 0;
+        for (let i = 0; i < transfer.totalChunks; i += 1) {
+          const chunk = transfer.chunks[i];
+          if (!chunk) {
+            this.showToast(t('loadError'));
+            return;
+          }
+          totalBytes += chunk.byteLength;
+        }
+
+        const combined = new Uint8Array(totalBytes);
+        let offset = 0;
+        for (let i = 0; i < transfer.totalChunks; i += 1) {
+          const chunk = transfer.chunks[i]!;
+          combined.set(chunk, offset);
+          offset += chunk.byteLength;
+        }
+
+        const file = new File([combined.buffer], transfer.name, {
+          type: transfer.mime || 'application/octet-stream'
+        });
+
+        try {
+          port?.postMessage(`folio_received:${id}`);
+        } catch {
+          // ignore
+        }
+
+        void this.openLocalFilesDirect([file]);
+      }
+    };
+
+    bridge.handler = handleMessage;
+    if (bridge.queue.length > 0) {
+      const pending = bridge.queue.splice(0, bridge.queue.length);
+      for (const item of pending) {
+        handleMessage(item, bridge.port);
+      }
+    }
+    if (bridge.port) {
+      try {
+        bridge.port.postMessage('folio_ready');
+      } catch {
+        // ignore
+      }
     }
   }
 

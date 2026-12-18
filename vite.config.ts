@@ -62,7 +62,15 @@ self.addEventListener('activate', (event) => {
 async function handleShareTarget(request) {
   try {
     const formData = await request.formData();
-    const files = formData.getAll('documents');
+    let files = formData.getAll('documents');
+    if (!files || files.length === 0) {
+      files = [];
+      for (const value of formData.values()) {
+        if (value && typeof value.arrayBuffer === 'function') {
+          files.push(value);
+        }
+      }
+    }
     const inbox = await caches.open(SHARE_INBOX_CACHE);
     const stamp = Date.now();
     let idx = 0;
@@ -86,7 +94,7 @@ async function handleShareTarget(request) {
   } catch {
     // Ignore share errors and still redirect to app
   }
-  return Response.redirect('./?shared=1', 303);
+  return Response.redirect(new URL('./?shared=1', self.location.href).href, 303);
 }
 
 self.addEventListener('fetch', (event) => {

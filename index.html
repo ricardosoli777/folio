@@ -978,6 +978,34 @@
       <div class="anti-glare-veil" id="anti-glare-veil" aria-hidden="true"></div>
     </div>
 
+    <script>
+      (function () {
+        var bridge = { port: null, queue: [], handler: null };
+        window.__folioAndroidBridge = bridge;
+        window.addEventListener('message', function (event) {
+          if (!event.ports || !event.ports[0]) return;
+          if (
+            event.origin &&
+            event.origin !== window.location.origin &&
+            event.origin !== 'android-app://app.folio.reader'
+          ) {
+            return;
+          }
+          var port = event.ports[0];
+          bridge.port = port;
+          port.onmessage = function (msgEvent) {
+            if (bridge.handler) {
+              bridge.handler(msgEvent.data, port);
+            } else {
+              bridge.queue.push(msgEvent.data);
+            }
+          };
+          try {
+            port.postMessage('folio_ready');
+          } catch (e) {}
+        });
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>
