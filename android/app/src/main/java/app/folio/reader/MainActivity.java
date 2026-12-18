@@ -129,7 +129,7 @@ public class MainActivity extends Activity {
                     null,
                     null,
                     this::finish,
-                    TwaLauncher.DEFAULT_FALLBACK_STRATEGY
+                    TwaLauncher.CCT_FALLBACK_STRATEGY
             );
         } else {
             finish();
