@@ -378,6 +378,12 @@ const PT_BR = {
   cropCopiedToast: 'Recorte copiado para a área de transferência!',
   cropCopyErrorToast: 'Não foi possível copiar neste navegador. Use Salvar PNG ou PDF.',
 
+  // Desktop PDF Zoom
+  zoomOutTitle: 'Diminuir zoom (Ctrl -)',
+  zoomInTitle: 'Aumentar zoom (Ctrl +)',
+  zoomResetTitle: 'Ajustar página à tela (Ctrl 0)',
+  zoomFitToast: 'Zoom ajustado à tela',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -745,6 +751,12 @@ const EN: Record<I18nKey, string> = {
   cropSavedPdfToast: 'Crop saved as PDF!',
   cropCopiedToast: 'Crop copied to clipboard!',
   cropCopyErrorToast: 'Clipboard copy unavailable here. Use Save PNG or PDF.',
+
+  // Desktop PDF Zoom
+  zoomOutTitle: 'Zoom out (Ctrl -)',
+  zoomInTitle: 'Zoom in (Ctrl +)',
+  zoomResetTitle: 'Fit page to screen (Ctrl 0)',
+  zoomFitToast: 'Zoom reset to fit page',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',

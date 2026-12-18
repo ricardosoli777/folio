@@ -1605,9 +1605,35 @@ html[data-dark='false'] .reflow-leaf-body {
   width: 100%;
   height: 100%;
   display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 8px;
+  padding: 12px;
+  overflow: auto;
+  scrollbar-width: none;
+}
+
+.pdf-leaf-inner::-webkit-scrollbar {
+  display: none;
+}
+
+.pdf-leaf-inner.is-zoomed {
+  scrollbar-width: thin;
+  cursor: grab;
+}
+
+.pdf-leaf-inner.is-zoomed::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+
+.pdf-leaf-inner.is-zoomed::-webkit-scrollbar-thumb {
+  background: rgba(110, 93, 75, 0.35);
+  border-radius: 999px;
+}
+
+.pdf-leaf-inner.is-panning,
+.reflow-image-wrap.is-panning {
+  cursor: grabbing;
+  user-select: none;
 }
 
 .reflow-heading {
@@ -1672,10 +1698,35 @@ html[data-dark='false'] .reflow-leaf-body {
   height: 100%;
   display: flex;
   flex-direction: column;
-  align-items: center;
-  justify-content: center;
   gap: 8px;
+  padding: 8px;
+  overflow: auto;
+  scrollbar-width: none;
   text-shadow: none;
+}
+
+.reflow-image-wrap::-webkit-scrollbar {
+  display: none;
+}
+
+.reflow-image-wrap > .visual-photo-sheet {
+  margin: auto;
+}
+
+.reflow-image-wrap.is-zoomed {
+  scrollbar-width: thin;
+  cursor: grab;
+}
+
+.reflow-image-wrap.is-zoomed::-webkit-scrollbar {
+  display: block;
+  width: 8px;
+  height: 8px;
+}
+
+.reflow-image-wrap.is-zoomed::-webkit-scrollbar-thumb {
+  background: rgba(110, 93, 75, 0.35);
+  border-radius: 999px;
 }
 
 .reflow-image-note {
@@ -2068,7 +2119,8 @@ html[data-dark='false'] .reflow-leaf-body {
   align-items: center;
   justify-content: center;
   gap: 0;
-  max-width: 100%;
+  margin: auto;
+  flex-shrink: 0;
 }
 
 .page-sheet {
@@ -2137,8 +2189,17 @@ html[data-dark='false'] .reflow-leaf-body {
 }
 
 .reflow-leaf-column.is-visual-page {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
+  overflow: hidden;
   padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+}
+
+.reflow-leaf-column.is-visual-page .reflow-leaf-body {
+  width: 100%;
+  height: 100%;
+  filter: none;
 }
 
 .textLayer {
@@ -2239,6 +2300,61 @@ html[data-dark='false'] .reflow-leaf-body {
 
 .text-size-quick-btn:hover {
   border-color: var(--accent);
+  color: var(--accent);
+}
+
+.pdf-zoom-pill {
+  display: inline-flex;
+  align-items: center;
+  height: 36px;
+  padding: 0 3px;
+  gap: 1px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  border-radius: 999px;
+  flex-shrink: 0;
+}
+
+.pdf-zoom-pill[hidden] {
+  display: none !important;
+}
+
+.pdf-zoom-btn,
+.pdf-zoom-readout {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border: none;
+  background: transparent;
+  color: var(--ui-text);
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.pdf-zoom-btn {
+  width: 28px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.pdf-zoom-readout {
+  min-width: 48px;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pdf-zoom-readout.is-custom {
+  color: var(--accent);
+}
+
+.pdf-zoom-btn:hover,
+.pdf-zoom-readout:hover {
+  background: rgba(110, 93, 75, 0.12);
   color: var(--accent);
 }
 

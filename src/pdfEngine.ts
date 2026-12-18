@@ -546,7 +546,9 @@ export class PdfEngine {
     if (!isCurrentRender()) return;
 
     const viewport = page.getViewport({ scale });
-    const dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const baseDpr = Math.min(window.devicePixelRatio || 1, 2.5);
+    const maxDim = Math.max(1, viewport.width, viewport.height);
+    const dpr = Math.max(0.75, Math.min(baseDpr, 4096 / maxDim));
 
     canvas.width = Math.max(1, Math.floor(viewport.width * dpr));
     canvas.height = Math.max(1, Math.floor(viewport.height * dpr));

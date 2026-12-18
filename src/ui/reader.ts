@@ -26,6 +26,7 @@ export interface ReaderControllerOptions {
   isReflowPageInstant?: (pageNum: number) => boolean;
   onAfterReflowPage?: (pageNum: number) => void;
   onManualNavigation?: () => void;
+  onZoomChange?: (percent: number, isCustom: boolean) => void;
 }
 
 interface PageSlot {
@@ -56,6 +57,7 @@ export class ReaderController {
   private isReflowPageInstant?: (pageNum: number) => boolean;
   private onAfterReflowPage?: (pageNum: number) => void;
   private onManualNavigation?: () => void;
+  private onZoomChange?: (percent: number, isCustom: boolean) => void;
 
   private scrollEl = document.getElementById('reader-scroll')!;
   private containerEl = document.getElementById('pages-container')!;
@@ -71,6 +73,8 @@ export class ReaderController {
   private viewMode: ViewMode = 'single';
   private zoomMode: ZoomMode = 'fit-page';
   private customScale = 1;
+  private isCurrentVisualPage = false;
+  private activeZoomScrollEl: HTMLElement | null = null;
 
   private bookStageEl: HTMLElement | null = null;
   private activeLeafEl: HTMLElement | null = null;
@@ -102,6 +106,7 @@ export class ReaderController {
     this.isReflowPageInstant = options.isReflowPageInstant;
     this.onAfterReflowPage = options.onAfterReflowPage;
     this.onManualNavigation = options.onManualNavigation;
+    this.onZoomChange = options.onZoomChange;
 
     this.bindInteractions();
   }
@@ -321,16 +326,45 @@ export class ReaderController {
     }
   }
 
-  adjustZoom(factor: number): void {
-    const settings = this.getSettings();
-    if (this.docKind === 'word' || settings.readingEngine === 'reflow') {
-      this.onAdjustFontSize(factor > 1 ? 1 : -1);
-      return;
-    }
-    const next = Math.max(0.45, Math.min(3.5, this.customScale * factor));
+  get zoomPercent(): number {
+    return Math.round(this.customScale * 100);
+  }
+
+  get isVisualReflowPage(): boolean {
+    return this.isCurrentVisualPage;
+  }
+
+  private emitZoomChange(): void {
+    this.onZoomChange?.(Math.round(this.customScale * 100), this.zoomMode === 'custom');
+  }
+
+  private isOverflowingZoom(): boolean {
+    const el = this.activeZoomScrollEl;
+    if (!el || !el.isConnected) return false;
+    return el.scrollWidth > el.clientWidth + 4 || el.scrollHeight > el.clientHeight + 4;
+  }
+
+  resetZoom(): void {
+    if (this.numPages === 0 || this.docKind !== 'pdf') return;
+    this.zoomMode = 'fit-page';
+    void this.rebuildLayout(this.currentPage, 0, 'none');
+  }
+
+  zoomPdf(factor: number): void {
+    if (this.numPages === 0 || this.docKind !== 'pdf') return;
+    const next = Math.max(0.4, Math.min(4.0, this.customScale * factor));
     this.zoomMode = 'custom';
     this.customScale = next;
     void this.rebuildLayout(this.currentPage, 0, 'none');
+  }
+
+  adjustZoom(factor: number): void {
+    const settings = this.getSettings();
+    if (this.docKind === 'word' || (settings.readingEngine === 'reflow' && !this.isCurrentVisualPage)) {
+      this.onAdjustFontSize(factor > 1 ? 1 : -1);
+      return;
+    }
+    this.zoomPdf(factor);
   }
 
   async reloadCurrentView(): Promise<void> {
@@ -847,6 +881,7 @@ export class ReaderController {
     body.className = 'reflow-leaf-body';
 
     if (data.isImageOnly) {
+      this.isCurrentVisualPage = true;
       this.currentLeaves = [];
       this.currentLeafIndex = 0;
 
@@ -857,11 +892,15 @@ export class ReaderController {
       const dims = await this.engine.getPageDimensions(pageNum);
       if (gen !== this.renderGeneration || abortController.signal.aborted) return;
 
-      const stageW = Math.max(220, (stage.clientWidth || window.innerWidth) - 16);
-      const stageH = Math.max(200, (stage.clientHeight || window.innerHeight) - 16);
+      const stageW = Math.max(220, (stage.clientWidth || window.innerWidth) - 24);
+      const stageH = Math.max(200, (stage.clientHeight || window.innerHeight) - 24);
       const wScale = stageW / dims.width;
       const hScale = stageH / dims.height;
-      const scale = Math.max(0.28, Math.min(wScale, hScale, 2.2));
+      const fitScale = Math.max(0.28, Math.min(wScale, hScale, 2.2));
+      const scale = this.zoomMode === 'custom' ? this.customScale : fitScale;
+      this.customScale = scale;
+      wrap.classList.toggle('is-zoomed', this.zoomMode === 'custom' && scale > fitScale * 1.02);
+      this.activeZoomScrollEl = wrap;
 
       const sheet = this.createPageSheet(
         pageNum,
@@ -880,6 +919,7 @@ export class ReaderController {
 
       this.mountLeafWithTurn(leafEl, direction);
       this.onPageChange(pageNum, this.numPages, 0, 1);
+      this.emitZoomChange();
 
       await this.engine.renderPageToElements(
         pageNum,
@@ -889,6 +929,8 @@ export class ReaderController {
         () => gen === this.renderGeneration
       );
     } else if (data.blocks.length === 0) {
+      this.isCurrentVisualPage = false;
+      this.activeZoomScrollEl = null;
       this.currentLeaves = [];
       this.currentLeafIndex = 0;
 
@@ -913,6 +955,8 @@ export class ReaderController {
       this.mountLeafWithTurn(leafEl, direction);
       this.onPageChange(pageNum, this.numPages, 0, 1);
     } else {
+      this.isCurrentVisualPage = false;
+      this.activeZoomScrollEl = null;
       const needsAsyncResolve =
         Boolean(this.resolveReflowBlocks) && !(this.isReflowPageInstant?.(pageNum) ?? true);
 
@@ -1076,13 +1120,22 @@ export class ReaderController {
       height: Math.max(240, stageH - 36)
     };
 
+    this.isCurrentVisualPage = false;
     const scale = await this.computeScaleForPage(pages[0], pages.length, fitBox);
     if (gen !== this.renderGeneration) return;
     this.customScale = scale;
 
+    const firstDims = await this.engine.getPageDimensions(pages[0]);
+    if (gen !== this.renderGeneration) return;
+
     const leaf = this.createLeafShell(isSpread ? 'pdf-leaf is-spread' : 'pdf-leaf');
     const inner = document.createElement('div');
     inner.className = 'pdf-leaf-inner';
+    const isOverflowing =
+      firstDims.width * scale * pages.length > fitBox.width + 2 ||
+      firstDims.height * scale > fitBox.height + 2;
+    inner.classList.toggle('is-zoomed', this.zoomMode === 'custom' && isOverflowing);
+    this.activeZoomScrollEl = inner;
 
     const row = document.createElement('div');
     row.className = isSpread && pages.length === 2 ? 'spread-row' : 'single-row';
@@ -1109,6 +1162,7 @@ export class ReaderController {
 
     this.mountLeafWithTurn(leaf, direction);
     this.onPageChange(this.currentPage, this.numPages, 0, 1);
+    this.emitZoomChange();
 
     for (const slot of slotsToRender) {
       await this.ensureSlotRendered(slot, scale, gen);
@@ -1116,9 +1170,12 @@ export class ReaderController {
   }
 
   private async buildScrollLayout(targetPage: number, gen: number): Promise<void> {
+    this.isCurrentVisualPage = false;
+    this.activeZoomScrollEl = this.scrollEl;
     const scale = await this.computeScaleForPage(1, 1);
     if (gen !== this.renderGeneration) return;
     this.customScale = scale;
+    this.emitZoomChange();
 
     const baseDims = await this.engine.getPageDimensions(1);
     if (gen !== this.renderGeneration) return;
@@ -1245,13 +1302,58 @@ export class ReaderController {
 
     let downX = 0;
     let downY = 0;
+    let panningEl: HTMLElement | null = null;
+    let panStartX = 0;
+    let panStartY = 0;
+    let panScrollLeft = 0;
+    let panScrollTop = 0;
+    let panMoved = false;
+
     this.scrollEl.addEventListener('pointerdown', (e) => {
       downX = e.clientX;
       downY = e.clientY;
+      panMoved = false;
+      if (
+        e.pointerType === 'mouse' &&
+        e.button === 0 &&
+        this.isOverflowingZoom() &&
+        this.activeZoomScrollEl &&
+        this.activeZoomScrollEl !== this.scrollEl
+      ) {
+        const target = e.target as HTMLElement;
+        if (!target.closest('button, a, input, .textLayer span')) {
+          panningEl = this.activeZoomScrollEl;
+          panStartX = e.clientX;
+          panStartY = e.clientY;
+          panScrollLeft = panningEl.scrollLeft;
+          panScrollTop = panningEl.scrollTop;
+          panningEl.classList.add('is-panning');
+        }
+      }
     });
 
+    window.addEventListener('pointermove', (e) => {
+      if (!panningEl) return;
+      const dx = e.clientX - panStartX;
+      const dy = e.clientY - panStartY;
+      if (Math.hypot(dx, dy) > 3) {
+        panMoved = true;
+      }
+      panningEl.scrollLeft = panScrollLeft - dx;
+      panningEl.scrollTop = panScrollTop - dy;
+    });
+
+    const endPan = () => {
+      if (panningEl) {
+        panningEl.classList.remove('is-panning');
+        panningEl = null;
+      }
+    };
+    window.addEventListener('pointerup', endPan);
+    window.addEventListener('pointercancel', endPan);
+
     this.scrollEl.addEventListener('click', (e) => {
-      if (this.numPages === 0 || this.isPinching) return;
+      if (this.numPages === 0 || this.isPinching || panMoved) return;
       const target = e.target as HTMLElement;
       if (target.closest('button, a, input')) return;
       if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
@@ -1281,7 +1383,7 @@ export class ReaderController {
         this.lastTapTime = now;
       }
 
-      if (isPaginated) {
+      if (isPaginated && !this.isOverflowingZoom()) {
         const rect = this.scrollEl.getBoundingClientRect();
         const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
         if (relX <= 0.3) {
@@ -1384,7 +1486,12 @@ export class ReaderController {
       (e) => {
         if (e.ctrlKey || e.metaKey) {
           e.preventDefault();
-          this.adjustZoom(e.deltaY < 0 ? 1.12 : 0.89);
+          const factor = e.deltaY < 0 ? 1.15 : 0.87;
+          if (this.docKind === 'pdf' && (this.getSettings().readingEngine === 'pdf' || this.isCurrentVisualPage)) {
+            this.zoomPdf(factor);
+          } else {
+            this.adjustZoom(factor);
+          }
         }
       },
       { passive: false }
@@ -1407,9 +1514,33 @@ export class ReaderController {
         return;
       }
 
+      if ((e.ctrlKey || e.metaKey) && this.docKind === 'pdf') {
+        if (e.key === '+' || e.key === '=') {
+          e.preventDefault();
+          this.zoomPdf(1.18);
+          return;
+        }
+        if (e.key === '-' || e.key === '_') {
+          e.preventDefault();
+          this.zoomPdf(0.85);
+          return;
+        }
+        if (e.key === '0') {
+          e.preventDefault();
+          this.resetZoom();
+          return;
+        }
+      }
+
       if (inInput) return;
 
       switch (e.key) {
+        case '0':
+          if (this.docKind === 'pdf') {
+            e.preventDefault();
+            this.resetZoom();
+          }
+          break;
         case 'ArrowRight':
         case 'PageDown':
           e.preventDefault();
