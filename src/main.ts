@@ -88,11 +88,94 @@ interface LaunchQueueConsumer {
   files: Array<{ getFile: () => Promise<File> }>;
 }
 
+interface SaveFileHandleLike {
+  name?: string;
+  createWritable: () => Promise<{
+    write: (data: Blob) => Promise<void>;
+    close: () => Promise<void>;
+  }>;
+}
+
+interface SaveFilePickerOptions {
+  suggestedName?: string;
+  types?: Array<{
+    description?: string;
+    accept: Record<string, string[]>;
+  }>;
+}
+
+interface SaveFileMeta {
+  suggestedName: string;
+  ext: string;
+  mime: string;
+  description: string;
+}
+
+function sanitizeFileName(raw: string): string {
+  return raw
+    .replace(/[<>:"/\\|?*\x00-\x1f]+/g, '-')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function resolveSaveFileMeta(fileName: string, format: DocFormat | null): SaveFileMeta {
+  const lower = fileName.trim().toLowerCase();
+  let ext = '.pdf';
+  let mime = 'application/pdf';
+  let description = 'PDF Document';
+
+  if (lower.endsWith('.xml')) {
+    ext = '.xml';
+    mime = 'application/xml';
+    description = 'XML Document';
+  } else if (lower.endsWith('.docx')) {
+    ext = '.docx';
+    mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    description = 'Word Document';
+  } else if (lower.endsWith('.xlsx')) {
+    ext = '.xlsx';
+    mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    description = 'Excel Spreadsheet';
+  } else if (lower.endsWith('.xls')) {
+    ext = '.xls';
+    mime = 'application/vnd.ms-excel';
+    description = 'Excel Spreadsheet (Legacy)';
+  } else if (lower.endsWith('.csv')) {
+    ext = '.csv';
+    mime = 'text/csv';
+    description = 'CSV Spreadsheet';
+  } else if (lower.endsWith('.pdf')) {
+    ext = '.pdf';
+    mime = 'application/pdf';
+    description = 'PDF Document';
+  } else if (format === 'xml') {
+    ext = '.xml';
+    mime = 'application/xml';
+    description = 'XML Document';
+  } else if (format === 'word') {
+    ext = '.docx';
+    mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    description = 'Word Document';
+  } else if (format === 'excel') {
+    ext = '.xlsx';
+    mime = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+    description = 'Excel Spreadsheet';
+  }
+
+  const sanitized = sanitizeFileName(fileName) || `documento${ext}`;
+  const suggestedName = sanitized.toLowerCase().endsWith(ext)
+    ? sanitized
+    : `${sanitized}${ext}`;
+
+  return { suggestedName, ext, mime, description };
+}
+
 declare global {
   interface Window {
     launchQueue?: {
       setConsumer: (cb: (params: LaunchQueueConsumer) => void) => void;
     };
+    showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<SaveFileHandleLike>;
   }
 }
 
@@ -203,6 +286,8 @@ class FolioApp {
   private btnShareActiveBook = document.getElementById('btn-share-active-book') as HTMLButtonElement;
   private btnSaveSharedBook = document.getElementById('btn-save-shared-book') as HTMLButtonElement;
   private btnSaveLocalQuick = document.getElementById('btn-save-local-quick') as HTMLButtonElement;
+  private btnSaveAs = document.getElementById('btn-save-as') as HTMLButtonElement;
+  private btnSheetSaveAs = document.getElementById('btn-sheet-save-as') as HTMLButtonElement;
   private btnSharedInstall = document.getElementById('btn-shared-install') as HTMLButtonElement;
   private btnSheetSharedInstall = document.getElementById(
     'btn-sheet-shared-install'
@@ -397,6 +482,15 @@ class FolioApp {
 
     this.btnSaveLocalQuick.addEventListener('click', () => {
       void this.saveCurrentSharedBookToLibrary();
+    });
+
+    this.btnSaveAs.addEventListener('click', () => {
+      void this.saveActiveDocumentAs();
+    });
+
+    this.btnSheetSaveAs.addEventListener('click', () => {
+      this.appearance.close();
+      void this.saveActiveDocumentAs();
     });
 
     this.btnSharedInstall.addEventListener('click', () => {
@@ -917,6 +1011,11 @@ class FolioApp {
     });
 
     window.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's' && this.activeBookId) {
+        e.preventDefault();
+        void this.saveActiveDocumentAs();
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (!brandMenuPanel.hidden) {
         closeBrandMenu();
@@ -1454,10 +1553,12 @@ class FolioApp {
       this.btnShareActiveBook.hidden = true;
       this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = true;
+      this.btnSheetSaveAs.hidden = true;
       return;
     }
 
     this.shareSection.hidden = false;
+    this.btnSheetSaveAs.hidden = false;
     if (this.sharedOnlyMode) {
       const canOfferInstall = !this.isStandaloneApp();
       this.sharedBrandPill.hidden = false;
@@ -1480,6 +1581,99 @@ class FolioApp {
       this.btnShareActiveBook.hidden = false;
       this.btnSheetSharedInstall.hidden = true;
       this.btnSaveSharedBook.hidden = true;
+    }
+  }
+
+  private async getActiveDocumentBuffer(): Promise<ArrayBuffer | null> {
+    if (!this.activeBookId) return null;
+    if (
+      this.quickLocalRecord &&
+      this.quickLocalRecord.id === this.activeBookId &&
+      this.quickLocalRecord.data?.byteLength
+    ) {
+      return this.quickLocalRecord.data;
+    }
+    if (
+      this.sharedRecord &&
+      this.sharedRecord.id === this.activeBookId &&
+      this.sharedRecord.data?.byteLength
+    ) {
+      return this.sharedRecord.data;
+    }
+    const stored = await getArchivedBook(this.activeBookId);
+    return stored?.data?.byteLength ? stored.data : null;
+  }
+
+  private async saveActiveDocumentAs(): Promise<void> {
+    if (!this.activeBookId) return;
+    const meta = resolveSaveFileMeta(this.activeBookName || 'documento', this.activeBookFormat);
+
+    // Path A: Native OS "Salvar como..." dialog (Chromium Desktop / PC PWA)
+    if (typeof window.showSaveFilePicker === 'function') {
+      let handle: SaveFileHandleLike | null = null;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName: meta.suggestedName,
+          types: [
+            {
+              description: meta.description,
+              accept: { [meta.mime]: [meta.ext] }
+            }
+          ]
+        });
+      } catch (err) {
+        if ((err as { name?: string } | null)?.name === 'AbortError') {
+          return;
+        }
+        handle = null;
+      }
+
+      if (handle) {
+        try {
+          const data = await this.getActiveDocumentBuffer();
+          if (!data) {
+            this.showToast(t('saveAsErrorToast'));
+            return;
+          }
+          const blob = new Blob([data.slice(0)], { type: meta.mime });
+          const writable = await handle.createWritable();
+          await writable.write(blob);
+          await writable.close();
+          this.showToast(t('saveAsSavedToast', { name: handle.name || meta.suggestedName }));
+        } catch {
+          this.showToast(t('saveAsErrorToast'));
+        }
+        return;
+      }
+    }
+
+    // Path B: Cross-platform fallback (Android APK / Mobile / Firefox / Safari)
+    const entered = window.prompt(t('saveAsPrompt'), meta.suggestedName);
+    if (entered === null) return;
+
+    const cleaned = sanitizeFileName(entered) || meta.suggestedName;
+    const hasKnownExt = /\.(pdf|xml|docx|xlsx|xls|csv)$/i.test(cleaned);
+    const finalName = hasKnownExt ? cleaned : `${cleaned}${meta.ext}`;
+
+    try {
+      const data = await this.getActiveDocumentBuffer();
+      if (!data) {
+        this.showToast(t('saveAsErrorToast'));
+        return;
+      }
+      const blob = new Blob([data.slice(0)], { type: meta.mime });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = finalName;
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+      this.showToast(t('saveAsSavedToast', { name: finalName }));
+    } catch {
+      this.showToast(t('saveAsErrorToast'));
     }
   }
 

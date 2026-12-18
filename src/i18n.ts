@@ -384,6 +384,13 @@ const PT_BR = {
   zoomResetTitle: 'Ajustar página à tela (Ctrl 0)',
   zoomFitToast: 'Zoom ajustado à tela',
 
+  // Save As
+  saveAsBtnTitle: 'Salvar como... (Ctrl+S)',
+  saveAsSheetBtn: 'Salvar como...',
+  saveAsPrompt: 'Nome do arquivo para salvar:',
+  saveAsSavedToast: 'Arquivo salvo como "{name}"',
+  saveAsErrorToast: 'Não foi possível salvar este arquivo agora.',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -757,6 +764,13 @@ const EN: Record<I18nKey, string> = {
   zoomInTitle: 'Zoom in (Ctrl +)',
   zoomResetTitle: 'Fit page to screen (Ctrl 0)',
   zoomFitToast: 'Zoom reset to fit page',
+
+  // Save As
+  saveAsBtnTitle: 'Save as... (Ctrl+S)',
+  saveAsSheetBtn: 'Save as...',
+  saveAsPrompt: 'File name to save as:',
+  saveAsSavedToast: 'File saved as "{name}"',
+  saveAsErrorToast: 'Could not save this file right now.',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',
