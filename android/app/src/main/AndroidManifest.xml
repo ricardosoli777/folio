@@ -45,6 +45,7 @@
             android:name="androidx.browser.customtabs.PostMessageService"
             android:exported="true" />
 
+        <!-- Main Folio app (Library, Google Drive, OpenRouter AI, Edge TTS via Chrome TWA) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -55,6 +56,15 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+        </activity>
+
+        <!-- Dedicated quick-reader second screen for opening PDF, XML, Word and Excel files -->
+        <activity
+            android:name=".QuickReaderActivity"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|keyboardHidden|smallestScreenSize|screenLayout">
 
             <!-- Default document & PDF reader (ACTION_VIEW) -->
             <intent-filter>

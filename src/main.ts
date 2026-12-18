@@ -176,6 +176,14 @@ interface FolioAndroidBridge {
   handler: ((data: unknown, port: MessagePort | null) => void) | null;
 }
 
+interface FolioNativeReaderBridge {
+  getFileMetaJson: () => string;
+  getFileChunkBase64: (index: number) => string;
+  openLibrary?: () => void;
+  closeViewer?: () => void;
+  saveFileAs?: (suggestedName: string, mimeType: string) => void;
+}
+
 declare global {
   interface Window {
     launchQueue?: {
@@ -183,6 +191,8 @@ declare global {
     };
     showSaveFilePicker?: (options?: SaveFilePickerOptions) => Promise<SaveFileHandleLike>;
     __folioAndroidBridge?: FolioAndroidBridge;
+    FolioNativeReader?: FolioNativeReaderBridge;
+    __folioLoadNativeFile?: () => void;
   }
 }
 
@@ -433,7 +443,9 @@ class FolioApp {
 
     const params = new URLSearchParams(window.location.search);
     const shareId = params.get('share')?.trim();
-    if (shareId) {
+    if (this.isNativeAndroidReader || params.get('native_reader') === '1') {
+      this.libraryView.hidden = true;
+    } else if (shareId) {
       const shareName = params.get('name')?.trim() || 'Livro.pdf';
       void this.openSharedBookFromUrl(shareId, shareName);
     } else {
@@ -446,6 +458,10 @@ class FolioApp {
       void this.syncAiKeyUi();
       void this.refreshLibrary();
     });
+  }
+
+  private get isNativeAndroidReader(): boolean {
+    return Boolean(window.FolioNativeReader?.getFileMetaJson);
   }
 
   private get isEphemeralMode(): boolean {
@@ -482,6 +498,10 @@ class FolioApp {
     });
 
     document.getElementById('btn-back-library')!.addEventListener('click', () => {
+      if (this.isNativeAndroidReader && typeof window.FolioNativeReader?.openLibrary === 'function') {
+        window.FolioNativeReader.openLibrary();
+        return;
+      }
       this.closeBookToLibrary();
     });
 
@@ -1145,7 +1165,67 @@ class FolioApp {
       this.showToast(t('loadingPdf'));
     }
 
+    if (this.isNativeAndroidReader || window.location.search.includes('native_reader=1')) {
+      this.libraryView.hidden = true;
+      try {
+        window.history.replaceState({}, '', window.location.pathname);
+      } catch {
+        // ignore
+      }
+      window.__folioLoadNativeFile = () => {
+        void this.loadFileFromNativeAndroidReader();
+      };
+      if (this.isNativeAndroidReader) {
+        void this.loadFileFromNativeAndroidReader();
+      }
+    }
+
     this.setupAndroidTwaBridge();
+  }
+
+  private async loadFileFromNativeAndroidReader(): Promise<void> {
+    const bridge = window.FolioNativeReader;
+    if (!bridge?.getFileMetaJson) return;
+
+    this.libraryView.hidden = true;
+    this.showToast(t('loadingPdf'));
+
+    try {
+      const rawMeta = bridge.getFileMetaJson();
+      if (!rawMeta) {
+        this.showToast(t('loadError'));
+        return;
+      }
+      const meta = JSON.parse(rawMeta) as {
+        name?: string;
+        mime?: string;
+        totalChunks?: number;
+      };
+      const name = typeof meta.name === 'string' && meta.name.trim() ? meta.name.trim() : 'documento.pdf';
+      const mime = typeof meta.mime === 'string' && meta.mime.trim() ? meta.mime.trim() : 'application/pdf';
+      const totalChunks = typeof meta.totalChunks === 'number' && meta.totalChunks > 0 ? meta.totalChunks : 1;
+
+      const chunks: Uint8Array[] = [];
+      let totalBytes = 0;
+      for (let i = 0; i < totalChunks; i += 1) {
+        const b64 = bridge.getFileChunkBase64(i);
+        const bytes = b64 ? decodeBase64ToBytes(b64) : new Uint8Array(0);
+        chunks.push(bytes);
+        totalBytes += bytes.byteLength;
+      }
+
+      const combined = new Uint8Array(totalBytes);
+      let offset = 0;
+      for (const chunk of chunks) {
+        combined.set(chunk, offset);
+        offset += chunk.byteLength;
+      }
+
+      const file = new File([combined.buffer], name, { type: mime });
+      await this.openLocalFilesDirect([file]);
+    } catch {
+      this.showToast(t('loadError'));
+    }
   }
 
   private setupAndroidTwaBridge(): void {
@@ -1719,10 +1799,10 @@ class FolioApp {
     } else if (this.quickLocalMode) {
       this.sharedBrandPill.hidden = true;
       this.btnSharedInstall.hidden = true;
-      this.btnSaveLocalQuick.hidden = false;
+      this.btnSaveLocalQuick.hidden = this.isNativeAndroidReader;
       this.btnShareActiveBook.hidden = true;
       this.btnSheetSharedInstall.hidden = true;
-      this.btnSaveSharedBook.hidden = false;
+      this.btnSaveSharedBook.hidden = this.isNativeAndroidReader;
     } else {
       this.sharedBrandPill.hidden = true;
       this.btnSharedInstall.hidden = true;
@@ -1756,6 +1836,12 @@ class FolioApp {
   private async saveActiveDocumentAs(): Promise<void> {
     if (!this.activeBookId) return;
     const meta = resolveSaveFileMeta(this.activeBookName || 'documento', this.activeBookFormat);
+
+    // Path 0: Dedicated Android QuickReaderActivity native "Salvar como..." picker
+    if (this.isNativeAndroidReader && typeof window.FolioNativeReader?.saveFileAs === 'function') {
+      window.FolioNativeReader.saveFileAs(meta.suggestedName, meta.mime);
+      return;
+    }
 
     // Path A: Native OS "Salvar como..." dialog (Chromium Desktop / PC PWA)
     if (typeof window.showSaveFilePicker === 'function') {
