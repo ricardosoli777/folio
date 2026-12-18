@@ -133,6 +133,9 @@ export async function POST(request: Request): Promise<Response> {
   if (!text) {
     return jsonResponse({ error: 'MISSING_TEXT' }, 400);
   }
+  if (!/[\p{L}\p{N}]/u.test(text)) {
+    return jsonResponse({ error: 'EMPTY_AUDIO' }, 400);
+  }
 
   const provider = body.provider === 'openai' ? 'openai' : 'edge';
   const requestedVoice = typeof body.voice === 'string' ? body.voice.trim() : '';

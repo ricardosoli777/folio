@@ -120,6 +120,10 @@ class TtsApiError extends Error {
   }
 }
 
+function hasSpeakableText(text: string): boolean {
+  return /[\p{L}\p{N}]/u.test(text);
+}
+
 export function splitTextForSpeech(text: string, maxChars = 220): string[] {
   const clean = text.replace(/\s+/g, ' ').trim();
   if (!clean) return [];
@@ -322,6 +326,7 @@ export class TtsReaderController {
   private activeObjectUrls = new Set<string>();
   private sessionForcedProvider: TtsProvider | null = null;
   private noticedCodes = new Set<TtsNoticeCode>();
+  private consecutiveNeuralErrors = 0;
   private mediaMeta: TtsMediaMetadata | null = null;
   private mediaHandlersRegistered = false;
 
@@ -828,6 +833,7 @@ export class TtsReaderController {
     this.peekNextBlocksFn = peekNextBlocks ?? null;
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
+    this.consecutiveNeuralErrors = 0;
     this.registerMediaSessionHandlers();
     this.syncMediaSessionMetadata();
 
@@ -848,16 +854,16 @@ export class TtsReaderController {
   private async loadPageAndSpeak(gen: number, emptyStreak: number): Promise<void> {
     if (gen !== this.generation || !this.getBlocksFn || !this.advancePageFn) return;
 
-    let blocks = await this.getBlocksFn();
+    let blocks = (await this.getBlocksFn()).filter((b) => hasSpeakableText(b.text));
     if (gen !== this.generation) return;
 
     let streak = emptyStreak;
-    while (blocks.length === 0 && streak < 5) {
+    while (blocks.length === 0 && streak < 15) {
       const moved = await this.advancePageFn();
       if (gen !== this.generation) return;
       if (!moved) break;
       streak++;
-      blocks = await this.getBlocksFn();
+      blocks = (await this.getBlocksFn()).filter((b) => hasSpeakableText(b.text));
       if (gen !== this.generation) return;
     }
 
@@ -875,10 +881,11 @@ export class TtsReaderController {
     const isNeural = this.getActiveProvider() !== 'browser';
     const items: SpeechChunkItem[] = [];
     for (const block of blocks) {
-      const pieces =
+      const pieces = (
         isNeural && items.length === 0
           ? splitFirstChunkFast(block.text, 160, 520)
-          : splitTextForSpeech(block.text, isNeural ? 520 : 220);
+          : splitTextForSpeech(block.text, isNeural ? 520 : 220)
+      ).filter((piece) => hasSpeakableText(piece));
       for (const piece of pieces) {
         items.push({ blockIdx: block.idx, text: piece });
       }
@@ -969,7 +976,8 @@ export class TtsReaderController {
         }
         if (err instanceof TtsApiError) {
           const isTransientHttp =
-            err.status === 429 || err.status === 502 || err.status === 503 || err.status === 504;
+            err.code !== 'EMPTY_AUDIO' &&
+            (err.status === 429 || err.status === 502 || err.status === 503 || err.status === 504);
           if (!isTransientHttp) {
             throw err;
           }
@@ -1090,10 +1098,12 @@ export class TtsReaderController {
   ): Promise<void> {
     if (gen !== this.generation || !this.peekNextBlocksFn) return;
     try {
-      const nextBlocks = await this.peekNextBlocksFn();
+      const nextBlocks = (await this.peekNextBlocksFn()).filter((b) => hasSpeakableText(b.text));
       if (gen !== this.generation || nextBlocks.length === 0) return;
       const firstBlock = nextBlocks[0];
-      const firstPiece = splitFirstChunkFast(firstBlock.text, 160, 520)[0];
+      const firstPiece = splitFirstChunkFast(firstBlock.text, 160, 520).find((p) =>
+        hasSpeakableText(p)
+      );
       if (!firstPiece) return;
 
       const voiceId = this.resolveBilingualVoiceAndLang(
@@ -1308,6 +1318,12 @@ export class TtsReaderController {
         return;
       }
 
+      if (err instanceof TtsApiError && err.code === 'EMPTY_AUDIO') {
+        this.cursor++;
+        void this.speakCurrentCursor(gen);
+        return;
+      }
+
       const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
       if (isOffline && this.isBrowserSpeechSupported()) {
         this.notifyOnce('fallback_offline');
@@ -1315,7 +1331,8 @@ export class TtsReaderController {
         return;
       }
 
-      if (this.cursor + 1 < this.queue.length) {
+      this.consecutiveNeuralErrors++;
+      if (this.consecutiveNeuralErrors < 3) {
         this.cursor++;
         void this.speakCurrentCursor(gen);
         return;
@@ -1355,7 +1372,8 @@ export class TtsReaderController {
         void this.speakChunkViaBrowser(gen, item, '');
         return;
       }
-      if (this.cursor + 1 < this.queue.length) {
+      this.consecutiveNeuralErrors++;
+      if (this.consecutiveNeuralErrors < 3) {
         this.cursor++;
         void this.speakCurrentCursor(gen);
         return;
@@ -1372,6 +1390,7 @@ export class TtsReaderController {
       this.setState('playing');
       await audioEl.play();
       if (gen !== this.generation) return;
+      this.consecutiveNeuralErrors = 0;
       this.updateMediaPositionState();
       this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
     } catch (err) {
@@ -1396,11 +1415,14 @@ export class TtsReaderController {
 
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
+    this.consecutiveNeuralErrors = 0;
 
     const isNeural = this.getActiveProvider() !== 'browser';
-    const pieces = isNeural
-      ? splitFirstChunkFast(text, 160, 520)
-      : splitTextForSpeech(text, 220);
+    const pieces = (
+      isNeural
+        ? splitFirstChunkFast(text, 160, 520)
+        : splitTextForSpeech(text, 220)
+    ).filter((piece) => hasSpeakableText(piece));
     if (pieces.length === 0) {
       this.callbacks.onEmpty?.();
       return;
@@ -1548,6 +1570,7 @@ export class TtsReaderController {
     this.generation++;
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
+    this.consecutiveNeuralErrors = 0;
     this.stopKeepAlive();
     this.clearActiveSpeechAndAudio();
     this.clearCrossPageCache();

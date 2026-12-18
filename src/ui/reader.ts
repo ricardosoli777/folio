@@ -339,11 +339,18 @@ export class ReaderController {
     await this.rebuildLayout(this.currentPage, 0, 'none');
   }
 
+  private hasSpeakableText(text: string): boolean {
+    return /[\p{L}\p{N}]/u.test(text);
+  }
+
   async getCurrentPageSpeakableBlocks(): Promise<Array<{ idx: number; text: string }>> {
     if (this.numPages === 0) return [];
     const activeLeaf = this.containerEl.querySelector<HTMLElement>('.reflow-leaf.active-leaf') ??
       this.activeLeafEl;
     if (activeLeaf) {
+      if (activeLeaf.querySelector('.reflow-empty-box, .reflow-image-wrap')) {
+        return [];
+      }
       const domBlocks = Array.from(activeLeaf.querySelectorAll<HTMLElement>('[data-tts-idx]'));
       if (domBlocks.length > 0) {
         return domBlocks
@@ -351,7 +358,7 @@ export class ReaderController {
             idx: Number(el.dataset.ttsIdx || 0),
             text: (el.textContent || '').replace(/\s+/g, ' ').trim()
           }))
-          .filter((item) => item.text.length > 0);
+          .filter((item) => this.hasSpeakableText(item.text));
       }
     }
 
@@ -360,13 +367,14 @@ export class ReaderController {
       if (!leaf) return [];
       return leaf.blocks
         .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
-        .filter((item) => item.text.length > 0);
+        .filter((item) => this.hasSpeakableText(item.text));
     }
 
     const data = await this.engine.extractPageFlowBlocks(this.currentPage, true);
+    if (data.isImageOnly) return [];
     return data.blocks
       .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
-      .filter((item) => item.text.length > 0);
+      .filter((item) => this.hasSpeakableText(item.text));
   }
 
   async getCurrentPagePlainText(): Promise<string> {
@@ -505,7 +513,7 @@ export class ReaderController {
       if (!nextLeaf) return [];
       return nextLeaf.blocks
         .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
-        .filter((item) => item.text.length > 0);
+        .filter((item) => this.hasSpeakableText(item.text));
     }
 
     const settings = this.getSettings();
@@ -513,7 +521,7 @@ export class ReaderController {
       const nextLeaf = this.currentLeaves[this.currentLeafIndex + 1];
       return nextLeaf.blocks
         .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
-        .filter((item) => item.text.length > 0);
+        .filter((item) => this.hasSpeakableText(item.text));
     }
 
     let nextPage = this.currentPage + 1;
@@ -525,6 +533,7 @@ export class ReaderController {
     if (nextPage < 1 || nextPage > this.numPages) return [];
 
     const data = await this.engine.extractPageFlowBlocks(nextPage, true);
+    if (data.isImageOnly) return [];
     const blocks =
       settings.readingEngine === 'reflow' && this.resolveReflowBlocks
         ? await this.resolveReflowBlocks(nextPage, data.blocks, new AbortController().signal)
@@ -532,7 +541,7 @@ export class ReaderController {
 
     return blocks
       .map((b, idx) => ({ idx, text: b.text.replace(/\s+/g, ' ').trim() }))
-      .filter((item) => item.text.length > 0);
+      .filter((item) => this.hasSpeakableText(item.text));
   }
 
   private repaginateWordPreservingRatio(): void {
