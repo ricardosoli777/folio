@@ -10,7 +10,7 @@ def ksKeyPassword = (System.getenv("ANDROID_KEY_PASSWORD") ?: "").trim()
 
 android {
     namespace 'app.folio.reader'
-    compileSdk 35
+    compileSdk 36
 
     defaultConfig {
         applicationId 'app.folio.reader'
