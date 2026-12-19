@@ -3439,13 +3439,13 @@ html[data-dark='true'] .tts-speaking {
   font-size: 12px;
 }
 
-.openai-tts-toggle-row {
+.gemini-tts-toggle-row {
   margin-top: 10px;
   padding-top: 10px;
   border-top: 1px solid var(--ui-border);
 }
 
-.openai-tts-hint {
+.gemini-tts-hint {
   margin-top: 4px;
   margin-bottom: 0;
 }
@@ -4802,7 +4802,7 @@ html[data-dark='true'] .pdf-hl-rect {
   line-height: 1.45;
 }
 
-.openai-guide-bubble {
+.gemini-guide-bubble {
   margin: 6px 0 12px;
   padding: 8px 11px;
   border-radius: 12px;
@@ -4811,7 +4811,7 @@ html[data-dark='true'] .pdf-hl-rect {
   font-size: 12.5px;
 }
 
-.openai-guide-bubble summary {
+.gemini-guide-bubble summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -4821,11 +4821,11 @@ html[data-dark='true'] .pdf-hl-rect {
   list-style: none;
 }
 
-.openai-guide-bubble summary::-webkit-details-marker {
+.gemini-guide-bubble summary::-webkit-details-marker {
   display: none;
 }
 
-.openai-guide-q {
+.gemini-guide-q {
   width: 19px;
   height: 19px;
   border-radius: 50%;
@@ -4839,7 +4839,7 @@ html[data-dark='true'] .pdf-hl-rect {
   font-weight: 800;
 }
 
-.openai-guide-steps {
+.gemini-guide-steps {
   margin: 9px 0 9px;
   padding-left: 18px;
   display: flex;
@@ -4849,7 +4849,7 @@ html[data-dark='true'] .pdf-hl-rect {
   line-height: 1.45;
 }
 
-.openai-guide-link {
+.gemini-guide-link {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -4862,7 +4862,7 @@ html[data-dark='true'] .pdf-hl-rect {
   text-decoration: none;
 }
 
-.openai-guide-link:hover {
+.gemini-guide-link:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
 }
 

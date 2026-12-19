@@ -128,7 +128,8 @@
         </li>
         <li>
           <strong>Assistente de estudo com IA:</strong> apenas o trecho selecionado/página atual e a
-          sua pergunta são enviados ao provedor de IA para gerar a explicação.
+          sua pergunta são enviados diretamente do seu aparelho à API do Google Gemini, usando a sua
+          própria chave, para gerar a explicação. Nenhum servidor do Folio recebe esse conteúdo.
         </li>
         <li>
           <strong>Compartilhamento de livros:</strong> só ocorre quando você aciona explicitamente o
@@ -145,8 +146,10 @@
         O desbloqueio do <strong>Folio Pro</strong> (pagamento único, sem mensalidade) é processado
         exclusivamente pelo <strong>Google Play Billing</strong>. O Folio não coleta, armazena nem
         tem acesso a números de cartão de crédito ou dados bancários. Usuários Pro que optarem por
-        configurar a própria chave de API (OpenAI ou OpenRouter) têm essa chave armazenada
-        <strong>apenas localmente no IndexedDB do próprio aparelho</strong>.
+        configurar a própria chave do Google Gemini (criada no Google AI Studio) têm essa chave armazenada
+        <strong>apenas localmente no IndexedDB do próprio aparelho</strong> e enviada somente ao Google.
+        No plano gratuito da API Gemini, o Google pode usar o conteúdo enviado para melhorar seus
+        produtos; no plano pago, não.
       </p>
 
       <h2>5. Exclusão de dados e revogação de acesso</h2>
@@ -197,7 +200,8 @@
         </li>
         <li>
           <strong>AI Study Assistant:</strong> only the selected excerpt/page and your prompt are
-          sent to the AI provider to return an explanation.
+          sent directly from your device to the Google Gemini API, using your own key, to return an
+          explanation. No Folio server receives this content.
         </li>
         <li>
           <strong>Book Sharing:</strong> happens only when you explicitly share a file stored in
@@ -214,8 +218,9 @@
         The <strong>Folio Pro</strong> lifetime unlock (one-time payment, no recurring
         subscription) is processed exclusively through <strong>Google Play Billing</strong>. Folio
         never collects or stores credit card or banking information. Pro users who choose to add
-        their own OpenAI or OpenRouter API key have it stored <strong>exclusively in local
-        IndexedDB on their device</strong>.
+        their own Google Gemini API key (created in Google AI Studio) have it stored <strong>exclusively in local
+        IndexedDB on their device</strong> and sent only to Google. On the Gemini API free tier,
+        Google may use submitted content to improve its products; on the paid tier it does not.
       </p>
 
       <h2>5. Data Deletion &amp; Revoking Access</h2>

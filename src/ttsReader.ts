@@ -1,7 +1,9 @@
+﻿import { GeminiApiError, geminiSpeech } from './geminiApi';
+
 export type TtsState = 'idle' | 'loading' | 'playing' | 'paused';
-export type TtsProvider = 'local' | 'edge' | 'openai' | 'browser';
+export type TtsProvider = 'local' | 'edge' | 'gemini' | 'browser';
 export type TtsBilingualMode = 'off' | 'en-to-pt' | 'pt-to-en';
-export type TtsNoticeCode = 'fallback_offline' | 'openai_key_invalid' | 'openai_fallback_edge';
+export type TtsNoticeCode = 'fallback_offline' | 'gemini_key_invalid' | 'gemini_fallback_edge';
 
 export interface TtsVoiceOption {
   voiceURI: string;
@@ -25,9 +27,9 @@ export interface TtsMediaMetadata {
 interface TtsPrefs {
   rate: number;
   voiceURI: string;
-  openAiEnabled: boolean;
+  geminiEnabled: boolean;
   lastEdgeVoiceURI: string;
-  lastOpenAiVoiceURI: string;
+  lastGeminiVoiceURI: string;
   bilingualMode: TtsBilingualMode;
 }
 
@@ -99,14 +101,15 @@ export const EDGE_NEURAL_VOICES: readonly TtsVoiceOption[] = [
   }
 ];
 
-export const OPENAI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
-  { voiceURI: 'openai:coral', name: 'Coral (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:nova', name: 'Nova (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:onyx', name: 'Onyx (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:sage', name: 'Sage (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:alloy', name: 'Alloy (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:echo', name: 'Echo (OpenAI Neural)', lang: 'multi', provider: 'openai' },
-  { voiceURI: 'openai:shimmer', name: 'Shimmer (OpenAI Neural)', lang: 'multi', provider: 'openai' }
+export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
+  { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Achird', name: 'Achird · amigável (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Vindemiatrix', name: 'Vindemiatrix · suave (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Aoede', name: 'Aoede · leve (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Charon', name: 'Charon · informativo (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Kore', name: 'Kore · firme (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Gacrux', name: 'Gacrux · maduro (Gemini)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Puck', name: 'Puck · animado (Gemini)', lang: 'multi', provider: 'gemini' }
 ];
 
 class TtsApiError extends Error {
@@ -268,7 +271,7 @@ function isPrefixedVoiceUri(uri: string): boolean {
   return (
     uri.startsWith('local:') ||
     uri.startsWith('edge:') ||
-    uri.startsWith('openai:') ||
+    uri.startsWith('gemini:') ||
     uri.startsWith('browser:')
   );
 }
@@ -280,9 +283,9 @@ function loadTtsPrefs(): TtsPrefs {
       return {
         rate: 1.0,
         voiceURI: '',
-        openAiEnabled: false,
+        geminiEnabled: false,
         lastEdgeVoiceURI: '',
-        lastOpenAiVoiceURI: 'openai:coral',
+        lastGeminiVoiceURI: 'gemini:Sulafat',
         bilingualMode: 'off'
       };
     }
@@ -297,7 +300,7 @@ function loadTtsPrefs(): TtsPrefs {
         ? 'edge:en-US-AvaMultilingualNeural'
         : rawVoice;
     const voiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
-    const openAiEnabled = Boolean(parsed.openAiEnabled) && voiceURI.startsWith('openai:');
+    const geminiEnabled = Boolean(parsed.geminiEnabled) && voiceURI.startsWith('gemini:');
     const rawLastEdge =
       typeof parsed.lastEdgeVoiceURI === 'string' && parsed.lastEdgeVoiceURI.startsWith('edge:')
         ? parsed.lastEdgeVoiceURI
@@ -306,11 +309,11 @@ function loadTtsPrefs(): TtsPrefs {
       rawLastEdge === 'edge:en-US-AndrewMultilingualNeural'
         ? 'edge:en-US-AvaMultilingualNeural'
         : rawLastEdge;
-    const lastOpenAiVoiceURI =
-      typeof parsed.lastOpenAiVoiceURI === 'string' &&
-      parsed.lastOpenAiVoiceURI.startsWith('openai:')
-        ? parsed.lastOpenAiVoiceURI
-        : 'openai:coral';
+    const lastGeminiVoiceURI =
+      typeof parsed.lastGeminiVoiceURI === 'string' &&
+      parsed.lastGeminiVoiceURI.startsWith('gemini:')
+        ? parsed.lastGeminiVoiceURI
+        : 'gemini:Sulafat';
     const bilingualMode: TtsBilingualMode =
       parsed.bilingualMode === 'en-to-pt' || parsed.bilingualMode === 'pt-to-en'
         ? parsed.bilingualMode
@@ -318,18 +321,18 @@ function loadTtsPrefs(): TtsPrefs {
     return {
       rate,
       voiceURI,
-      openAiEnabled,
+      geminiEnabled,
       lastEdgeVoiceURI,
-      lastOpenAiVoiceURI,
+      lastGeminiVoiceURI,
       bilingualMode
     };
   } catch {
     return {
       rate: 1.0,
       voiceURI: '',
-      openAiEnabled: false,
+      geminiEnabled: false,
       lastEdgeVoiceURI: '',
-      lastOpenAiVoiceURI: 'openai:coral',
+      lastGeminiVoiceURI: 'gemini:Sulafat',
       bilingualMode: 'off'
     };
   }
@@ -350,7 +353,7 @@ export interface TtsReaderCallbacks {
   onEmpty?: () => void;
   onEndOfBook?: () => void;
   onError?: () => void;
-  getOpenAiApiKey?: () => Promise<string>;
+  getGeminiApiKey?: () => Promise<string>;
   onNotice?: (code: TtsNoticeCode) => void;
   onSleepTimerChange?: (remainingSec: number | null) => void;
   onSleepTimerDone?: () => void;
@@ -448,8 +451,8 @@ export class TtsReaderController {
     return this.prefs.voiceURI;
   }
 
-  get isOpenAiEnabled(): boolean {
-    return this.prefs.openAiEnabled;
+  get isGeminiEnabled(): boolean {
+    return this.prefs.geminiEnabled;
   }
 
   get bilingualMode(): TtsBilingualMode {
@@ -491,13 +494,13 @@ export class TtsReaderController {
 
   getEffectiveVoiceURI(preferredLangPrefix?: string): string {
     if (this.prefs.voiceURI) {
-      if (this.prefs.voiceURI.startsWith('openai:') && !this.prefs.openAiEnabled) {
+      if (this.prefs.voiceURI.startsWith('gemini:') && !this.prefs.geminiEnabled) {
         return this.prefs.lastEdgeVoiceURI || this.getDefaultEdgeVoiceURI(preferredLangPrefix);
       }
       return this.prefs.voiceURI;
     }
-    if (this.prefs.openAiEnabled) {
-      return this.prefs.lastOpenAiVoiceURI || 'openai:coral';
+    if (this.prefs.geminiEnabled) {
+      return this.prefs.lastGeminiVoiceURI || 'gemini:Sulafat';
     }
     return this.prefs.lastEdgeVoiceURI || this.getDefaultEdgeVoiceURI(preferredLangPrefix);
   }
@@ -548,11 +551,11 @@ export class TtsReaderController {
         voiceId: uri.slice('local:'.length) || 'pt_BR-faber-medium'
       };
     }
-    if (uri.startsWith('openai:') && this.prefs.openAiEnabled) {
+    if (uri.startsWith('gemini:') && this.prefs.geminiEnabled) {
       return {
-        provider: 'openai',
+        provider: 'gemini',
         voiceURI: uri,
-        voiceId: uri.slice('openai:'.length) || 'coral'
+        voiceId: uri.slice('gemini:'.length) || 'Sulafat'
       };
     }
     if (uri.startsWith('browser:')) {
@@ -993,7 +996,7 @@ export class TtsReaderController {
   }
 
   private buildCrossPageKey(
-    provider: 'local' | 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'gemini',
     voiceId: string,
     text: string
   ): string {
@@ -1003,7 +1006,7 @@ export class TtsReaderController {
   private async synthesizeNeuralAudioUrl(
     text: string,
     blockIdx: number,
-    provider: 'local' | 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'gemini',
     voiceId: string,
     signal?: AbortSignal
   ): Promise<string> {
@@ -1030,10 +1033,39 @@ export class TtsReaderController {
       return URL.createObjectURL(blob);
     }
 
-    const userApiKey =
-      provider === 'openai' && this.callbacks.getOpenAiApiKey
-        ? await this.callbacks.getOpenAiApiKey()
-        : '';
+    if (provider === 'gemini') {
+      const apiKey = this.callbacks.getGeminiApiKey ? await this.callbacks.getGeminiApiKey() : '';
+      if (!apiKey) {
+        throw new TtsApiError(401, 'MISSING_API_KEY');
+      }
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      try {
+        const blob = await geminiSpeech({
+          apiKey,
+          text: sanitizedSpeech || text,
+          voice: voiceId,
+          signal
+        });
+        if (signal?.aborted) {
+          throw new DOMException('Aborted', 'AbortError');
+        }
+        return URL.createObjectURL(blob);
+      } catch (err) {
+        if ((err as { name?: string })?.name === 'AbortError') throw err;
+        if (err instanceof GeminiApiError) {
+          if (err.code === 'INVALID_API_KEY' || err.code === 'MISSING_API_KEY') {
+            throw new TtsApiError(401, 'INVALID_API_KEY');
+          }
+          if (err.code === 'RATE_LIMITED') {
+            throw new TtsApiError(429, 'RATE_LIMITED');
+          }
+          throw new TtsApiError(502, 'GEMINI_TTS_FAILED');
+        }
+        throw new TtsApiError(502, 'GEMINI_TTS_FAILED');
+      }
+    }
 
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
@@ -1055,8 +1087,7 @@ export class TtsReaderController {
           body: JSON.stringify({
             text: sanitizedSpeech || text,
             provider,
-            voice: voiceId,
-            userApiKey: userApiKey || undefined
+            voice: voiceId
           })
         });
 
@@ -1103,7 +1134,7 @@ export class TtsReaderController {
   private async fetchNeuralAudioUrl(
     gen: number,
     chunkIdx: number,
-    provider: 'local' | 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'gemini',
     voiceId: string
   ): Promise<string> {
     const existing = this.prefetchMap.get(chunkIdx);
@@ -1175,7 +1206,7 @@ export class TtsReaderController {
   private prefetchNextChunk(
     gen: number,
     nextIdx: number,
-    provider: 'local' | 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'gemini',
     baseVoiceId: string,
     defaultLang: string
   ): void {
@@ -1199,7 +1230,7 @@ export class TtsReaderController {
 
   private async prefetchNextPageFirstChunk(
     gen: number,
-    provider: 'local' | 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'gemini',
     baseVoiceId: string,
     defaultLang: string
   ): Promise<void> {
@@ -1436,11 +1467,11 @@ export class TtsReaderController {
         }
       }
 
-      if (provider === 'openai') {
+      if (provider === 'gemini') {
         const isKeyIssue =
           err instanceof TtsApiError &&
           (err.status === 401 || err.code === 'MISSING_API_KEY' || err.code === 'INVALID_API_KEY');
-        this.notifyOnce(isKeyIssue ? 'openai_key_invalid' : 'openai_fallback_edge');
+        this.notifyOnce(isKeyIssue ? 'gemini_key_invalid' : 'gemini_fallback_edge');
         this.sessionForcedProvider = 'edge';
         this.clearPrefetchCache();
         void this.speakCurrentCursor(gen);
@@ -1647,7 +1678,7 @@ export class TtsReaderController {
       const target = this.resolveVoiceTarget(lang);
       const provider = this.sessionForcedProvider ?? target.provider;
 
-      if (provider === 'edge' || provider === 'openai') {
+      if (provider === 'edge' || provider === 'gemini') {
         const baseNeuralVoiceId =
           this.sessionForcedProvider === 'edge' && target.provider !== 'edge'
             ? (this.prefs.lastEdgeVoiceURI || this.getDefaultEdgeVoiceURI(lang)).slice(
@@ -1795,18 +1826,18 @@ export class TtsReaderController {
     this.noticedCodes.clear();
     this.prefs.voiceURI = voiceURI;
 
-    if (voiceURI.startsWith('openai:')) {
-      this.prefs.openAiEnabled = true;
-      this.prefs.lastOpenAiVoiceURI = voiceURI;
+    if (voiceURI.startsWith('gemini:')) {
+      this.prefs.geminiEnabled = true;
+      this.prefs.lastGeminiVoiceURI = voiceURI;
     } else if (voiceURI.startsWith('local:')) {
-      this.prefs.openAiEnabled = false;
+      this.prefs.geminiEnabled = false;
     } else if (voiceURI.startsWith('edge:')) {
-      this.prefs.openAiEnabled = false;
+      this.prefs.geminiEnabled = false;
       this.prefs.lastEdgeVoiceURI = voiceURI;
     } else if (voiceURI.startsWith('browser:')) {
-      this.prefs.openAiEnabled = false;
+      this.prefs.geminiEnabled = false;
     } else {
-      this.prefs.openAiEnabled = false;
+      this.prefs.geminiEnabled = false;
     }
 
     saveTtsPrefs(this.prefs);
@@ -1820,19 +1851,19 @@ export class TtsReaderController {
     }
   }
 
-  setOpenAiEnabled(enabled: boolean): void {
+  setGeminiEnabled(enabled: boolean): void {
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
-    this.prefs.openAiEnabled = enabled;
+    this.prefs.geminiEnabled = enabled;
 
     if (enabled) {
       if (this.prefs.voiceURI.startsWith('edge:')) {
         this.prefs.lastEdgeVoiceURI = this.prefs.voiceURI;
       }
-      this.prefs.voiceURI = this.prefs.lastOpenAiVoiceURI || 'openai:coral';
+      this.prefs.voiceURI = this.prefs.lastGeminiVoiceURI || 'gemini:Sulafat';
     } else {
-      if (this.prefs.voiceURI.startsWith('openai:')) {
-        this.prefs.lastOpenAiVoiceURI = this.prefs.voiceURI;
+      if (this.prefs.voiceURI.startsWith('gemini:')) {
+        this.prefs.lastGeminiVoiceURI = this.prefs.voiceURI;
       }
       this.prefs.voiceURI = this.prefs.lastEdgeVoiceURI || '';
     }

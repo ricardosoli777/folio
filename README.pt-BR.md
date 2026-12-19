@@ -126,19 +126,18 @@ Assim que o deploy terminar, a **Vercel disponibiliza a sua URL** (ex.: `https:/
 
 ---
 
-## Como Usar a IA ("Explicar com IA" e Microfone)
+## Como Usar a IA e a Voz Neural do Gemini (Google Gemini)
 
-O Folio traz um assistente integrado para explicar trechos, simplificar textos, resumir capítulos e conversar por texto ou microfone sobre o livro. Para ativar a conversa com a IA na sua instalação:
+O Folio traz um assistente integrado para explicar trechos, simplificar textos, resumir capítulos e conversar por texto ou microfone sobre o livro, além da narração **Gemini Neural**. Tudo usa **uma única chave gratuita do Google Gemini**, criada com a sua própria conta Google:
 
-1. Crie uma conta na plataforma da OpenAI (**OpenAI Platform / Chat Playground**): [platform.openai.com](https://platform.openai.com/).
-2. Acesse **Settings → Billing** (Faturamento) e adicione saldo de **créditos de API** na sua conta.
-   > *Importante: a assinatura do ChatGPT Plus **não** inclui créditos da API — a carteira da OpenAI API no Playground é separada.*
-3. Vá em **API Keys → + Create new secret key**, gere uma chave (`sk-...`) e copie-a.
-4. Abra o seu **Folio**, acesse **Papel / Fonte (`Aa`)** (ou o painel **Explicar com IA** durante a leitura), cole a sua chave `sk-...` e clique em **Salvar chave**.
+1. Abra o **[Google AI Studio → API keys](https://aistudio.google.com/apikey)** e entre com a sua conta Google.
+2. Clique em **Criar chave de API** → **Criar chave em novo projeto** (não precisa de cartão) e copie a chave (começa com `AIza...`).
+3. No **Folio**, abra **Papel / Fonte (`Aa`)** (ou o painel **Explicar com IA** durante a leitura), cole a chave e clique em **Salvar chave**.
+4. Opcional: ative **Usar voz neural do Gemini (TTS)** para narrar com as vozes do Gemini.
 
-A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a opção de voz neural da OpenAI para leitura em áudio).
+A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto ao Google** (`generativelanguage.googleapis.com`) — não existe servidor do Folio no meio. O chat usa o `gemini-3.8-flash`; a narração usa o `gemini-3.8-flash-lite-tts` (com reserva no `gemini-3.8-flash-tts`).
 
-> *(Alternativa: no mesmo campo você também pode colar uma chave `sk-or-...` da [OpenRouter](https://openrouter.ai/), caso prefira usar modelos disponíveis por lá.)*
+> *Observação sobre o plano gratuito: o Google define limites diários e pode usar o conteúdo enviado no plano gratuito para melhorar seus produtos. Ative o faturamento no seu projeto Google para limites maiores e mais privacidade.*
 
 ---
 
@@ -167,17 +166,17 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a op�
 - **Pastas / Coleções na Biblioteca (Subpastas Reais no Drive)**
   - Organize livros, estudos e documentos em pastas que viram **subpastas reais dentro de `Folio/`** no seu Google Drive e sincronizam entre PC e celular.
 - **Narração em Áudio Neural Offline (Piper WASM) + Bilíngue + Timer de Dormir**
-  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — *Faber* e *Edresson* em `pt-BR`, *Hannah* e *Lessac* em `en-US`), além de vozes neurais compartilhadas (Edge TTS) e opção de **API Key própria da OpenAI** com guia passo a passo integrado.
+  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — *Faber* e *Edresson* em `pt-BR`, *Hannah* e *Lessac* em `en-US`), além de vozes neurais compartilhadas (Edge TTS) e **voz neural do Gemini** com a sua chave gratuita do Google e guia passo a passo integrado.
   - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
   - **Filtro inteligente de fala** ignora símbolos decorativos, asteriscos, traços soltos, marcadores e pontilhados repetidos, mantendo `@` (e-mails), `©` (copyright), palavras com hífen, números e datas — tanto na narração do livro quanto no assistente de estudo.
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
   - **Timer de dormir** (`10m`, `15m`, `30m`, `45m`) com redução suave de volume nos últimos 4 segundos e parada imediata ao fechar o app ou trocar de livro.
 - **Folio Grátis vs. Folio Pro (Pagamento Único Vitalício)**
   - **Grátis para sempre:** leitura ilimitada offline (PDF, EPUB, Word, Excel, NF-e), 6 temas de papel, 4 fontes, zoom, marca-texto com 4 cores, notas, pastas e sincronização com o Google Drive.
-  - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** desbloqueia vozes neurais offline, modo bilíngue, assistente de estudo com IA (com a própria chave OpenAI/OpenRouter e guia passo a passo), microfone, histórico por livro e links de compartilhamento no Google Drive.
-- **Assistente IA (OpenAI / OpenRouter) + "Relembrar onde parei" + Histórico por Livro**
+  - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** desbloqueia vozes neurais offline, modo bilíngue, assistente de estudo com IA (com a própria chave gratuita do Google Gemini e guia passo a passo), microfone, histórico por livro e links de compartilhamento no Google Drive.
+- **Assistente IA (Google Gemini) + "Relembrar onde parei" + Histórico por Livro**
   - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), **histórico de conversa salvo por livro** no IndexedDB e **microfone**.
-  - Cada usuário salva a própria chave OpenAI (`sk-...`) ou OpenRouter (`sk-or-...`) localmente no IndexedDB.
+  - Cada usuário salva a própria chave do Google Gemini (`AIza...`) localmente no IndexedDB; as requisições vão direto do aparelho para o Google.
 - **Cards Compactos em Fonte & Papel + Carregamento Sob Demanda**
   - As ações dentro de **Fonte & Papel** aparecem em grade de cards com ícones (4 por linha no PC, 3 por linha no celular).
   - Módulos pesados (`Word`, `Excel`, `XML`, `EPUB`, `Crop`, `Assinar PDF` e `pdfBuilder`) são carregados sob demanda para abertura instantânea no celular.
@@ -243,9 +242,9 @@ folio/
 ├── android/                     # Wrapper nativo opcional (TWA + QuickReaderActivity)
 ├── api/
 │   ├── drive-auth.ts            # Troca/renovação permanente de refresh token (AES-256-GCM)
-│   ├── explain.ts               # Função serverless para IA, recap e chat (OpenAI e OpenRouter)
+│   ├── explain.ts               # Função serverless de sessão do dono (o chat com IA roda no aparelho via Gemini)
 │   ├── share.ts                 # Proxy para links compartilhados do Google Drive
-│   └── tts.ts                   # Função serverless para Edge TTS e OpenAI TTS neural
+│   └── tts.ts                   # Função serverless para Edge TTS neural
 ├── docs/
 │   └── banner.png               # Banner principal do repositório
 ├── public/
@@ -308,7 +307,7 @@ folio/
 
 - Todos os documentos ficam **armazenados localmente no IndexedDB** (`folio-reader-db`).
 - Quando o Google Drive é conectado, os arquivos trafegam **diretamente entre o navegador e a conta Google do próprio usuário**.
-- A chave da OpenAI / OpenRouter fica salva apenas no IndexedDB do aparelho e só é enviada quando você solicita explicação por IA ou voz neural da OpenAI.
+- A chave do Google Gemini fica salva apenas no IndexedDB do aparelho e só é enviada ao Google quando você solicita explicação por IA ou voz neural do Gemini.
 
 ## Licença
 

@@ -16,12 +16,11 @@ import {
   activateOwnerSession,
   clearOwnerSession,
   ExplainApiError,
-  getSavedOpenAiKey,
   requestPassageExplanation,
-  saveOpenAiKey,
   type ExplainChatMessage,
   type ExplainMode
 } from './aiExplain';
+import { getSavedGeminiKey, looksLikeGeminiKey, saveGeminiKey } from './geminiApi';
 import { DriveSyncService } from './driveSync';
 import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
 import { PdfEngine } from './pdfEngine';
@@ -46,7 +45,7 @@ import {
 import { ProAccessController, type ProFeature } from './proAccess';
 import {
   EDGE_NEURAL_VOICES,
-  OPENAI_NEURAL_VOICES,
+  GEMINI_NEURAL_VOICES,
   TtsReaderController,
   type TtsBilingualMode,
   type TtsNoticeCode,
@@ -397,7 +396,7 @@ class FolioApp {
   ) as HTMLButtonElement;
   private sheetAiKeyStatus = document.getElementById('sheet-ai-key-status')!;
   private aiKeySettingsSection = document.getElementById('ai-key-settings-section')!;
-  private toggleOpenAiTts = document.getElementById('toggle-openai-tts') as HTMLInputElement;
+  private toggleGeminiTts = document.getElementById('toggle-gemini-tts') as HTMLInputElement;
   private proPlanStatus = document.getElementById('pro-plan-status')!;
   private btnProPlanOpen = document.getElementById('btn-pro-plan-open') as HTMLButtonElement;
   private proBackdrop = document.getElementById('pro-backdrop')!;
@@ -470,7 +469,7 @@ class FolioApp {
       onEmpty: () => this.showToast(t('ttsEmptyToast')),
       onEndOfBook: () => this.showToast(t('ttsEndedToast')),
       onError: () => this.showToast(t('ttsUnsupportedToast')),
-      getOpenAiApiKey: () => getSavedOpenAiKey(),
+      getGeminiApiKey: () => getSavedGeminiKey(),
       translateSpeechText: (text, direction, signal) =>
         this.translateTextForBilingualAudio(text, direction, signal),
       onSleepTimerChange: (remainingSec) => this.syncTtsSleepUi(remainingSec),
@@ -478,10 +477,10 @@ class FolioApp {
       onNotice: (code: TtsNoticeCode) => {
         if (code === 'fallback_offline') {
           this.showToast(t('ttsFallbackOfflineToast'));
-        } else if (code === 'openai_key_invalid') {
-          this.showToast(t('ttsOpenAiKeyInvalidToast'));
-        } else if (code === 'openai_fallback_edge') {
-          this.showToast(t('ttsOpenAiFallbackToast'));
+        } else if (code === 'gemini_key_invalid') {
+          this.showToast(t('ttsGeminiKeyInvalidToast'));
+        } else if (code === 'gemini_fallback_edge') {
+          this.showToast(t('ttsGeminiFallbackToast'));
         }
       }
     });
@@ -677,36 +676,36 @@ class FolioApp {
 
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
-      this.toggleOpenAiTts.checked = this.proAccess.isPro && this.tts.isOpenAiEnabled;
+      this.toggleGeminiTts.checked = this.proAccess.isPro && this.tts.isGeminiEnabled;
       this.renderLocalVoicesManager();
     });
 
-    this.toggleOpenAiTts.addEventListener('change', () => {
+    this.toggleGeminiTts.addEventListener('change', () => {
       void (async () => {
         if (!this.requirePro('tts')) {
-          this.toggleOpenAiTts.checked = false;
+          this.toggleGeminiTts.checked = false;
           return;
         }
-        if (this.toggleOpenAiTts.checked) {
-          const key = await getSavedOpenAiKey();
+        if (this.toggleGeminiTts.checked) {
+          const key = await getSavedGeminiKey();
           if (!key) {
-            this.toggleOpenAiTts.checked = false;
-            this.showToast(t('ttsOpenAiNeedKeyToast'));
+            this.toggleGeminiTts.checked = false;
+            this.showToast(t('ttsGeminiNeedKeyToast'));
             this.inputSheetAiKey.focus();
             return;
           }
-          if (key.startsWith('sk-or-')) {
-            this.toggleOpenAiTts.checked = false;
-            this.showToast(t('ttsOpenAiNeedOpenAiKeyToast'));
+          if (!looksLikeGeminiKey(key)) {
+            this.toggleGeminiTts.checked = false;
+            this.showToast(t('ttsGeminiNeedOpenAiKeyToast'));
             return;
           }
-          this.tts.setOpenAiEnabled(true);
+          this.tts.setGeminiEnabled(true);
           this.populateTtsVoices();
-          this.showToast(t('ttsOpenAiEnabledToast'));
+          this.showToast(t('ttsGeminiEnabledToast'));
         } else {
-          this.tts.setOpenAiEnabled(false);
+          this.tts.setGeminiEnabled(false);
           this.populateTtsVoices();
-          this.showToast(t('ttsOpenAiDisabledToast'));
+          this.showToast(t('ttsGeminiDisabledToast'));
         }
       })();
     });
@@ -891,7 +890,7 @@ class FolioApp {
     document.getElementById('btn-ai-key-toggle')!.addEventListener('click', () => {
       this.aiKeyBox.hidden = !this.aiKeyBox.hidden;
       if (!this.aiKeyBox.hidden) {
-        void getSavedOpenAiKey().then((key) => {
+        void getSavedGeminiKey().then((key) => {
           this.inputAiKey.value = key;
           this.inputAiKey.focus();
         });
@@ -901,7 +900,11 @@ class FolioApp {
     document.getElementById('btn-ai-key-save')!.addEventListener('click', () => {
       void (async () => {
         const val = this.inputAiKey.value.trim();
-        await saveOpenAiKey(val);
+        if (val && !looksLikeGeminiKey(val)) {
+          this.showToast(t('aiInvalidKeyToast'));
+          return;
+        }
+        await saveGeminiKey(val);
         await this.syncAiKeyUi();
         this.aiKeyBox.hidden = true;
         this.showToast(val ? t('aiKeySavedToast') : t('aiKeyRemovedToast'));
@@ -911,53 +914,14 @@ class FolioApp {
       })();
     });
 
-    document.getElementById('btn-ai-google-connect')!.addEventListener('click', () => {
-      void (async () => {
-        if (!this.driveSync.getClientId()) {
-          this.showToast(t('driveNeedClientIdToast'));
-          return;
-        }
-        try {
-          const promptMode = this.driveSync.isConnected() ? 'consent' : '';
-          await this.driveSync.connect(promptMode);
-          const googleToken = this.driveSync.getAccessToken();
-          const status = googleToken ? await activateOwnerSession(googleToken) : 'error';
-          this.syncDriveUi();
-
-          if (status === 'ok') {
-            this.proAccess.setOwnerVerified(true);
-            this.syncProUi();
-            this.showToast(t('aiOwnerUnlockedToast'));
-            this.aiKeyBox.hidden = true;
-            if (this.aiCurrentPassage) {
-              const pendingQ = this.inputAiQuestion.value.trim();
-              if (pendingQ) {
-                const speakReply = this.aiQuestionWasDictated;
-                this.aiQuestionWasDictated = false;
-                this.inputAiQuestion.value = '';
-                this.setActiveAiModeChip('explain');
-                void this.runAiExplanation('ask', pendingQ, speakReply);
-              } else {
-                void this.runAiExplanation(this.aiCurrentMode);
-              }
-            }
-          } else if (status === 'not_owner') {
-            this.showToast(t('aiOwnerNotAllowedToast'));
-            this.aiKeyBox.hidden = false;
-          } else {
-            this.showToast(t('driveErrorToast'));
-          }
-        } catch {
-          this.syncDriveUi();
-          this.showToast(t('driveErrorToast'));
-        }
-      })();
-    });
-
     document.getElementById('btn-sheet-ai-key-save')!.addEventListener('click', () => {
       void (async () => {
         const val = this.inputSheetAiKey.value.trim();
-        await saveOpenAiKey(val);
+        if (val && !looksLikeGeminiKey(val)) {
+          this.showToast(t('aiInvalidKeyToast'));
+          return;
+        }
+        await saveGeminiKey(val);
         await this.syncAiKeyUi();
         this.showToast(val ? t('aiKeySavedToast') : t('aiKeyRemovedToast'));
       })();
@@ -965,7 +929,7 @@ class FolioApp {
 
     this.btnSheetAiKeyClear.addEventListener('click', () => {
       void (async () => {
-        await saveOpenAiKey('');
+        await saveGeminiKey('');
         await this.syncAiKeyUi();
         this.showToast(t('aiKeyRemovedToast'));
       })();
@@ -3122,8 +3086,8 @@ class FolioApp {
       this.ttsVoiceSelect.appendChild(group);
     };
 
-    if (this.proAccess.isPro && this.tts.isOpenAiEnabled) {
-      appendGroup(t('ttsGroupOpenAi'), OPENAI_NEURAL_VOICES, false);
+    if (this.proAccess.isPro && this.tts.isGeminiEnabled) {
+      appendGroup(t('ttsGroupGemini'), GEMINI_NEURAL_VOICES, false);
     }
 
     const storedLocal = LOCAL_NEURAL_VOICES.filter((v) => this.storedLocalVoiceIds.has(v.id));
@@ -3474,7 +3438,7 @@ class FolioApp {
 
       if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
         this.aiKeyBox.hidden = false;
-        this.inputAiKey.value = await getSavedOpenAiKey();
+        this.inputAiKey.value = await getSavedGeminiKey();
         if (isAsk) {
           this.inputAiQuestion.value = cleanQuestion;
           this.showToast(t('aiNeedAuthToSendToast'));
@@ -3483,13 +3447,15 @@ class FolioApp {
         this.renderAiConversation(false, t('aiNeedKeyHint'));
       } else if (err instanceof ExplainApiError && err.code === 'INVALID_API_KEY') {
         this.aiKeyBox.hidden = false;
-        this.inputAiKey.value = await getSavedOpenAiKey();
+        this.inputAiKey.value = await getSavedGeminiKey();
         if (isAsk) {
           this.inputAiQuestion.value = cleanQuestion;
           this.showToast(t('aiNeedAuthToSendToast'));
           this.aiKeyBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
         }
         this.renderAiConversation(false, t('aiInvalidKeyToast'));
+      } else if (err instanceof ExplainApiError && err.code === 'RATE_LIMITED') {
+        this.renderAiConversation(false, t('aiRateLimitedToast'));
       } else {
         this.renderAiConversation(false, t('aiErrorToast'));
       }
@@ -3501,18 +3467,18 @@ class FolioApp {
   }
 
   private async syncAiKeyUi(): Promise<void> {
-    const key = await getSavedOpenAiKey();
+    const key = await getSavedGeminiKey();
     this.inputSheetAiKey.value = key;
     this.inputAiKey.value = key;
     this.sheetAiKeyStatus.textContent = key ? t('aiKeyStatusSaved') : t('aiKeyStatusEmpty');
     this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
     this.btnSheetAiKeyClear.hidden = !key;
 
-    const isOpenAiKey = Boolean(key) && !key.startsWith('sk-or-');
-    if ((!isOpenAiKey || !this.proAccess.isPro) && this.tts.isOpenAiEnabled) {
-      this.tts.setOpenAiEnabled(false);
+    const isGeminiKey = Boolean(key) && looksLikeGeminiKey(key);
+    if ((!isGeminiKey || !this.proAccess.isPro) && this.tts.isGeminiEnabled) {
+      this.tts.setGeminiEnabled(false);
     }
-    this.toggleOpenAiTts.checked = this.proAccess.isPro && isOpenAiKey && this.tts.isOpenAiEnabled;
+    this.toggleGeminiTts.checked = this.proAccess.isPro && isGeminiKey && this.tts.isGeminiEnabled;
     this.populateTtsVoices();
   }
 
