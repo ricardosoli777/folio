@@ -22,13 +22,8 @@ import {
   type ExplainChatMessage,
   type ExplainMode
 } from './aiExplain';
-import { extractEpubDocument } from './docEngines/epubEngine';
-import { inspectExcelMetadata, renderExcelViewer } from './docEngines/excelEngine';
-import { extractWordDocument } from './docEngines/wordEngine';
-import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
 import { DriveSyncService } from './driveSync';
 import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
-import { buildTranslatedPdf, buildTranslatedPdfFromPages } from './pdfBuilder';
 import { PdfEngine } from './pdfEngine';
 import {
   createEnToPtTranslator,
@@ -59,10 +54,12 @@ import {
   getArchivedBook,
   getLastActiveBookId,
   listArchivedBooks,
+  loadBookAiHistory,
   loadBookProgress,
   loadLibraryFolders,
   loadSettings,
   saveArchivedBook,
+  saveBookAiHistory,
   saveBookProgress,
   saveLibraryFolders,
   saveSettings,
@@ -82,8 +79,8 @@ import type {
   StoredBook
 } from './types';
 import { AppearanceController } from './ui/appearance';
-import { CropController } from './ui/cropper';
-import { PdfSignerController } from './ui/pdfSigner';
+import type { CropController } from './ui/cropper';
+import type { PdfSignerController } from './ui/pdfSigner';
 import { ReaderController } from './ui/reader';
 import { SearchController } from './ui/search';
 import { SidebarController } from './ui/sidebar';
@@ -236,8 +233,8 @@ class FolioApp {
   private pdfEngine = new PdfEngine();
   private driveSync = new DriveSyncService();
   private appearance: AppearanceController;
-  private cropper: CropController;
-  private signer: PdfSignerController;
+  private cropper: CropController | null = null;
+  private signer: PdfSignerController | null = null;
   private reader: ReaderController;
   private sidebar: SidebarController;
   private search: SearchController;
@@ -369,6 +366,7 @@ class FolioApp {
   private selectionExplainPill = document.getElementById('selection-explain-pill') as HTMLElement;
   private aiBackdrop = document.getElementById('ai-backdrop')!;
   private aiPanel = document.getElementById('ai-explain-panel')!;
+  private btnAiClearHistory = document.getElementById('btn-ai-clear-history') as HTMLButtonElement;
   private aiExcerptQuote = document.getElementById('ai-excerpt-quote')!;
   private aiKeyBox = document.getElementById('ai-key-box')!;
   private inputAiKey = document.getElementById('input-ai-key') as HTMLInputElement;
@@ -414,25 +412,6 @@ class FolioApp {
     this.search = new SearchController({
       engine: this.pdfEngine,
       onJumpToPage: (page) => void this.reader.goToPage(page)
-    });
-
-    this.cropper = new CropController({
-      engine: this.pdfEngine,
-      onToast: (msg) => this.showToast(msg)
-    });
-
-    this.signer = new PdfSignerController({
-      engine: this.pdfEngine,
-      getPdfBytes: () => this.getActiveDocumentBuffer(),
-      onSaveAs: async (bytes, suggestedName) => {
-        await this.saveBytesWithPickerOrDownload(bytes, suggestedName, 'application/pdf', 'PDF Document', '.pdf');
-      },
-      onSaveToFolio: async (bytes, suggestedName) => {
-        const ab = bytes.slice().buffer;
-        const id = buildBookId(suggestedName, ab.byteLength);
-        await this.archiveDocument(id, suggestedName, ab.byteLength, 'pdf', ab, true);
-      },
-      onToast: (msg) => this.showToast(msg)
     });
 
     this.reader = new ReaderController({
@@ -724,7 +703,18 @@ class FolioApp {
 
     // AI Passage Explainer
     this.btnAiExplain.addEventListener('click', () => {
-      void this.openAiExplainForSelectionOrPage(false);
+      void this.openAiExplainForSelectionOrPage(true);
+    });
+    this.btnAiClearHistory.addEventListener('click', () => {
+      this.aiHistory = [];
+      this.aiCurrentAnswer = '';
+      this.aiAnswerActions.hidden = true;
+      this.btnAiClearHistory.hidden = true;
+      if (this.activeBookId) {
+        void saveBookAiHistory(this.activeBookId, []);
+      }
+      this.renderAiConversation(false);
+      this.showToast(t('aiHistoryClearedToast'));
     });
     this.btnSheetAiExplain.addEventListener('click', () => {
       this.appearance.close();
@@ -936,7 +926,6 @@ class FolioApp {
         if (!mode || !this.aiCurrentPassage) return;
         this.voiceInput.abort();
         this.resetAiMicUi();
-        this.aiHistory = [];
         this.setActiveAiModeChip(mode);
         void this.runAiExplanation(mode);
       });
@@ -1071,24 +1060,32 @@ class FolioApp {
 
     document.getElementById('btn-sign-pdf')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
-      void this.signer.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+      void this.ensureSigner().then((s) =>
+        s.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName)
+      );
     });
 
     document.getElementById('btn-sheet-sign-pdf')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
       this.appearance.close();
-      void this.signer.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+      void this.ensureSigner().then((s) =>
+        s.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName)
+      );
     });
 
     document.getElementById('btn-crop-page')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
-      void this.cropper.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+      void this.ensureCropper().then((c) =>
+        c.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName)
+      );
     });
 
     document.getElementById('btn-sheet-crop-page')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
       this.appearance.close();
-      void this.cropper.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+      void this.ensureCropper().then((c) =>
+        c.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName)
+      );
     });
 
     document.getElementById('btn-fullscreen')!.addEventListener('click', () => {
@@ -1429,6 +1426,47 @@ class FolioApp {
           if (getLastActiveBookId() === localId) {
             setLastActiveBookId(null);
           }
+        },
+        async (localId, remoteLastPage, remoteMarkedPage, remoteUpdatedAt) => {
+          const localProg = loadBookProgress(localId);
+          const localUpdatedAt = localProg.updatedAt ?? 0;
+          const remoteIsNewer =
+            remoteUpdatedAt > 0
+              ? remoteUpdatedAt > localUpdatedAt + 2000
+              : remoteLastPage > localProg.lastPage ||
+                (remoteMarkedPage !== null && remoteMarkedPage !== localProg.markedPage);
+
+          if (
+            remoteIsNewer &&
+            (remoteLastPage !== localProg.lastPage || remoteMarkedPage !== localProg.markedPage)
+          ) {
+            const updated: BookProgress = {
+              ...localProg,
+              lastPage: remoteLastPage,
+              markedPage: remoteMarkedPage,
+              updatedAt: remoteUpdatedAt || Date.now()
+            };
+            saveBookProgress(localId, updated, true);
+            await updateBookProgressInDb(localId, remoteLastPage, remoteMarkedPage);
+            if (this.activeBookId === localId) {
+              this.activeProgress.lastPage = remoteLastPage;
+              this.activeProgress.markedPage = remoteMarkedPage;
+              this.activeProgress.updatedAt = updated.updatedAt;
+              if (this.reader.page === 1 && remoteLastPage > 1) {
+                void this.reader.goToPage(remoteLastPage);
+                this.showToast(t('driveProgressSyncedToast', { page: remoteLastPage }));
+              }
+            }
+            return { syncedRemote: true };
+          }
+
+          const localIsNewer =
+            localUpdatedAt > remoteUpdatedAt + 2000 &&
+            (localProg.lastPage !== remoteLastPage || localProg.markedPage !== remoteMarkedPage);
+          if (localIsNewer) {
+            return { pushedLocal: true };
+          }
+          return {};
         }
       );
 
@@ -1461,7 +1499,13 @@ class FolioApp {
       }
 
       this.lastDriveSyncAt = Date.now();
-      if (!silent || result.downloaded > 0 || result.uploaded > 0 || result.removedLocal > 0) {
+      if (
+        !silent ||
+        result.downloaded > 0 ||
+        result.uploaded > 0 ||
+        result.removedLocal > 0 ||
+        result.progressSynced > 0
+      ) {
         this.showToast(
           silent
             ? t('driveAutoSyncToast')
@@ -1850,23 +1894,27 @@ class FolioApp {
         await tempEngine.destroy();
       }
     } else if (format === 'epub') {
+      const { extractEpubDocument } = await import('./docEngines/epubEngine');
       const meta = await extractEpubDocument(buffer);
       subtitle = meta.author || meta.title || undefined;
       excerpt = meta.excerpt;
       coverDataUrl = overrideCoverDataUrl ?? meta.coverDataUrl ?? coverDataUrl;
       numPages = Math.max(1, Math.ceil(meta.blocks.length / 8));
     } else if (format === 'xml') {
+      const { inspectXmlMetadata } = await import('./docEngines/xmlEngine');
       const meta = inspectXmlMetadata(buffer);
       isNfe = meta.isNfe;
       subtitle = meta.subtitle;
       excerpt = meta.excerpt;
       numPages = 1;
     } else if (format === 'word') {
+      const { extractWordDocument } = await import('./docEngines/wordEngine');
       const meta = await extractWordDocument(buffer);
       subtitle = meta.subtitle;
       excerpt = meta.excerpt;
       numPages = meta.estimatedPages;
     } else if (format === 'excel') {
+      const { inspectExcelMetadata } = await import('./docEngines/excelEngine');
       const meta = inspectExcelMetadata(buffer);
       subtitle = meta.subtitle;
       excerpt = meta.excerpt;
@@ -2013,6 +2061,7 @@ class FolioApp {
           this.activeProgress.highlights ?? []
         );
       } else if (format === 'epub') {
+        const { extractEpubDocument } = await import('./docEngines/epubEngine');
         const extracted = await extractEpubDocument(record.data);
         document.body.classList.add('reading-mode');
         document.body.classList.remove('immersive');
@@ -2041,6 +2090,7 @@ class FolioApp {
           this.activeProgress.highlights ?? []
         );
       } else if (format === 'word') {
+        const { extractWordDocument } = await import('./docEngines/wordEngine');
         const extracted = await extractWordDocument(record.data);
         document.body.classList.add('reading-mode');
         document.body.classList.remove('immersive');
@@ -2069,6 +2119,7 @@ class FolioApp {
         document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = true));
         document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
 
+        const { renderXmlViewer } = await import('./docEngines/xmlEngine');
         const viewer = renderXmlViewer(this.docViewerHost, record.data, (msg) =>
           this.showToast(msg)
         );
@@ -2086,6 +2137,7 @@ class FolioApp {
         document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
 
         const startSheetIdx = Math.max(0, (resumePage || 1) - 1);
+        const { renderExcelViewer } = await import('./docEngines/excelEngine');
         const viewer = renderExcelViewer(
           this.docViewerHost,
           record.data,
@@ -2443,6 +2495,43 @@ class FolioApp {
     this.showToast(t('hlExportedToast'));
   }
 
+  private async ensureCropper(): Promise<CropController> {
+    if (!this.cropper) {
+      const { CropController: CropCtor } = await import('./ui/cropper');
+      this.cropper = new CropCtor({
+        engine: this.pdfEngine,
+        onToast: (msg) => this.showToast(msg)
+      });
+    }
+    return this.cropper;
+  }
+
+  private async ensureSigner(): Promise<PdfSignerController> {
+    if (!this.signer) {
+      const { PdfSignerController: SignerCtor } = await import('./ui/pdfSigner');
+      this.signer = new SignerCtor({
+        engine: this.pdfEngine,
+        getPdfBytes: () => this.getActiveDocumentBuffer(),
+        onSaveAs: async (bytes, suggestedName) => {
+          await this.saveBytesWithPickerOrDownload(
+            bytes,
+            suggestedName,
+            'application/pdf',
+            'PDF Document',
+            '.pdf'
+          );
+        },
+        onSaveToFolio: async (bytes, suggestedName) => {
+          const ab = bytes.slice().buffer;
+          const id = buildBookId(suggestedName, ab.byteLength);
+          await this.archiveDocument(id, suggestedName, ab.byteLength, 'pdf', ab, true);
+        },
+        onToast: (msg) => this.showToast(msg)
+      });
+    }
+    return this.signer;
+  }
+
   private async openAiRecap(): Promise<void> {
     if (!this.activeBookId) return;
     this.showToast(t('aiRecapLoading'));
@@ -2457,7 +2546,8 @@ class FolioApp {
     this.aiCurrentPassage = passage;
     this.aiCurrentMode = 'recap';
     this.aiCurrentAnswer = '';
-    this.aiHistory = [];
+    const saved = this.activeBookId ? await loadBookAiHistory(this.activeBookId) : [];
+    this.aiHistory = saved;
     this.inputAiQuestion.value = '';
     this.setActiveAiModeChip('recap');
     this.aiExcerptQuote.textContent = `${passage.slice(0, 220).trim()}…`;
@@ -2733,8 +2823,8 @@ class FolioApp {
     this.liveTranslateEnabled = false;
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
-    this.cropper.close();
-    this.signer.close();
+    this.cropper?.close();
+    this.signer?.close();
     this.sidebar.clear();
     this.appearance.close();
     this.appearance.setActiveFormat(null);
@@ -2939,16 +3029,16 @@ class FolioApp {
       return;
 
     const selText = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() || '';
-    if (selText.length >= 8) {
+    if (selText.length >= 2) {
       this.hideSelectionExplainPill();
-      await this.openAiExplainPanel(selText);
+      await this.openAiExplainPanel(selText, true);
       return;
     }
 
-    if (preferSelection && this.pendingSelectionText.length >= 8) {
+    if (preferSelection && this.pendingSelectionText.length >= 2) {
       const passage = this.pendingSelectionText;
       this.hideSelectionExplainPill();
-      await this.openAiExplainPanel(passage);
+      await this.openAiExplainPanel(passage, true);
       return;
     }
 
@@ -2957,7 +3047,7 @@ class FolioApp {
       this.showToast(t('aiEmptySelectionToast'));
       return;
     }
-    await this.openAiExplainPanel(pageText);
+    await this.openAiExplainPanel(pageText, !preferSelection);
   }
 
   private resetAiMicUi(): void {
@@ -2966,14 +3056,16 @@ class FolioApp {
     this.aiMicStatus.hidden = true;
   }
 
-  private async openAiExplainPanel(passage: string): Promise<void> {
+  private async openAiExplainPanel(passage: string, forceExplain = true): Promise<void> {
     this.voiceInput.abort();
     this.resetAiMicUi();
     this.aiQuestionWasDictated = false;
     this.aiCurrentPassage = passage.slice(0, 4500);
     this.aiCurrentMode = 'explain';
     this.aiCurrentAnswer = '';
-    this.aiHistory = [];
+    const saved = this.activeBookId ? await loadBookAiHistory(this.activeBookId) : [];
+    this.aiHistory = saved;
+    this.btnAiClearHistory.hidden = saved.length === 0;
     this.inputAiQuestion.value = '';
     this.setActiveAiModeChip('explain');
 
@@ -2987,6 +3079,14 @@ class FolioApp {
 
     this.aiBackdrop.hidden = false;
     this.aiPanel.hidden = false;
+
+    if (!forceExplain && saved.length > 0) {
+      this.aiCurrentAnswer =
+        [...saved].reverse().find((m) => m.role === 'assistant')?.content ?? '';
+      this.renderAiConversation(false);
+      this.aiAnswerActions.hidden = !this.aiCurrentAnswer;
+      return;
+    }
 
     await this.runAiExplanation('explain');
   }
@@ -3017,12 +3117,22 @@ class FolioApp {
 
     const cleanQuestion = mode === 'ask' ? question?.trim() || '' : '';
     const isAsk = mode === 'ask' && cleanQuestion.length > 0;
-    const priorHistory = isAsk ? [...this.aiHistory] : [];
+    const priorHistory = [...this.aiHistory];
+    const historyForApi = priorHistory.slice(-10);
 
     if (isAsk) {
       this.aiHistory.push({ role: 'user', content: cleanQuestion });
-    } else {
-      this.aiHistory = [];
+    } else if (this.aiHistory.length > 0) {
+      const modeLabelMap: Record<Exclude<ExplainMode, 'ask'>, string> = {
+        explain: t('aiModeExplain'),
+        summary: t('aiModeSummary'),
+        simplify: t('aiModeSimplify'),
+        recap: t('aiModeRecap')
+      };
+      this.aiHistory.push({
+        role: 'user',
+        content: `[${modeLabelMap[mode as Exclude<ExplainMode, 'ask'>] || mode}]`
+      });
     }
 
     this.renderAiConversation(true);
@@ -3042,7 +3152,7 @@ class FolioApp {
         question: cleanQuestion || undefined,
         bookTitle: formatDisplayTitle(this.activeBookName),
         pageInfo,
-        history: priorHistory,
+        history: historyForApi,
         googleAccessToken: this.driveSync.getAccessToken() || undefined,
         locale,
         signal: controller.signal
@@ -3050,6 +3160,9 @@ class FolioApp {
 
       if (controller.signal.aborted) return;
       this.aiHistory.push({ role: 'assistant', content: result.explanation });
+      if (this.activeBookId) {
+        void saveBookAiHistory(this.activeBookId, this.aiHistory);
+      }
       this.aiCurrentAnswer = result.explanation;
       this.renderAiConversation(false);
       this.aiAnswerActions.hidden = false;
@@ -3060,9 +3173,7 @@ class FolioApp {
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;
-      if (isAsk && this.aiHistory.length > priorHistory.length) {
-        this.aiHistory = priorHistory;
-      }
+      this.aiHistory = priorHistory;
 
       if (err instanceof ExplainApiError && err.code === 'MISSING_API_KEY') {
         this.aiKeyBox.hidden = false;
@@ -3109,6 +3220,7 @@ class FolioApp {
   }
 
   private renderAiConversation(isLoading: boolean, statusNotice?: string): void {
+    this.btnAiClearHistory.hidden = this.aiHistory.length === 0;
     this.aiAnswerBox.innerHTML = '';
 
     for (const turn of this.aiHistory) {
@@ -3645,11 +3757,13 @@ class FolioApp {
 
         this.translateStatusText.textContent = t('translateBuildingPdf');
         this.translateProgressFill.style.width = '100%';
+        const { buildTranslatedPdfFromPages } = await import('./pdfBuilder');
         pdfBytes = buildTranslatedPdfFromPages(translatedTitle, translatedPages, coverImage);
       } else {
         const rawBlocks: ReflowBlock[] = [];
         if (sourceRecord) {
           this.translateStatusText.textContent = t('translateExtracting', { done: 1, total: 1 });
+          const { extractWordDocument } = await import('./docEngines/wordEngine');
           const extracted = await extractWordDocument(sourceRecord.data);
           for (const block of extracted.blocks) {
             rawBlocks.push(block);
@@ -3680,6 +3794,7 @@ class FolioApp {
 
         this.translateStatusText.textContent = t('translateBuildingPdf');
         this.translateProgressFill.style.width = '100%';
+        const { buildTranslatedPdf } = await import('./pdfBuilder');
         pdfBytes = buildTranslatedPdf(translatedTitle, translatedBlocks);
       }
 

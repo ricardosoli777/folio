@@ -435,6 +435,9 @@ const PT_BR = {
   // AI Recap (NotebookLM-style)
   aiModeRecap: 'Relembrar',
   aiRecapSheetBtn: 'Relembrar onde parei (IA)',
+  aiClearHistoryTitle: 'Limpar conversa deste livro',
+  aiHistoryClearedToast: 'Histórico da conversa limpo.',
+  driveProgressSyncedToast: 'Página atualizada pelo Drive (pág. {page}).',
   aiRecapLoading: 'Montando resumo das últimas páginas lidas...',
 
   // Library Folders
@@ -897,6 +900,9 @@ const EN: Record<I18nKey, string> = {
   // AI Recap (NotebookLM-style)
   aiModeRecap: 'Recap',
   aiRecapSheetBtn: 'Recap where I left off (AI)',
+  aiClearHistoryTitle: 'Clear chat history for this book',
+  aiHistoryClearedToast: 'Chat history cleared.',
+  driveProgressSyncedToast: 'Synced reading position from Drive (p. {page}).',
   aiRecapLoading: 'Summarizing the last pages you read...',
 
   // Library Folders

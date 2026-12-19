@@ -157,7 +157,7 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a op�
   - **Excel e CSV (`.xlsx`, `.xls`, `.csv`)** — abas por planilha, filtro e visualização confortável via SheetJS (`xlsx`).
 - **Marca-texto (3 Cores), Notas Pessoais & Exportar Resumo (`.md`)**
   - Barra flutuante ao selecionar texto com **Amarelo**, **Verde**, **Rosa**, **Nota** e **Explicar**.
-  - Grifos destacados no texto (toque para editar nota), aba dedicada **Grifos** na barra lateral, sincronização automática no Google Drive e exportação em **Markdown (`.md`)**.
+  - **Modo Marca-texto** dedicado (4 cores de tinta de papel: **Amarelo, Verde, Rosa e Azul**) com destaque em 1 toque na frase, arrastar para grifar, camada visual alinhada tanto no Texto Fluido quanto no **PDF Original**, menu rápido para trocar cor/nota/IA/apagar, aba dedicada **Grifos** na barra lateral, sincronização automática no Google Drive e exportação em **Markdown (`.md`)**.
 - **Assinar e Preencher PDF (`pdf-lib`)**
   - **Bloco de assinatura reutilizável** (dedo ou mouse, tinta preta ou azul) salvo localmente no IndexedDB.
   - Insira, arraste e redimensione **Assinatura**, **+ Texto** e **+ Data** em qualquer página do PDF, salvando via **Salvar PDF como...** ou **Salvar no Folio**.
@@ -168,15 +168,19 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a op�
   - Organize livros, estudos e documentos em pastas que viram **subpastas reais dentro de `Folio/`** no seu Google Drive e sincronizam entre PC e celular.
 - **Narração em Áudio Gratuita (Edge TTS) + Bilíngue + Timer de Dormir**
   - Vozes neurais integradas (`pt-BR` e `en-US`) sem precisar de chave de API, além de **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
+  - **Filtro inteligente de fala** ignora símbolos decorativos, asteriscos, traços soltos, marcadores e pontilhados repetidos, mantendo `@` (e-mails), `©` (copyright), palavras com hífen, números e datas — tanto na narração do livro quanto no assistente de estudo.
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
   - **Timer de dormir** (`10m`, `15m`, `30m`, `45m`) com redução suave de volume nos últimos 4 segundos e parada imediata ao fechar o app ou trocar de livro.
-- **Assistente IA (OpenAI / OpenRouter) + "Relembrar onde parei" + Microfone**
-  - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), conversa contínua e **microfone**.
+- **Assistente IA (OpenAI / OpenRouter) + "Relembrar onde parei" + Histórico por Livro**
+  - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), **histórico de conversa salvo por livro** no IndexedDB e **microfone**.
   - Cada usuário salva a própria chave OpenAI (`sk-...`) ou OpenRouter (`sk-or-...`) localmente no IndexedDB.
+- **Cards Compactos em Fonte & Papel + Carregamento Sob Demanda**
+  - As ações dentro de **Fonte & Papel** aparecem em grade de cards com ícones (4 por linha no PC, 3 por linha no celular).
+  - Módulos pesados (`Word`, `Excel`, `XML`, `EPUB`, `Crop`, `Assinar PDF` e `pdfBuilder`) são carregados sob demanda para abertura instantânea no celular.
 - **Tradução Local EN → PT-BR (Sem Chave de API) & Links Compartilháveis**
   - Traduza livros **PDF**, **EPUB** ou **Word** direto no navegador usando a API local do Chrome com fallback automático, e compartilhe livros com 1 clique pelo Google Drive.
-- **Sincronização Automática Permanente com o Google Drive**
-  - Rota opcional `/api/drive-auth` com **refresh token criptografado em AES-256-GCM**: conecte 1 única vez no PC e no celular e mantenha livros, pastas e grifos sempre sincronizados nos dois sentidos, sem popup toda hora.
+- **Sincronização Automática Permanente com o Google Drive (estilo Whispersync)**
+  - Rota opcional `/api/drive-auth` com **refresh token criptografado em AES-256-GCM**: conecte 1 única vez no PC e no celular e mantenha **livros, página onde parou, exclusões, pastas e grifos** sempre sincronizados nos dois sentidos, sem popup toda hora.
 - **Bilíngue (`pt-BR` / `en`):** alterne o idioma dentro das configurações **Papel / Fonte**.
 
 ---

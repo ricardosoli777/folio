@@ -73,6 +73,7 @@ export interface BookProgress {
   highlights?: BookHighlight[];
   zoomMode?: ZoomMode;
   customScale?: number;
+  updatedAt?: number;
 }
 
 export interface SearchMatch {

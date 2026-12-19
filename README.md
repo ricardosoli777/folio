@@ -157,7 +157,7 @@ Your API key is saved **locally inside your browser's IndexedDB** and is sent on
   - **Excel & CSV (`.xlsx`, `.xls`, `.csv`)** — multi-sheet tabs, sorting/filtering, and warm paper styling via SheetJS (`xlsx`).
 - **Highlighter (3 Colors), Personal Notes & Markdown Export**
   - Floating selection toolbar with **Yellow**, **Green**, **Pink** highlight dots, **Note**, and **Explain**.
-  - Inline highlights inside reading text (tap to view/edit note), dedicated **Highlights** sidebar tab, automatic Google Drive metadata sync, and **Export Notes (`.md`)**.
+  - Dedicated **Highlighter Mode** button (4 paper-ink colors: **Yellow, Green, Pink, Blue**) with 1-tap sentence highlighting, drag-to-highlight, full visual overlays on both Reflow and **Original PDF** pages, quick popover to change color/note/ask AI/delete, dedicated **Highlights** sidebar tab, automatic Google Drive metadata sync, and **Export Notes (`.md`)**.
 - **Sign & Fill PDF (`pdf-lib`)**
   - Built-in reusable **Signature Pad** (mouse or touch, black/blue ink) saved locally in IndexedDB.
   - Place, drag, and resize **Signatures**, **+ Text**, and **+ Date** stamps on any PDF page, then **Save PDF As...** or **Save to Folio**.
@@ -168,15 +168,19 @@ Your API key is saved **locally inside your browser's IndexedDB** and is sent on
   - Organize books, study notes, and work documents into custom folders that automatically mirror as real subfolders inside `Folio/` on your Google Drive.
 - **Built-in Free Neural Read Aloud (Edge TTS) + Bilingual Audio + Sleep Timer**
   - Integrated neural voices (`pt-BR` and `en-US`) out of the box without any API key, plus **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
+  - **Clean speech sanitization** automatically skips decorative symbols, asterisks, dashes, bullets, and repeated dots while preserving `@` (emails), `©` (copyright), hyphenated words, numbers, and dates — across both book narration and AI Study Assistant voice replies.
   - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
   - **Sleep Timer** (`10m`, `15m`, `30m`, `45m`) with smooth 4-second fade-out, plus immediate stop on app close or book switch.
 - **AI Reading Companion (OpenAI / OpenRouter) + NotebookLM-Style Recap**
-  - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, follow-up chat, and **continuous Voice Microphone** dictation.
+  - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, **persistent per-book chat history** saved in IndexedDB, and **continuous Voice Microphone** dictation.
   - Each user stores their own OpenAI (`sk-...`) or OpenRouter (`sk-or-...`) API key locally in IndexedDB.
+- **Compact Icon Cards Grid & Fast Lazy-Loaded Startup**
+  - Quick actions inside **Font & Paper** are arranged in a responsive icon cards grid (4 per row on desktop, 3 per row on mobile).
+  - Heavy engines (`Word`, `Excel`, `XML`, `EPUB`, `Crop`, `Sign PDF`, and `pdfBuilder`) load on demand for instant startup on mobile.
 - **Local EN → PT-BR Book Translation (Zero API Key) & Share Links**
   - Translate selectable **PDF**, **EPUB**, or **Word** books locally using Chrome's built-in `Translator` API with automatic fallback, plus one-click Google Drive share links.
-- **Permanent Automatic Google Drive Sync**
-  - Optional server-side `/api/drive-auth` endpoint exchanges OAuth codes for **AES-256-GCM sealed refresh tokens**, keeping PC and phone silently synced in both directions (books, folders, and highlights) with zero repeated popups.
+- **Permanent Automatic Google Drive Sync (Whispersync-Style)**
+  - Optional server-side `/api/drive-auth` endpoint exchanges OAuth codes for **AES-256-GCM sealed refresh tokens**, keeping PC and phone silently synced in both directions (**books, reading page position, deletions, folders, and highlights**) with zero repeated popups.
 - **Bilingual UI:** switch between **English (`en`)** and **Portuguese (`pt-BR`)** inside settings.
 
 ---

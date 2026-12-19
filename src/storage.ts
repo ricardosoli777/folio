@@ -113,7 +113,10 @@ export function loadBookProgress(bookId: string): BookProgress {
                 typeof h.id === 'string' &&
                 typeof h.page === 'number' &&
                 typeof h.text === 'string' &&
-                (h.color === 'yellow' || h.color === 'green' || h.color === 'pink')
+                (h.color === 'yellow' ||
+                  h.color === 'green' ||
+                  h.color === 'pink' ||
+                  h.color === 'blue')
             )
         )
       : [];
@@ -126,16 +129,25 @@ export function loadBookProgress(bookId: string): BookProgress {
         : [],
       highlights,
       zoomMode: parsed.zoomMode,
-      customScale: parsed.customScale
+      customScale: parsed.customScale,
+      updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
     };
   } catch {
     return { lastPage: 1, markedPage: null, bookmarks: [] };
   }
 }
 
-export function saveBookProgress(bookId: string, progress: BookProgress): void {
+export function saveBookProgress(
+  bookId: string,
+  progress: BookProgress,
+  preserveUpdatedAt = false
+): void {
   try {
-    localStorage.setItem(PROGRESS_PREFIX + bookId, JSON.stringify(progress));
+    const payload: BookProgress = {
+      ...progress,
+      updatedAt: preserveUpdatedAt && progress.updatedAt ? progress.updatedAt : Date.now()
+    };
+    localStorage.setItem(PROGRESS_PREFIX + bookId, JSON.stringify(payload));
   } catch {
     // Ignore storage quota / private mode failures
   }
@@ -343,6 +355,52 @@ export async function deleteArchivedBook(id: string): Promise<void> {
       resolve();
     }
   });
+  void setKvValue(AI_CHAT_KV_PREFIX + id, '');
+}
+
+export interface StoredAiMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+const AI_CHAT_KV_PREFIX = 'folio_ai_chat_v1_';
+const MAX_STORED_AI_TURNS = 30;
+
+export async function loadBookAiHistory(bookId: string): Promise<StoredAiMessage[]> {
+  if (!bookId) return [];
+  try {
+    const raw = await getKvValue(AI_CHAT_KV_PREFIX + bookId);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (m): m is StoredAiMessage =>
+          Boolean(m) &&
+          typeof m === 'object' &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0
+      )
+      .slice(-MAX_STORED_AI_TURNS);
+  } catch {
+    return [];
+  }
+}
+
+export async function saveBookAiHistory(
+  bookId: string,
+  history: StoredAiMessage[]
+): Promise<void> {
+  if (!bookId) return;
+  const trimmed = history
+    .filter((m) => (m.role === 'user' || m.role === 'assistant') && m.content.trim().length > 0)
+    .slice(-MAX_STORED_AI_TURNS);
+  if (trimmed.length === 0) {
+    await setKvValue(AI_CHAT_KV_PREFIX + bookId, '');
+    return;
+  }
+  await setKvValue(AI_CHAT_KV_PREFIX + bookId, JSON.stringify(trimmed));
 }
 
 export async function getKvValue(key: string): Promise<string> {

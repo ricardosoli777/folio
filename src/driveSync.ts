@@ -61,6 +61,7 @@ interface DriveFileRecord {
     format?: string;
     lastPage?: string;
     markedPage?: string;
+    progressUpdatedAt?: string;
     folder?: string;
   };
 }
@@ -641,6 +642,7 @@ export class DriveSyncService {
       format: book.format ?? 'pdf',
       lastPage: String(book.lastPage ?? 1),
       markedPage: book.markedPage ? String(book.markedPage) : '',
+      progressUpdatedAt: String(book.lastOpened || Date.now()),
       folder: folderName ? folderName.trim() : ''
     };
 
@@ -696,7 +698,8 @@ export class DriveSyncService {
         body: JSON.stringify({
           appProperties: {
             lastPage: String(lastPage),
-            markedPage: markedPage ? String(markedPage) : ''
+            markedPage: markedPage ? String(markedPage) : '',
+            progressUpdatedAt: String(Date.now())
           }
         })
       });
@@ -1186,16 +1189,30 @@ export class DriveSyncService {
     ) => Promise<void>,
     onLinkedLocal: (localId: string, driveFileId: string) => Promise<void>,
     getLocalFolderForBook?: (localId: string) => string | null,
-    onRemoteDeleted?: (localId: string) => Promise<void>
+    onRemoteDeleted?: (localId: string) => Promise<void>,
+    onRemoteProgress?: (
+      localId: string,
+      remoteLastPage: number,
+      remoteMarkedPage: number | null,
+      remoteUpdatedAt: number
+    ) => Promise<{ pushedLocal?: boolean; syncedRemote?: boolean } | void>
   ): Promise<{
     downloaded: number;
     uploaded: number;
     removedLocal: number;
     deletedRemote: number;
+    progressSynced: number;
     discoveredFolders: string[];
   }> {
     if (!this.isConnected()) {
-      return { downloaded: 0, uploaded: 0, removedLocal: 0, deletedRemote: 0, discoveredFolders: [] };
+      return {
+        downloaded: 0,
+        uploaded: 0,
+        removedLocal: 0,
+        deletedRemote: 0,
+        progressSynced: 0,
+        discoveredFolders: []
+      };
     }
 
     const remoteMeta = await this.readMetadata();
@@ -1292,6 +1309,7 @@ export class DriveSyncService {
 
     let downloaded = 0;
     let uploaded = 0;
+    let progressSynced = 0;
 
     // 3. Download remote books missing locally (skipping deleted/tombstoned items)
     for (const rf of remoteFiles) {
@@ -1306,6 +1324,24 @@ export class DriveSyncService {
       if (existing) {
         if (!existing.driveFileId) {
           await onLinkedLocal(existing.id, rf.id);
+        }
+        const remoteLastPage = Number(rf.appProperties?.lastPage || 0);
+        const remoteMarkedRaw = rf.appProperties?.markedPage;
+        const remoteMarked = remoteMarkedRaw ? Number(remoteMarkedRaw) || null : null;
+        const remoteUpdatedAt = Number(rf.appProperties?.progressUpdatedAt || 0);
+
+        if (onRemoteProgress && remoteLastPage >= 1) {
+          const outcome = await onRemoteProgress(
+            existing.id,
+            remoteLastPage,
+            remoteMarked,
+            remoteUpdatedAt
+          );
+          if (outcome?.syncedRemote) {
+            progressSynced++;
+          } else if (outcome?.pushedLocal) {
+            await this.syncProgressToDrive(rf.id, existing.lastPage, existing.markedPage);
+          }
         }
         continue;
       }
@@ -1346,6 +1382,6 @@ export class DriveSyncService {
       }
     }
 
-    return { downloaded, uploaded, removedLocal, deletedRemote, discoveredFolders };
+    return { downloaded, uploaded, removedLocal, deletedRemote, progressSynced, discoveredFolders };
   }
 }
