@@ -1,9 +1,12 @@
+import { getKvValue, setKvValue } from './storage';
 import type { BookHighlight, BookMeta, LibraryFoldersState, StoredBook } from './types';
 
 const DRIVE_CLIENT_ID_KEY = 'folio.gdrive.clientId.v1';
 const DRIVE_EMAIL_KEY = 'folio.gdrive.email.v1';
 const DRIVE_TOKEN_KEY = 'folio.gdrive.token.v1';
 const DRIVE_AUTO_CONNECT_KEY = 'folio.gdrive.autoConnect.v1';
+const DRIVE_SEALED_RT_KEY = 'folio.gdrive.sealedRt.v1';
+const DRIVE_SEALED_RT_KV_KEY = 'folio_drive_sealed_rt_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER_NAME = 'Folio';
 const METADATA_FILENAME = 'folio-metadata.json';
@@ -22,6 +25,15 @@ interface GoogleAccountsOAuth2 {
     callback: (resp: TokenResponse) => void;
     error_callback?: (err: { type?: string }) => void;
   }) => { requestAccessToken: (opts?: { prompt?: string }) => void };
+  initCodeClient?: (config: {
+    client_id: string;
+    scope: string;
+    ux_mode?: 'popup' | 'redirect';
+    select_account?: boolean;
+    hint?: string;
+    callback: (resp: { code?: string; error?: string }) => void;
+    error_callback?: (err: { type?: string }) => void;
+  }) => { requestCode: () => void };
   revoke?: (token: string, done?: () => void) => void;
 }
 
@@ -99,6 +111,7 @@ export class DriveSyncService {
   private subfolderCache = new Map<string, string>();
   private metadataFileId: string | null = null;
   private userEmail: string | null = this.readSavedEmail();
+  private refreshInFlight: Promise<boolean> | null = null;
 
   constructor() {
     const saved = this.readSavedToken();
@@ -144,11 +157,41 @@ export class DriveSyncService {
     return this.userEmail;
   }
 
+  hasSavedSealedRefreshToken(): boolean {
+    try {
+      return Boolean(localStorage.getItem(DRIVE_SEALED_RT_KEY)?.trim());
+    } catch {
+      return false;
+    }
+  }
+
+  private async readSealedRefreshToken(): Promise<string> {
+    try {
+      const ls = localStorage.getItem(DRIVE_SEALED_RT_KEY)?.trim() ?? '';
+      if (ls) return ls;
+    } catch {
+      // ignore
+    }
+    return (await getKvValue(DRIVE_SEALED_RT_KV_KEY)).trim();
+  }
+
+  private async saveSealedRefreshToken(sealed: string): Promise<void> {
+    const clean = sealed.trim();
+    try {
+      if (clean) localStorage.setItem(DRIVE_SEALED_RT_KEY, clean);
+      else localStorage.removeItem(DRIVE_SEALED_RT_KEY);
+    } catch {
+      // ignore
+    }
+    await setKvValue(DRIVE_SEALED_RT_KV_KEY, clean);
+  }
+
   shouldAutoReconnect(): boolean {
     if (this.isConnected()) return false;
+    if (this.hasSavedSealedRefreshToken()) return true;
     try {
       const enabled = localStorage.getItem(DRIVE_AUTO_CONNECT_KEY) === '1';
-      return enabled && Boolean(this.getClientId()) && Boolean(this.userEmail);
+      return enabled && Boolean(this.getClientId());
     } catch {
       return false;
     }
@@ -181,16 +224,169 @@ export class DriveSyncService {
     }
   }
 
+  private async refreshViaServer(): Promise<boolean> {
+    if (this.refreshInFlight) return this.refreshInFlight;
+
+    this.refreshInFlight = (async () => {
+      try {
+        const sealedRefreshToken = await this.readSealedRefreshToken();
+        const res = await fetch('./api/drive-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            action: 'refresh',
+            sealedRefreshToken: sealedRefreshToken || undefined
+          })
+        });
+
+        if (res.status === 401) {
+          const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+          if (errBody.error === 'REVOKED') {
+            await this.saveSealedRefreshToken('');
+          }
+          return false;
+        }
+        if (!res.ok) return false;
+
+        const data = (await res.json().catch(() => ({}))) as {
+          accessToken?: string;
+          expiresIn?: string;
+          sealedRefreshToken?: string;
+        };
+        if (!data.accessToken) return false;
+
+        const expiresInSec = Number(data.expiresIn) || 3500;
+        this.accessToken = data.accessToken;
+        this.tokenExpiresAt = Date.now() + Math.max(60, expiresInSec - 60) * 1000;
+        this.saveToken(this.accessToken, this.tokenExpiresAt);
+        this.setAutoConnectFlag(true);
+
+        if (data.sealedRefreshToken) {
+          await this.saveSealedRefreshToken(data.sealedRefreshToken);
+        }
+
+        if (!this.userEmail) {
+          try {
+            const aboutRes = await this.driveFetch(
+              'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)'
+            );
+            if (aboutRes.ok) {
+              const info = (await aboutRes.json()) as { user?: { emailAddress?: string } };
+              this.saveEmail(info.user?.emailAddress ?? null);
+            }
+          } catch {
+            // optional email
+          }
+        }
+
+        await this.ensureFolder();
+        return true;
+      } catch {
+        return false;
+      } finally {
+        this.refreshInFlight = null;
+      }
+    })();
+
+    return this.refreshInFlight;
+  }
+
+  private async fetchUserEmailAndFolder(): Promise<void> {
+    try {
+      const aboutRes = await this.driveFetch(
+        'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)'
+      );
+      if (aboutRes.ok) {
+        const info = (await aboutRes.json()) as { user?: { emailAddress?: string } };
+        this.saveEmail(info.user?.emailAddress ?? this.userEmail ?? null);
+      }
+    } catch {
+      // optional email display
+    }
+    await this.ensureFolder();
+  }
+
   async connect(promptMode: 'consent' | '' = ''): Promise<boolean> {
     const clientId = this.getClientId();
     if (!clientId) {
       throw new Error('MISSING_CLIENT_ID');
     }
 
+    if (promptMode === '' && (await this.refreshViaServer())) {
+      return true;
+    }
+
     await loadGsiScript();
     const oauth2 = window.google?.accounts?.oauth2;
     if (!oauth2) {
       throw new Error('GSI_UNAVAILABLE');
+    }
+
+    // Prefer Authorization Code Flow via /api/drive-auth for permanent silent refresh tokens
+    if (oauth2.initCodeClient && this.hasEnvClientId()) {
+      try {
+        const codeResp = await new Promise<{ code?: string; error?: string }>((resolve, reject) => {
+          const client = oauth2.initCodeClient!({
+            client_id: clientId,
+            scope: DRIVE_SCOPE,
+            ux_mode: 'popup',
+            select_account: promptMode === 'consent' ? true : undefined,
+            hint: promptMode === '' && this.userEmail ? this.userEmail : undefined,
+            callback: (resp) => {
+              if (resp.error || !resp.code) {
+                reject(new Error(resp.error || 'NO_CODE'));
+              } else {
+                resolve(resp);
+              }
+            },
+            error_callback: () => reject(new Error('OAUTH_CANCELLED'))
+          });
+          client.requestCode();
+        });
+
+        const exchangeRes = await fetch('./api/drive-auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            action: 'exchange',
+            code: codeResp.code
+          })
+        });
+
+        if (exchangeRes.ok) {
+          const data = (await exchangeRes.json()) as {
+            accessToken?: string;
+            expiresIn?: string;
+            sealedRefreshToken?: string;
+          };
+          if (data.accessToken) {
+            const expiresInSec = Number(data.expiresIn) || 3500;
+            this.accessToken = data.accessToken;
+            this.tokenExpiresAt = Date.now() + Math.max(60, expiresInSec - 60) * 1000;
+            this.saveToken(this.accessToken, this.tokenExpiresAt);
+            this.setAutoConnectFlag(true);
+            if (data.sealedRefreshToken) {
+              await this.saveSealedRefreshToken(data.sealedRefreshToken);
+            }
+            await this.fetchUserEmailAndFolder();
+            return true;
+          }
+        } else if (exchangeRes.status !== 503) {
+          throw new Error('EXCHANGE_FAILED');
+        }
+        // If 503 (server secret not configured), fall through to client-only token flow
+      } catch (err) {
+        const msg = (err as Error)?.message || '';
+        if (msg === 'OAUTH_CANCELLED' || msg === 'access_denied') {
+          throw err;
+        }
+        // Fall through to browser-only initTokenClient only if server auth isn't configured
+        if (msg === 'EXCHANGE_FAILED') {
+          throw err;
+        }
+      }
     }
 
     const token = await new Promise<TokenResponse>((resolve, reject) => {
@@ -215,30 +411,14 @@ export class DriveSyncService {
     this.saveToken(this.accessToken, this.tokenExpiresAt);
     this.setAutoConnectFlag(true);
 
-    try {
-      const aboutRes = await this.driveFetch(
-        'https://www.googleapis.com/drive/v3/about?fields=user(displayName,emailAddress)'
-      );
-      if (aboutRes.ok) {
-        const info = (await aboutRes.json()) as { user?: { emailAddress?: string } };
-        this.saveEmail(info.user?.emailAddress ?? this.userEmail ?? null);
-      }
-    } catch {
-      // optional email display
-    }
-
-    await this.ensureFolder();
+    await this.fetchUserEmailAndFolder();
     return true;
   }
 
   async trySilentConnect(): Promise<boolean> {
     if (this.isConnected()) return true;
     if (!this.shouldAutoReconnect()) return false;
-    try {
-      return await this.connect('');
-    } catch {
-      return false;
-    }
+    return this.refreshViaServer();
   }
 
   disconnect(): void {
@@ -251,6 +431,13 @@ export class DriveSyncService {
     this.saveToken(null, 0);
     this.setAutoConnectFlag(false);
     this.saveEmail(null);
+    void this.saveSealedRefreshToken('');
+    void fetch('./api/drive-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ action: 'logout' })
+    }).catch(() => undefined);
     if (tok && window.google?.accounts?.oauth2?.revoke) {
       window.google.accounts.oauth2.revoke(tok);
     }
@@ -293,9 +480,17 @@ export class DriveSyncService {
     }
   }
 
-  private async driveFetch(url: string, init: RequestInit = {}): Promise<Response> {
+  private async driveFetch(
+    url: string,
+    init: RequestInit = {},
+    allowRefresh = true
+  ): Promise<Response> {
     if (!this.isConnected()) {
-      throw new Error('NOT_CONNECTED');
+      if (allowRefresh && (await this.refreshViaServer())) {
+        // refreshed transparently
+      } else {
+        throw new Error('NOT_CONNECTED');
+      }
     }
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${this.accessToken}`);
@@ -304,6 +499,9 @@ export class DriveSyncService {
       this.accessToken = null;
       this.tokenExpiresAt = 0;
       this.saveToken(null, 0);
+      if (allowRefresh && (await this.refreshViaServer())) {
+        return this.driveFetch(url, init, false);
+      }
     }
     return res;
   }

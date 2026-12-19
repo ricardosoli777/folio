@@ -1775,21 +1775,27 @@ class FolioApp {
     await saveArchivedBook(record);
 
     // Automatic backup to user's connected Google Drive
-    if (!remoteDriveId && this.driveSync.isConnected()) {
-      const folderName = loadLibraryFolders().assignments[record.id] ?? null;
-      void this.driveSync.uploadDocument(record, folderName).then(async (driveId) => {
-        if (driveId) {
-          record.driveFileId = driveId;
-          if (this.activeBookId === record.id) {
-            this.activeDriveFileId = driveId;
+    if (!remoteDriveId) {
+      const canUpload =
+        this.driveSync.isConnected() ||
+        (this.driveSync.shouldAutoReconnect() && (await this.driveSync.trySilentConnect()));
+      if (canUpload) {
+        this.syncDriveUi();
+        const folderName = loadLibraryFolders().assignments[record.id] ?? null;
+        void this.driveSync.uploadDocument(record, folderName).then(async (driveId) => {
+          if (driveId) {
+            record.driveFileId = driveId;
+            if (this.activeBookId === record.id) {
+              this.activeDriveFileId = driveId;
+            }
+            await setBookDriveFileId(record.id, driveId);
+            this.showToast(t('driveUploadedToast'));
+            if (this.libraryView && !this.libraryView.hidden) {
+              void this.refreshLibrary();
+            }
           }
-          await setBookDriveFileId(record.id, driveId);
-          this.showToast(t('driveUploadedToast'));
-          if (this.libraryView && !this.libraryView.hidden) {
-            void this.refreshLibrary();
-          }
-        }
-      });
+        });
+      }
     }
 
     if (openNow) {
