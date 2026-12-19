@@ -113,7 +113,7 @@ Once Vercel finishes deploying, it gives you your own **URL** (e.g., `https://yo
 ### Android (Chrome / Edge)
 1. Open your Vercel **URL** in **Chrome** (or Edge).
 2. Tap **Folio ▾** in the top-left header → **Install App** *(or tap browser menu **⋮ → Install app / Add to Home screen**)*.
-3. Folio installs as a real app on your home screen, works offline, and appears in Android's **Share** sheet for `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv` files.
+3. Folio installs as a real app on your home screen, works offline, and appears in Android's **Share** sheet for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv` files.
 
 ### iPhone / iPad (Safari)
 1. Open your Vercel **URL** in **Safari**.
@@ -122,7 +122,7 @@ Once Vercel finishes deploying, it gives you your own **URL** (e.g., `https://yo
 ### Windows / macOS / Linux (Chrome or Edge)
 1. Open your Vercel **URL** in **Chrome** or **Edge**.
 2. Click **Install App** in the top menu (or the install icon in the browser address bar).
-3. On supported desktop systems, you can right-click any `.pdf`, `.xml`, `.docx`, `.xlsx`, `.xls`, or `.csv` file → **Open with → Folio** (and optionally set Folio as your default reader).
+3. On supported desktop systems, you can right-click any `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, or `.csv` file → **Open with → Folio** (and optionally set Folio as your default reader).
 
 ---
 
@@ -144,36 +144,66 @@ Your API key is saved **locally inside your browser's IndexedDB** and is sent on
 
 ## Features
 
-- **Physical Book-Paper Reading Experience**
-  - **6 curated paper themes:** *Pollen Paper*, *Editorial Ivory*, *Antique Sepia*, *Comfort Green*, *Warm Night*, and *Original White*.
-  - Fine controls for **Paper Warmth**, **Paper Brightness**, **Ink Contrast**, and subtle **Paper Fiber Texture**.
-  - **Realistic Book Pagination:** screen-fitted leaves (`BookPaginator`) with zero vertical scrolling in book mode, realistic paper-curl page turns, and navigation via side taps, swipes, or arrow keys.
-- **Built-in Free Neural Read Aloud (Edge TTS) + Screen-Off Playback**
-  - Integrated neural voices (`pt-BR` and `en-US`) available out of the box without any API key, plus **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
-  - Supports **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
-- **Explain with AI + Voice Microphone & Page Crop**
-  - Ask questions by text or voice microphone (`VoiceInputController`) about any page or highlighted excerpt.
-  - **PDF Page Crop Tool (`Crop`)**: select any area of a PDF page and copy or save it as PNG or cropped PDF.
-- **Multi-Format Document Support**
-  - **PDF (`.pdf`)** — screen-fitted reflowable book mode or original page mode, with outline, thumbnails, and full-text search.
+- **Physical Book-Paper & Kindle-Style Anti-Glare Reading**
+  - **6 curated paper themes:** *Pollen Paper*, *E-Ink / Kindle Matte*, *Editorial Ivory*, *Antique Sepia*, *Warm Night*, and *Original White*.
+  - **4 bundled offline fonts** (*Literata*, *EB Garamond*, *Inter*, *Atkinson Hyperlegible*) plus fine controls for **Paper Warmth**, **Paper Brightness**, **Ink Contrast**, **Anti-Glare Veil**, and subtle **Paper Fiber Texture**.
+  - **Instant Cache-First Startup:** opens directly from local cache with inline first-paint theme color (no black-screen delay on mobile), updating silently in the background.
+  - **Realistic Book Pagination:** screen-fitted leaves (`BookPaginator`) with paper-curl page turns and navigation via side taps (30% left/right), swipes, or arrow keys.
+- **Multi-Format Support (5 Formats)**
+  - **PDF (`.pdf`)** — screen-fitted reflowable book mode or original page mode, **desktop zoom controls** (`− / % / +`, `Ctrl+wheel`, 4-way scroll & drag-to-pan), outline, thumbnails, and full-text search.
+  - **EPUB (`.epub`, DRM-free)** — extracts cover image, title, author, chapter Table of Contents, and reflowable book layout via lazy-loaded `jszip`.
   - **XML & Brazilian Invoices (`.xml`)** — specialized **NF-e / NFC-e** viewer with summary cards, itemized tables, collapsible XML tree, and source code view.
   - **Word (`.docx`)** — converted into book-paper chapters via `mammoth`.
   - **Excel & CSV (`.xlsx`, `.xls`, `.csv`)** — multi-sheet tabs, sorting/filtering, and warm paper styling via SheetJS (`xlsx`).
-- **Local EN → PT-BR Book Translation (Zero API Key)**
-  - Open any selectable **PDF** or **Word (`.docx`)** → **Paper (`Aa`)** → **Translate book to PT-BR** using Chrome's built-in local `Translator` API with automatic fallback, saving a `(PT-BR).pdf` copy to IndexedDB.
+- **Highlighter (3 Colors), Personal Notes & Markdown Export**
+  - Floating selection toolbar with **Yellow**, **Green**, **Pink** highlight dots, **Note**, and **Explain**.
+  - Inline highlights inside reading text (tap to view/edit note), dedicated **Highlights** sidebar tab, automatic Google Drive metadata sync, and **Export Notes (`.md`)**.
+- **Sign & Fill PDF (`pdf-lib`)**
+  - Built-in reusable **Signature Pad** (mouse or touch, black/blue ink) saved locally in IndexedDB.
+  - Place, drag, and resize **Signatures**, **+ Text**, and **+ Date** stamps on any PDF page, then **Save PDF As...** or **Save to Folio**.
+- **Save As (`Ctrl+S`) & PDF Page Crop**
+  - **Save As** works across all formats using the native OS folder picker on desktop (`showSaveFilePicker`) and Android's native folder picker (`ACTION_CREATE_DOCUMENT`) inside the APK.
+  - **PDF Page Crop Tool (`Crop`)**: select any area of a PDF page and copy or save it as PNG or cropped PDF.
+- **Library Folders / Collections (Mirrored to Google Drive)**
+  - Organize books, study notes, and work documents into custom folders that automatically mirror as real subfolders inside `Folio/` on your Google Drive.
+- **Built-in Free Neural Read Aloud (Edge TTS) + Bilingual Audio + Sleep Timer**
+  - Integrated neural voices (`pt-BR` and `en-US`) out of the box without any API key, plus **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
+  - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
+  - **Sleep Timer** (`10m`, `15m`, `30m`, `45m`) with smooth 4-second fade-out, plus immediate stop on app close or book switch.
+- **AI Reading Companion (OpenAI / OpenRouter) + NotebookLM-Style Recap**
+  - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, follow-up chat, and **continuous Voice Microphone** dictation.
+  - Each user stores their own OpenAI (`sk-...`) or OpenRouter (`sk-or-...`) API key locally in IndexedDB.
+- **Local EN → PT-BR Book Translation (Zero API Key) & Share Links**
+  - Translate selectable **PDF**, **EPUB**, or **Word** books locally using Chrome's built-in `Translator` API with automatic fallback, plus one-click Google Drive share links.
+- **Permanent Automatic Google Drive Sync**
+  - Optional server-side `/api/drive-auth` endpoint exchanges OAuth codes for **AES-256-GCM sealed refresh tokens**, keeping PC and phone silently synced in both directions (books, folders, and highlights) with zero repeated popups.
 - **Bilingual UI:** switch between **English (`en`)** and **Portuguese (`pt-BR`)** inside settings.
 
 ---
 
 ## Optional Google Drive Sync Setup
 
-Each user can optionally sync books and page progress to their own **Google Drive** (inside a private `Folio` folder, 15 GB free per Google account):
+Each user can connect their own **Google Drive** (inside a private `Folio/` folder with subfolders, 15 GB free per Google account):
 
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Open **APIs & Services → Library** and enable **Google Drive API**.
-3. Configure **Google Auth Platform / OAuth consent screen** as **External** with scope `https://www.googleapis.com/auth/drive.file` (and publish the app or add test users).
+3. Configure **Google Auth Platform / OAuth consent screen** as **External** with scope `https://www.googleapis.com/auth/drive.file` and publish the app (or add test users).
 4. Under **Credentials → + Create Credentials → OAuth client ID** (**Web application**), add your URLs under **Authorized JavaScript origins** (e.g., `https://your-folio.vercel.app`, `http://localhost:5173`). Leave **Authorized redirect URIs** empty.
 5. Save the generated Client ID as `VITE_GOOGLE_CLIENT_ID` in Vercel **Environment Variables** (or paste it directly inside Folio's **Drive** modal).
+6. *(Recommended for permanent auto-sync without hourly re-login)* Also save the **Client Secret** as `GOOGLE_CLIENT_SECRET` (Encrypted, Production) in Vercel **Environment Variables**. Folio will automatically use `/api/drive-auth` with AES-256-GCM sealed refresh tokens; if omitted, it falls back gracefully to browser-only sign-in.
+
+---
+
+## Optional Native Android APK (Default Document Reader)
+
+Installing the PWA covers almost everything on Android, while the optional native Android wrapper in `android/` lets **Folio** appear directly in Android's **Open with / Always** default reader menu for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv`:
+
+- **`MainActivity`** launches your Folio deployment in full-screen Chrome **Trusted Web Activity (TWA)** (preserving Google Drive OAuth, Media Session, and automatic Vercel updates).
+- **`QuickReaderActivity`** opens tapped/shared local files directly in a dedicated warm-paper second screen using pull-based chunked loading (`FolioNativeReader`) and Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`).
+
+To build your own signed APK on GitHub Actions, run the **Build Android APK** workflow (`.github/workflows/build-android-apk.yml`) with these repository secrets:
+- `FOLIO_APP_HOST` *(your Vercel domain without `https://`)*
+- `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 ---
 
@@ -199,13 +229,19 @@ npm run preview
 
 ```text
 folio/
+├── .github/workflows/
+│   └── build-android-apk.yml    # GitHub Actions signed Android APK builder
+├── android/                     # Optional native TWA + QuickReaderActivity wrapper
 ├── api/
-│   ├── explain.ts               # Serverless AI explanation / chat endpoint (OpenAI & OpenRouter)
+│   ├── drive-auth.ts            # Permanent Google Drive OAuth refresh-token exchange (AES-256-GCM)
+│   ├── explain.ts               # Serverless AI explanation / recap / chat endpoint (OpenAI & OpenRouter)
 │   ├── share.ts                 # Shared Google Drive file proxy endpoint
 │   └── tts.ts                   # Serverless Edge TTS & optional OpenAI TTS neural audio endpoint
 ├── docs/
 │   └── banner.png               # Repository hero banner
 ├── public/
+│   ├── .well-known/
+│   │   └── assetlinks.json      # Android Digital Asset Links verification
 │   ├── icon.svg                 # Vector app icon
 │   ├── icon-192.png             # PWA icon (192x192)
 │   ├── icon-512.png             # PWA icon (512x512)
@@ -213,43 +249,45 @@ folio/
 │   └── sw.js                    # Dev Service Worker stub (production sw.js generated by Vite)
 ├── src/
 │   ├── docEngines/
+│   │   ├── epubEngine.ts        # Lazy-loaded .epub parser (jszip) with cover & TOC
 │   │   ├── excelEngine.ts       # .xlsx / .xls / .csv multi-sheet reader
 │   │   ├── wordEngine.ts        # .docx parser via mammoth -> ReflowBlock[]
 │   │   └── xmlEngine.ts         # Generic XML + Brazilian NF-e/NFC-e inspector
 │   ├── styles/
-│   │   └── main.css             # Paper themes, book layout, responsive mobile UI
+│   │   └── main.css             # Paper themes, highlights, PDF signer, folders & responsive UI
 │   ├── ui/
 │   │   ├── appearance.ts        # Paper theme, font, warmth/brightness/contrast controls
 │   │   ├── bookPaginator.ts     # Screen-fitted book pagination engine
 │   │   ├── cropper.ts           # PDF page selection & PNG/PDF crop tool
-│   │   ├── reader.ts            # Page-turn curl, side taps, swipe, PDF & reflow renderer
+│   │   ├── pdfSigner.ts         # Lazy-loaded PDF sign & fill studio (pdf-lib) + signature pad
+│   │   ├── reader.ts            # Page-turn curl, side taps, zoom, inline highlights & reflow
 │   │   ├── search.ts            # Full-text PDF search
-│   │   └── sidebar.ts           # Outline, page thumbnails & bookmarks sidebar
-│   ├── aiExplain.ts             # AI explanation client + IndexedDB API key storage
-│   ├── driveSync.ts             # Optional Google Drive API v3 OAuth sync
+│   │   └── sidebar.ts           # Outline, thumbnails, bookmarks & highlights (Markdown export)
+│   ├── aiExplain.ts             # AI explanation / recap client + IndexedDB API key storage
+│   ├── driveSync.ts             # Google Drive API v3 auto-sync (subfolders + metadata + refresh token)
 │   ├── i18n.ts                  # English (en) & Brazilian Portuguese (pt-BR) dictionaries
-│   ├── main.ts                  # Application shell, library, OS launch & event wiring
+│   ├── main.ts                  # Application shell, library folders, Save As & Android bridge
 │   ├── pdfBuilder.ts            # Multi-page PDF builder for translated books
 │   ├── pdfEngine.ts             # pdf.js wrapper + text extraction & cover thumbnails
 │   ├── samplePdf.ts             # Offline sample PDF helper
-│   ├── storage.ts               # IndexedDB (folio-reader-db) + reading progress storage
+│   ├── storage.ts               # IndexedDB (folio-reader-db), folders, highlights & signature KV
 │   ├── themes.ts                # 6 book-paper themes & 4 bundled fonts
 │   ├── translator.ts            # Local zero-API Chrome Translator + fallback engine
 │   ├── translatorWorker.ts      # Web Worker fallback for local translation
-│   ├── ttsReader.ts             # Neural TTS playback controller + Media Session API
+│   ├── ttsReader.ts             # Neural TTS controller + Media Session API + Sleep Timer
 │   ├── types.ts                 # Shared TypeScript interfaces
 │   ├── vite-env.d.ts            # Vite client & env typings
 │   └── voiceInput.ts            # Continuous voice dictation controller for AI chat
 ├── .env.example                 # Template for optional environment variables
 ├── .gitignore
-├── index.html                   # App shell markup
+├── index.html                   # App shell markup + inline first-paint theme & Android bridge
 ├── LICENSE                      # MIT License
 ├── package.json
 ├── README.md                    # English documentation
 ├── README.pt-BR.md              # Portuguese (BR) documentation
 ├── tsconfig.json
 ├── vercel.json                  # Vercel headers, PWA cache rules & SPA rewrites
-└── vite.config.ts               # Vite config + custom Network-First precache SW plugin
+└── vite.config.ts               # Vite config + instant Cache-First SW generator plugin
 ```
 
 ---
