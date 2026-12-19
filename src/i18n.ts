@@ -91,7 +91,9 @@ const PT_BR = {
   markedPill: 'Onde parei',
   removeBookTitle: 'Remover da biblioteca',
   removeBookConfirm: 'Remover "{name}" dos arquivos salvos deste aparelho?',
+  removeBookConfirmDrive: 'Remover "{name}" deste aparelho e também do Google Drive?',
   bookRemovedToast: '"{name}" removido da biblioteca.',
+  bookRemovedDriveToast: '"{name}" removido deste aparelho e do Google Drive.',
   bookArchivedToast: '"{name}" salvo na sua biblioteca offline.',
   unsupportedFormatToast: 'Formato não suportado. Use PDF, XML, DOCX, XLSX, XLS ou CSV.',
 
@@ -546,7 +548,9 @@ const EN: Record<I18nKey, string> = {
   markedPill: 'Stopped here',
   removeBookTitle: 'Remove from library',
   removeBookConfirm: 'Remove "{name}" from locally saved files on this device?',
+  removeBookConfirmDrive: 'Remove "{name}" from this device and also from Google Drive?',
   bookRemovedToast: '"{name}" removed from library.',
+  bookRemovedDriveToast: '"{name}" removed from this device and Google Drive.',
   bookArchivedToast: '"{name}" saved to your offline library.',
   unsupportedFormatToast: 'Unsupported format. Use PDF, XML, DOCX, XLSX, XLS, or CSV.',
 

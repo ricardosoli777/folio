@@ -275,6 +275,7 @@ class FolioApp {
   private activeFolder = 'all';
   private libraryQuery = '';
   private lastDriveSyncAt = 0;
+  private driveSyncInFlight = false;
   private metadataSyncTimer: number | null = null;
   private folderBar = document.getElementById('folder-bar')!;
   private btnTtsBarSleep = document.getElementById('btn-tts-bar-sleep') as HTMLButtonElement;
@@ -1281,7 +1282,8 @@ class FolioApp {
   }
 
   private async runFullDriveSync(silent = false): Promise<void> {
-    if (!this.driveSync.isConnected()) return;
+    if (!this.driveSync.isConnected() || this.driveSyncInFlight) return;
+    this.driveSyncInFlight = true;
     this.driveBtnLabel.textContent = t('driveSyncing');
     try {
       const localBooks = await listArchivedBooks();
@@ -1293,6 +1295,7 @@ class FolioApp {
           const fmt = detectDocFormat(name, mime);
           if (!fmt) return;
           const id = buildBookId(name, buffer.byteLength);
+          if (this.driveSync.isPendingDelete(id, driveFileId, name)) return;
           if (folderName) {
             assignBookFolder(id, folderName);
           }
@@ -1311,16 +1314,25 @@ class FolioApp {
         async (localId, driveFileId) => {
           await setBookDriveFileId(localId, driveFileId);
         },
-        (localId) => foldersState.assignments[localId] ?? null
+        (localId) => foldersState.assignments[localId] ?? null,
+        async (localId) => {
+          await deleteArchivedBook(localId);
+          assignBookFolder(localId, null);
+          if (getLastActiveBookId() === localId) {
+            setLastActiveBookId(null);
+          }
+        }
       );
 
       for (const discovered of result.discoveredFolders) {
         addLibraryFolder(discovered);
       }
 
+      const updatedLocalBooks = await listArchivedBooks();
       const mergedMeta = await this.driveSync.syncMetadata(
         loadLibraryFolders(),
-        this.collectAllLocalHighlights()
+        this.collectAllLocalHighlights(),
+        updatedLocalBooks
       );
       if (mergedMeta) {
         saveLibraryFolders({
@@ -1340,7 +1352,7 @@ class FolioApp {
       }
 
       this.lastDriveSyncAt = Date.now();
-      if (!silent || result.downloaded > 0 || result.uploaded > 0) {
+      if (!silent || result.downloaded > 0 || result.uploaded > 0 || result.removedLocal > 0) {
         this.showToast(
           silent
             ? t('driveAutoSyncToast')
@@ -1353,6 +1365,7 @@ class FolioApp {
         this.showToast(t('driveErrorToast'));
       }
     } finally {
+      this.driveSyncInFlight = false;
       this.syncDriveUi();
     }
   }
@@ -1776,6 +1789,7 @@ class FolioApp {
 
     // Automatic backup to user's connected Google Drive
     if (!remoteDriveId) {
+      this.driveSync.clearPendingDelete(record.id, record.name);
       const canUpload =
         this.driveSync.isConnected() ||
         (this.driveSync.shouldAutoReconnect() && (await this.driveSync.trySilentConnect()));
@@ -3753,18 +3767,45 @@ class FolioApp {
       deleteBtn.textContent = '×';
       deleteBtn.addEventListener('click', (e) => {
         e.stopPropagation();
-        if (window.confirm(t('removeBookConfirm', { name: formatDisplayTitle(book.name) }))) {
-          if (book.driveFileId && this.driveSync.isConnected()) {
-            void this.driveSync.deleteFromDrive(book.driveFileId);
-          }
-          void deleteArchivedBook(book.id).then(() => {
-            if (getLastActiveBookId() === book.id) {
-              setLastActiveBookId(null);
-            }
-            this.showToast(t('bookRemovedToast', { name: formatDisplayTitle(book.name) }));
-            void this.refreshLibrary();
+        const willSyncDrive =
+          this.driveSync.isConnected() || this.driveSync.shouldAutoReconnect();
+        const confirmMsg = willSyncDrive
+          ? t('removeBookConfirmDrive', { name: formatDisplayTitle(book.name) })
+          : t('removeBookConfirm', { name: formatDisplayTitle(book.name) });
+        if (!window.confirm(confirmMsg)) return;
+
+        // Record tombstone immediately so no in-flight or future sync brings it back
+        if (willSyncDrive || book.driveFileId) {
+          this.driveSync.queueBookDelete({
+            folioId: book.id,
+            driveFileId: book.driveFileId,
+            name: book.name
           });
         }
+
+        void (async () => {
+          await deleteArchivedBook(book.id);
+          assignBookFolder(book.id, null);
+          if (getLastActiveBookId() === book.id) {
+            setLastActiveBookId(null);
+          }
+          await this.refreshLibrary();
+
+          if (willSyncDrive || book.driveFileId) {
+            const deletedOnDrive = await this.driveSync.deleteBookFromDrive({
+              folioId: book.id,
+              driveFileId: book.driveFileId,
+              name: book.name
+            });
+            this.showToast(
+              deletedOnDrive
+                ? t('bookRemovedDriveToast', { name: formatDisplayTitle(book.name) })
+                : t('bookRemovedToast', { name: formatDisplayTitle(book.name) })
+            );
+          } else {
+            this.showToast(t('bookRemovedToast', { name: formatDisplayTitle(book.name) }));
+          }
+        })();
       });
       coverBox.appendChild(deleteBtn);
 

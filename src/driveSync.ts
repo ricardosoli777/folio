@@ -10,6 +10,9 @@ const DRIVE_SEALED_RT_KV_KEY = 'folio_drive_sealed_rt_v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER_NAME = 'Folio';
 const METADATA_FILENAME = 'folio-metadata.json';
+const DRIVE_PENDING_DELETES_KEY = 'folio.gdrive.pendingDeletes.v1';
+const MAX_TOMBSTONES = 200;
+const TOMBSTONE_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 interface TokenResponse {
   access_token?: string;
@@ -62,10 +65,18 @@ interface DriveFileRecord {
   };
 }
 
+export interface DriveDeletedBook {
+  folioId: string;
+  driveFileId?: string;
+  name: string;
+  deletedAt: number;
+}
+
 export interface DriveFolioMetadata {
   folders: string[];
   assignments: Record<string, string>;
   highlights: Record<string, BookHighlight[]>;
+  deletedBooks?: DriveDeletedBook[];
   updatedAt: number;
 }
 
@@ -711,17 +722,285 @@ export class DriveSyncService {
     }
   }
 
-  async deleteFromDrive(driveFileId: string): Promise<void> {
-    if (!this.isConnected() || !driveFileId) return;
+  private loadPendingDeletes(): DriveDeletedBook[] {
     try {
-      await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${driveFileId}`, {
+      const raw = localStorage.getItem(DRIVE_PENDING_DELETES_KEY);
+      if (!raw) return [];
+      const parsed = JSON.parse(raw);
+      if (!Array.isArray(parsed)) return [];
+      const now = Date.now();
+      return parsed.filter(
+        (item): item is DriveDeletedBook =>
+          Boolean(item) &&
+          typeof item === 'object' &&
+          typeof item.folioId === 'string' &&
+          Boolean(item.folioId) &&
+          typeof item.name === 'string' &&
+          Boolean(item.name) &&
+          typeof item.deletedAt === 'number' &&
+          now - item.deletedAt <= TOMBSTONE_TTL_MS &&
+          (item.driveFileId === undefined || typeof item.driveFileId === 'string')
+      );
+    } catch {
+      return [];
+    }
+  }
+
+  private savePendingDeletes(items: DriveDeletedBook[]): void {
+    try {
+      const trimmed = [...items]
+        .sort((a, b) => b.deletedAt - a.deletedAt)
+        .slice(0, MAX_TOMBSTONES);
+      localStorage.setItem(DRIVE_PENDING_DELETES_KEY, JSON.stringify(trimmed));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  queueBookDelete(entry: { folioId: string; driveFileId?: string; name: string }): DriveDeletedBook {
+    const tombstone: DriveDeletedBook = {
+      folioId: entry.folioId,
+      driveFileId: entry.driveFileId || undefined,
+      name: entry.name,
+      deletedAt: Date.now()
+    };
+    const existing = this.loadPendingDeletes().filter((item) => {
+      if (tombstone.folioId && item.folioId === tombstone.folioId) return false;
+      if (tombstone.driveFileId && item.driveFileId === tombstone.driveFileId) return false;
+      if (tombstone.name && item.name === tombstone.name) return false;
+      return true;
+    });
+    existing.push(tombstone);
+    this.savePendingDeletes(existing);
+    return tombstone;
+  }
+
+  clearPendingDelete(folioId: string, name: string): void {
+    const remaining = this.loadPendingDeletes().filter((item) => {
+      if (folioId && item.folioId === folioId) return false;
+      if (name && item.name === name) return false;
+      return true;
+    });
+    this.savePendingDeletes(remaining);
+  }
+
+  isPendingDelete(folioId: string, driveFileId?: string, name?: string): boolean {
+    const pending = this.loadPendingDeletes();
+    return pending.some((item) => {
+      if (driveFileId && item.driveFileId && item.driveFileId === driveFileId) return true;
+      if (folioId && item.folioId && item.folioId === folioId) return true;
+      if (name && item.name && item.name === name) return true;
+      return false;
+    });
+  }
+
+  private async trashSingleFileId(fileId: string): Promise<boolean> {
+    if (!this.isConnected() || !fileId) return false;
+    const encoded = encodeURIComponent(fileId);
+    try {
+      const res = await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${encoded}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ trashed: true })
       });
+      if (res.ok || res.status === 404) return true;
     } catch {
-      // ignore
+      // fall back to DELETE below
     }
+    try {
+      const delRes = await this.driveFetch(`https://www.googleapis.com/drive/v3/files/${encoded}`, {
+        method: 'DELETE'
+      });
+      return delRes.ok || delRes.status === 404;
+    } catch {
+      return false;
+    }
+  }
+
+  private async isFileTrashedOrMissing(driveFileId: string): Promise<boolean> {
+    if (!this.isConnected() || !driveFileId) return false;
+    try {
+      const res = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?fields=id,trashed`
+      );
+      if (res.status === 404) return true;
+      if (!res.ok) return false;
+      const data = (await res.json()) as { trashed?: boolean };
+      return data.trashed === true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async listAllRemoteBookFiles(): Promise<{
+    rootId: string;
+    discoveredFolders: string[];
+    remoteFiles: Array<DriveFileRecord & { _folderName: string | null }>;
+  }> {
+    const rootId = await this.ensureFolder();
+    const subfolderListQ = encodeURIComponent(
+      `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    );
+    const subRes = await this.driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${subfolderListQ}&fields=files(id,name)&pageSize=100`
+    );
+    const discoveredFolders: string[] = [];
+    const parentContainers: Array<{ id: string; folderName: string | null }> = [
+      { id: rootId, folderName: null }
+    ];
+
+    if (subRes.ok) {
+      const subData = (await subRes.json()) as { files?: Array<{ id: string; name: string }> };
+      for (const sf of subData.files ?? []) {
+        if (sf.id && sf.name) {
+          this.subfolderCache.set(sf.name.toLowerCase(), sf.id);
+          discoveredFolders.push(sf.name);
+          parentContainers.push({ id: sf.id, folderName: sf.name });
+        }
+      }
+    }
+
+    const remoteFiles: Array<DriveFileRecord & { _folderName: string | null }> = [];
+    for (const container of parentContainers) {
+      const q = encodeURIComponent(
+        `'${container.id}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`
+      );
+      const listRes = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,size,parents,appProperties)&pageSize=100`
+      );
+      if (!listRes.ok) {
+        if (container.id === rootId) {
+          throw new Error('LIST_FAILED');
+        }
+        continue;
+      }
+      const payload = (await listRes.json()) as { files?: DriveFileRecord[] };
+      for (const rf of payload.files ?? []) {
+        if (rf.name === METADATA_FILENAME) {
+          this.metadataFileId = rf.id;
+          continue;
+        }
+        remoteFiles.push({ ...rf, _folderName: container.folderName });
+      }
+    }
+
+    return { rootId, discoveredFolders, remoteFiles };
+  }
+
+  private mergeDeletedBooks(
+    existing: DriveDeletedBook[],
+    incoming: DriveDeletedBook[],
+    activeLocalBooks?: BookMeta[]
+  ): DriveDeletedBook[] {
+    const now = Date.now();
+    const byKey = new Map<string, DriveDeletedBook>();
+
+    for (const item of [...existing, ...incoming]) {
+      if (!item || !item.folioId || !item.name || typeof item.deletedAt !== 'number') continue;
+      if (now - item.deletedAt > TOMBSTONE_TTL_MS) continue;
+      const key = item.driveFileId || item.folioId || item.name;
+      const prev = byKey.get(key);
+      if (!prev || item.deletedAt >= prev.deletedAt) {
+        byKey.set(key, item);
+      }
+    }
+
+    let merged = Array.from(byKey.values());
+    if (activeLocalBooks && activeLocalBooks.length > 0) {
+      merged = merged.filter((tomb) => {
+        const readded = activeLocalBooks.some(
+          (lb) =>
+            (lb.id === tomb.folioId || lb.name === tomb.name) &&
+            (lb.addedAt || 0) > tomb.deletedAt &&
+            (!tomb.driveFileId || lb.driveFileId !== tomb.driveFileId)
+        );
+        return !readded;
+      });
+    }
+
+    return merged.sort((a, b) => b.deletedAt - a.deletedAt).slice(0, MAX_TOMBSTONES);
+  }
+
+  private async recordDeletedInMetadata(newDeletes: DriveDeletedBook[]): Promise<void> {
+    if (!this.isConnected() || newDeletes.length === 0) return;
+    try {
+      const remote = await this.readMetadata();
+      const deletedBooks = this.mergeDeletedBooks(remote?.deletedBooks ?? [], newDeletes);
+      const deletedFolioIds = new Set(newDeletes.map((d) => d.folioId));
+
+      const assignments: Record<string, string> = { ...(remote?.assignments ?? {}) };
+      const highlights: Record<string, BookHighlight[]> = { ...(remote?.highlights ?? {}) };
+      for (const fid of deletedFolioIds) {
+        delete assignments[fid];
+        delete highlights[fid];
+      }
+
+      await this.writeMetadata({
+        folders: remote?.folders ?? [],
+        assignments,
+        highlights,
+        deletedBooks,
+        updatedAt: Date.now()
+      });
+    } catch {
+      // ignore transient metadata update errors
+    }
+  }
+
+  async deleteFromDrive(driveFileId: string): Promise<boolean> {
+    return this.trashSingleFileId(driveFileId);
+  }
+
+  async deleteBookFromDrive(entry: {
+    folioId: string;
+    driveFileId?: string;
+    name: string;
+  }): Promise<boolean> {
+    const tombstone = this.queueBookDelete(entry);
+
+    if (!this.isConnected() && this.shouldAutoReconnect()) {
+      await this.trySilentConnect();
+    }
+    if (!this.isConnected()) {
+      return false;
+    }
+
+    const matchedIds = new Set<string>();
+    let listSucceeded = false;
+    try {
+      const { remoteFiles } = await this.listAllRemoteBookFiles();
+      listSucceeded = true;
+      for (const rf of remoteFiles) {
+        if (
+          (entry.driveFileId && rf.id === entry.driveFileId) ||
+          (entry.folioId && rf.appProperties?.folioId === entry.folioId) ||
+          (entry.name && rf.name === entry.name)
+        ) {
+          matchedIds.add(rf.id);
+        }
+      }
+    } catch {
+      // fall back to deleting direct driveFileId if present
+    }
+
+    const targetIds = new Set(matchedIds);
+    if (entry.driveFileId) {
+      targetIds.add(entry.driveFileId);
+    }
+
+    let allOk = true;
+    for (const id of targetIds) {
+      const ok = await this.trashSingleFileId(id);
+      if (!ok) allOk = false;
+    }
+
+    const confirmed = targetIds.size > 0 ? allOk : listSucceeded;
+    if (confirmed) {
+      await this.recordDeletedInMetadata([tombstone]);
+      this.clearPendingDelete(entry.folioId, entry.name);
+      return true;
+    }
+    return false;
   }
 
   private async findMetadataFileId(): Promise<string | null> {
@@ -764,6 +1043,19 @@ export class DriveSyncService {
           parsed.highlights && typeof parsed.highlights === 'object'
             ? (parsed.highlights as Record<string, BookHighlight[]>)
             : {},
+        deletedBooks: Array.isArray(parsed.deletedBooks)
+          ? parsed.deletedBooks.filter(
+              (item): item is DriveDeletedBook =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof item.folioId === 'string' &&
+                Boolean(item.folioId) &&
+                typeof item.name === 'string' &&
+                Boolean(item.name) &&
+                typeof item.deletedAt === 'number' &&
+                (item.driveFileId === undefined || typeof item.driveFileId === 'string')
+            )
+          : [],
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
       };
     } catch {
@@ -820,10 +1112,19 @@ export class DriveSyncService {
 
   async syncMetadata(
     localFolders: LibraryFoldersState,
-    localHighlightsByBook: Record<string, BookHighlight[]>
+    localHighlightsByBook: Record<string, BookHighlight[]>,
+    activeLocalBooks?: BookMeta[]
   ): Promise<DriveFolioMetadata | null> {
     if (!this.isConnected()) return null;
     const remote = await this.readMetadata();
+
+    const deletedBooks = this.mergeDeletedBooks(remote?.deletedBooks ?? [], [], activeLocalBooks);
+    const activeIds = new Set((activeLocalBooks ?? []).map((b) => b.id));
+    const deletedOnlyIds = new Set(
+      deletedBooks
+        .map((d) => d.folioId)
+        .filter((fid) => !activeLocalBooks || !activeIds.has(fid))
+    );
 
     const mergedFolders = Array.from(
       new Set([...(remote?.folders ?? []), ...localFolders.folders].map((f) => f.trim()).filter(Boolean))
@@ -833,6 +1134,9 @@ export class DriveSyncService {
       ...(remote?.assignments ?? {}),
       ...localFolders.assignments
     };
+    for (const fid of deletedOnlyIds) {
+      delete mergedAssignments[fid];
+    }
 
     const mergedHighlights: Record<string, BookHighlight[]> = {};
     const bookIds = new Set([
@@ -841,6 +1145,7 @@ export class DriveSyncService {
     ]);
 
     for (const bookId of bookIds) {
+      if (deletedOnlyIds.has(bookId)) continue;
       const byId = new Map<string, BookHighlight>();
       for (const h of remote?.highlights?.[bookId] ?? []) {
         if (h && typeof h.id === 'string') byId.set(h.id, h);
@@ -859,6 +1164,7 @@ export class DriveSyncService {
       folders: mergedFolders,
       assignments: mergedAssignments,
       highlights: mergedHighlights,
+      deletedBooks,
       updatedAt: Date.now()
     };
 
@@ -879,70 +1185,123 @@ export class DriveSyncService {
       folderName?: string | null
     ) => Promise<void>,
     onLinkedLocal: (localId: string, driveFileId: string) => Promise<void>,
-    getLocalFolderForBook?: (localId: string) => string | null
-  ): Promise<{ downloaded: number; uploaded: number; discoveredFolders: string[] }> {
+    getLocalFolderForBook?: (localId: string) => string | null,
+    onRemoteDeleted?: (localId: string) => Promise<void>
+  ): Promise<{
+    downloaded: number;
+    uploaded: number;
+    removedLocal: number;
+    deletedRemote: number;
+    discoveredFolders: string[];
+  }> {
     if (!this.isConnected()) {
-      return { downloaded: 0, uploaded: 0, discoveredFolders: [] };
+      return { downloaded: 0, uploaded: 0, removedLocal: 0, deletedRemote: 0, discoveredFolders: [] };
     }
 
-    const rootId = await this.ensureFolder();
-    const subfolderListQ = encodeURIComponent(
-      `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
-    );
-    const subRes = await this.driveFetch(
-      `https://www.googleapis.com/drive/v3/files?q=${subfolderListQ}&fields=files(id,name)&pageSize=100`
-    );
-    const discoveredFolders: string[] = [];
-    const parentContainers: Array<{ id: string; folderName: string | null }> = [
-      { id: rootId, folderName: null }
-    ];
+    const remoteMeta = await this.readMetadata();
+    let remoteDeleted: DriveDeletedBook[] = [...(remoteMeta?.deletedBooks ?? [])];
 
-    if (subRes.ok) {
-      const subData = (await subRes.json()) as { files?: Array<{ id: string; name: string }> };
-      for (const sf of subData.files ?? []) {
-        if (sf.id && sf.name) {
-          this.subfolderCache.set(sf.name.toLowerCase(), sf.id);
-          discoveredFolders.push(sf.name);
-          parentContainers.push({ id: sf.id, folderName: sf.name });
-        }
-      }
-    }
+    const { discoveredFolders, remoteFiles: rawRemoteFiles } = await this.listAllRemoteBookFiles();
 
-    const remoteFiles: Array<DriveFileRecord & { _folderName: string | null }> = [];
-    for (const container of parentContainers) {
-      const q = encodeURIComponent(
-        `'${container.id}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`
+    // 1. Flush any locally queued deletions BEFORE downloading anything
+    const pending = this.loadPendingDeletes();
+    const flushed: DriveDeletedBook[] = [];
+    const stillPending: DriveDeletedBook[] = [];
+    const trashedRemoteIds = new Set<string>();
+    let deletedRemote = 0;
+
+    for (const pd of pending) {
+      const matches = rawRemoteFiles.filter(
+        (rf) =>
+          (pd.driveFileId && rf.id === pd.driveFileId) ||
+          (pd.folioId && rf.appProperties?.folioId === pd.folioId) ||
+          (pd.name && rf.name === pd.name)
       );
-      const listRes = await this.driveFetch(
-        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,size,parents,appProperties)&pageSize=100`
-      );
-      if (!listRes.ok) {
-        if (container.id === rootId) {
-          throw new Error('LIST_FAILED');
+      let allOk = true;
+      const handledIds = new Set<string>();
+
+      for (const rf of matches) {
+        handledIds.add(rf.id);
+        const ok = await this.trashSingleFileId(rf.id);
+        if (ok) {
+          trashedRemoteIds.add(rf.id);
+          deletedRemote++;
+        } else {
+          allOk = false;
         }
-        continue;
       }
-      const payload = (await listRes.json()) as { files?: DriveFileRecord[] };
-      for (const rf of payload.files ?? []) {
-        if (rf.name === METADATA_FILENAME) {
-          this.metadataFileId = rf.id;
-          continue;
-        }
-        remoteFiles.push({ ...rf, _folderName: container.folderName });
+
+      if (pd.driveFileId && !handledIds.has(pd.driveFileId)) {
+        const ok = await this.trashSingleFileId(pd.driveFileId);
+        if (!ok) allOk = false;
+      }
+
+      if (allOk) {
+        flushed.push(pd);
+      } else {
+        stillPending.push(pd);
       }
     }
 
-    const byDriveId = new Map(localBooks.filter((b) => b.driveFileId).map((b) => [b.driveFileId!, b]));
-    const byFolioId = new Map(localBooks.map((b) => [b.id, b]));
+    this.savePendingDeletes(stillPending);
+    if (flushed.length > 0) {
+      remoteDeleted = this.mergeDeletedBooks(remoteDeleted, flushed);
+      await this.recordDeletedInMetadata(flushed);
+    }
+
+    const remoteFiles = rawRemoteFiles.filter(
+      (rf) =>
+        !trashedRemoteIds.has(rf.id) &&
+        !this.isPendingDelete(rf.appProperties?.folioId || '', rf.id, rf.name)
+    );
+
+    // 2. Propagate remote deletions to this device
+    const remoteIdSet = new Set(remoteFiles.map((rf) => rf.id));
+    const removedLocalIds = new Set<string>();
+    let removedLocal = 0;
+
+    const matchesTombstone = (lb: BookMeta, d: DriveDeletedBook): boolean => {
+      if (lb.driveFileId && d.driveFileId && lb.driveFileId === d.driveFileId) return true;
+      if ((d.folioId === lb.id || d.name === lb.name) && d.deletedAt >= (lb.addedAt || 0)) {
+        return true;
+      }
+      return false;
+    };
+
+    for (const lb of localBooks) {
+      let deletedOnRemote = remoteDeleted.some((d) => matchesTombstone(lb, d));
+      if (!deletedOnRemote && lb.driveFileId && !remoteIdSet.has(lb.driveFileId)) {
+        deletedOnRemote = await this.isFileTrashedOrMissing(lb.driveFileId);
+      }
+      if (deletedOnRemote && onRemoteDeleted) {
+        await onRemoteDeleted(lb.id);
+        removedLocalIds.add(lb.id);
+        removedLocal++;
+      }
+    }
+
+    const remainingLocalBooks = localBooks.filter((lb) => !removedLocalIds.has(lb.id));
+
+    const byDriveId = new Map(
+      remainingLocalBooks.filter((b) => b.driveFileId).map((b) => [b.driveFileId!, b])
+    );
+    const byFolioId = new Map(remainingLocalBooks.map((b) => [b.id, b]));
+    const deletedDriveIds = new Set(
+      remoteDeleted.map((d) => d.driveFileId).filter((id): id is string => Boolean(id))
+    );
 
     let downloaded = 0;
     let uploaded = 0;
 
+    // 3. Download remote books missing locally (skipping deleted/tombstoned items)
     for (const rf of remoteFiles) {
+      if (deletedDriveIds.has(rf.id)) continue;
+      if (this.isPendingDelete(rf.appProperties?.folioId || '', rf.id, rf.name)) continue;
+
       const existing =
         byDriveId.get(rf.id) ??
         (rf.appProperties?.folioId ? byFolioId.get(rf.appProperties.folioId) : undefined) ??
-        localBooks.find((b) => b.name === rf.name);
+        remainingLocalBooks.find((b) => b.name === rf.name);
 
       if (existing) {
         if (!existing.driveFileId) {
@@ -965,8 +1324,11 @@ export class DriveSyncService {
       downloaded++;
     }
 
-    for (const lb of localBooks) {
+    // 4. Upload local books missing on Drive (skipping pending deletes)
+    for (const lb of remainingLocalBooks) {
       if (lb.driveFileId) continue;
+      if (this.isPendingDelete(lb.id, lb.driveFileId, lb.name)) continue;
+
       const alreadyRemote = remoteFiles.find(
         (rf) => rf.appProperties?.folioId === lb.id || rf.name === lb.name
       );
@@ -984,6 +1346,6 @@ export class DriveSyncService {
       }
     }
 
-    return { downloaded, uploaded, discoveredFolders };
+    return { downloaded, uploaded, removedLocal, deletedRemote, discoveredFolders };
   }
 }
