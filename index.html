@@ -879,6 +879,19 @@
           <p class="translate-hint openai-tts-hint" data-i18n="ttsOpenAiToggleHint">
             Desligado: usa gratuitamente a voz neural integrada (Edge TTS).
           </p>
+          <details class="openai-guide-bubble">
+            <summary>
+              <span class="openai-guide-q" aria-hidden="true">?</span>
+              <span data-i18n="openAiGuideSummary">Como criar sua API Key da OpenAI (passo a passo)</span>
+            </summary>
+            <ol class="openai-guide-steps">
+              <li data-i18n="openAiGuideStep1">Acesse o OpenAI Platform / Playground em platform.openai.com e faça login (ou crie sua conta).</li>
+              <li data-i18n="openAiGuideStep2">No menu Settings → Billing, adicione um crédito inicial (ex.: US$ 5 — rende meses de leitura e chat).</li>
+              <li data-i18n="openAiGuideStep3">Abra API Keys, clique em "+ Create new secret key", dê o nome "Folio" e copie a chave (começa com sk-...).</li>
+              <li data-i18n="openAiGuideStep4">Volte aqui no Folio (Fonte &amp; Papel → Assistente IA), cole a chave, toque em Salvar e ative "Usar voz neural da OpenAI".</li>
+            </ol>
+            <a class="openai-guide-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="openAiGuideLinkLabel">Abrir OpenAI API Keys ↗</a>
+          </details>
         </div>
 
         <div class="appearance-section pro-plan-card" id="pro-plan-section">
@@ -986,12 +999,30 @@
           <div class="pro-tier-box is-pro">
             <strong data-i18n="proPaidGroupTitle">Exclusivo no Folio Pro</strong>
             <ul>
-              <li data-i18n="proPaidItem1">Narração em áudio neural (Edge TTS), bilíngue e tela bloqueada</li>
-              <li data-i18n="proPaidItem2">Assistente de estudo com IA, microfone e histórico por livro</li>
-              <li data-i18n="proPaidItem3">Compartilhar livros com link direto pelo Google Drive</li>
+              <li data-i18n="proPaidItem1">Narração em áudio neural integrada (sujeita a limite conforme usuários simultâneos) + opção de usar sua própria API Key da OpenAI sem limites</li>
+              <li data-i18n="proPaidItem2">Assistente de estudo com IA (com sua API Key da OpenAI), microfone e histórico por livro</li>
+              <li data-i18n="proPaidItem3">Compartilhar livros com link direto pelo seu Google Drive</li>
             </ul>
           </div>
         </div>
+
+        <p class="pro-limit-note" data-i18n="proNeuralLimitNote">
+          Aviso transparente: a voz neural integrada (Edge TTS) é compartilhada e pode sofrer limite conforme o número de usuários. A voz offline do aparelho é sempre ilimitada, e você pode adicionar sua própria API Key da OpenAI para usar Voz Neural da OpenAI e IA direto na sua conta.
+        </p>
+
+        <details class="openai-guide-bubble">
+          <summary>
+            <span class="openai-guide-q" aria-hidden="true">?</span>
+            <span data-i18n="openAiGuideSummary">Como criar sua API Key da OpenAI (passo a passo)</span>
+          </summary>
+          <ol class="openai-guide-steps">
+            <li data-i18n="openAiGuideStep1">Acesse o OpenAI Platform / Playground em platform.openai.com e faça login (ou crie sua conta).</li>
+            <li data-i18n="openAiGuideStep2">No menu Settings → Billing, adicione um crédito inicial (ex.: US$ 5 — rende meses de leitura e chat).</li>
+            <li data-i18n="openAiGuideStep3">Abra API Keys, clique em "+ Create new secret key", dê o nome "Folio" e copie a chave (começa com sk-...).</li>
+            <li data-i18n="openAiGuideStep4">Volte aqui no Folio (Fonte &amp; Papel → Assistente IA), cole a chave, toque em Salvar e ative "Usar voz neural da OpenAI".</li>
+          </ol>
+          <a class="openai-guide-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="openAiGuideLinkLabel">Abrir OpenAI API Keys ↗</a>
+        </details>
 
         <div class="pro-modal-actions">
           <button type="button" class="cta-btn" id="btn-pro-subscribe" data-i18n="proSubscribeBtn">
@@ -1172,6 +1203,19 @@
               Salvar chave
             </button>
           </div>
+          <details class="openai-guide-bubble">
+            <summary>
+              <span class="openai-guide-q" aria-hidden="true">?</span>
+              <span data-i18n="openAiGuideSummary">Como criar sua API Key da OpenAI (passo a passo)</span>
+            </summary>
+            <ol class="openai-guide-steps">
+              <li data-i18n="openAiGuideStep1">Acesse o OpenAI Platform / Playground em platform.openai.com e faça login (ou crie sua conta).</li>
+              <li data-i18n="openAiGuideStep2">No menu Settings → Billing, adicione um crédito inicial (ex.: US$ 5 — rende meses de leitura e chat).</li>
+              <li data-i18n="openAiGuideStep3">Abra API Keys, clique em "+ Create new secret key", dê o nome "Folio" e copie a chave (começa com sk-...).</li>
+              <li data-i18n="openAiGuideStep4">Volte aqui no Folio (Fonte &amp; Papel → Assistente IA), cole a chave, toque em Salvar e ative "Usar voz neural da OpenAI".</li>
+            </ol>
+            <a class="openai-guide-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener noreferrer" data-i18n="openAiGuideLinkLabel">Abrir OpenAI API Keys ↗</a>
+          </details>
         </div>
 
         <div class="ai-answer-box" id="ai-answer-box"></div>
