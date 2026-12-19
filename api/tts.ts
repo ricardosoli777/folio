@@ -2,7 +2,9 @@ import { MsEdgeTTS, OUTPUT_FORMAT } from 'msedge-tts';
 
 interface TtsRequestBody {
   text?: unknown;
+  provider?: unknown;
   voice?: unknown;
+  userApiKey?: unknown;
 }
 
 const ALLOWED_EDGE_VOICES = new Set<string>([
@@ -12,6 +14,16 @@ const ALLOWED_EDGE_VOICES = new Set<string>([
   'en-US-AndrewMultilingualNeural',
   'en-US-AvaMultilingualNeural',
   'en-US-BrianMultilingualNeural'
+]);
+
+const ALLOWED_OPENAI_VOICES = new Set<string>([
+  'coral',
+  'nova',
+  'onyx',
+  'sage',
+  'alloy',
+  'echo',
+  'shimmer'
 ]);
 
 function jsonResponse(body: Record<string, string>, status: number): Response {
@@ -140,6 +152,34 @@ async function synthesizeWithEdgeTts(text: string, voice: string): Promise<Uint8
   }
 }
 
+async function callOpenAiSpeech(
+  apiKey: string,
+  model: 'gpt-4o-mini-tts' | 'tts-1',
+  voice: string,
+  text: string
+): Promise<Response> {
+  const payload: Record<string, unknown> = {
+    model,
+    voice,
+    input: text,
+    response_format: 'mp3'
+  };
+
+  if (model === 'gpt-4o-mini-tts') {
+    payload.instructions =
+      'Read smoothly and naturally like an attentive human audiobook narrator with clear pronunciation and natural pauses. Never read aloud decorative symbols, asterisks, dashes, bullets, or repeated dots; only pronounce meaningful symbols such as @ in email addresses and © / copyright notices.';
+  }
+
+  return fetch('https://api.openai.com/v1/audio/speech', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${apiKey}`
+    },
+    body: JSON.stringify(payload)
+  });
+}
+
 export async function GET(): Promise<Response> {
   return jsonResponse({ error: 'METHOD_NOT_ALLOWED' }, 405);
 }
@@ -161,7 +201,54 @@ export async function POST(request: Request): Promise<Response> {
     return jsonResponse({ error: 'EMPTY_AUDIO' }, 400);
   }
 
+  const provider = body.provider === 'openai' ? 'openai' : 'edge';
   const requestedVoice = typeof body.voice === 'string' ? body.voice.trim() : '';
+
+  if (provider === 'openai') {
+    const userKey = typeof body.userApiKey === 'string' ? body.userApiKey.trim() : '';
+    const apiKey = userKey;
+
+    if (!apiKey) {
+      return jsonResponse({ error: 'MISSING_API_KEY' }, 400);
+    }
+
+    const voice = ALLOWED_OPENAI_VOICES.has(requestedVoice) ? requestedVoice : 'coral';
+
+    try {
+      let res = await callOpenAiSpeech(apiKey, 'gpt-4o-mini-tts', voice, text);
+
+      if (res.status === 401 || res.status === 403) {
+        return jsonResponse({ error: 'INVALID_API_KEY' }, 401);
+      }
+
+      if (res.status === 400 || res.status === 404) {
+        res = await callOpenAiSpeech(apiKey, 'tts-1', voice, text);
+        if (res.status === 401 || res.status === 403) {
+          return jsonResponse({ error: 'INVALID_API_KEY' }, 401);
+        }
+      }
+
+      if (!res.ok) {
+        return jsonResponse({ error: 'OPENAI_TTS_FAILED' }, 502);
+      }
+
+      const ab = await res.arrayBuffer();
+      if (ab.byteLength < 64) {
+        return jsonResponse({ error: 'EMPTY_AUDIO' }, 502);
+      }
+
+      return new Response(ab, {
+        status: 200,
+        headers: {
+          'Content-Type': 'audio/mpeg',
+          'Cache-Control': 'no-store',
+          'X-Tts-Provider': 'openai'
+        }
+      });
+    } catch {
+      return jsonResponse({ error: 'OPENAI_TTS_FAILED' }, 502);
+    }
+  }
 
   const requestedEdgeVoice = ALLOWED_EDGE_VOICES.has(requestedVoice)
     ? requestedVoice

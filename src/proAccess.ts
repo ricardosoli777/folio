@@ -54,21 +54,21 @@ export async function purchaseProViaPlayBilling(): Promise<
 
   try {
     const service = await window.getDigitalGoodsService(BILLING_METHOD);
-    const details = await service.getDetails([PLAY_PRO_MONTHLY_SKU]);
+    const details = await service.getDetails([PLAY_PRO_LIFETIME_SKU]);
     const item = details[0];
     const currency = item?.price?.currency || 'BRL';
-    const value = item?.price?.value || '9.90';
+    const value = item?.price?.value || '19.90';
 
     const request = new window.PaymentRequest(
       [
         {
           supportedMethods: BILLING_METHOD,
-          data: { sku: PLAY_PRO_MONTHLY_SKU }
+          data: { sku: PLAY_PRO_LIFETIME_SKU }
         }
       ],
       {
         total: {
-          label: 'Folio Pro',
+          label: 'Folio Pro (Vitalício)',
           amount: { currency, value }
         }
       }
@@ -153,7 +153,7 @@ export class ProAccessController {
     return 'free';
   }
 
-  async purchaseMonthly(): Promise<'purchased' | 'unavailable' | 'cancelled' | 'error'> {
+  async purchaseLifetime(): Promise<'purchased' | 'unavailable' | 'cancelled' | 'error'> {
     const result = await purchaseProViaPlayBilling();
     if (result === 'purchased') {
       this.setPlayUnlocked(true);

@@ -38,6 +38,7 @@ import {
 import { ProAccessController, type ProFeature } from './proAccess';
 import {
   EDGE_NEURAL_VOICES,
+  OPENAI_NEURAL_VOICES,
   TtsReaderController,
   type TtsBilingualMode,
   type TtsNoticeCode,
@@ -384,6 +385,7 @@ class FolioApp {
   ) as HTMLButtonElement;
   private sheetAiKeyStatus = document.getElementById('sheet-ai-key-status')!;
   private aiKeySettingsSection = document.getElementById('ai-key-settings-section')!;
+  private toggleOpenAiTts = document.getElementById('toggle-openai-tts') as HTMLInputElement;
   private proPlanStatus = document.getElementById('pro-plan-status')!;
   private btnProPlanOpen = document.getElementById('btn-pro-plan-open') as HTMLButtonElement;
   private proBackdrop = document.getElementById('pro-backdrop')!;
@@ -475,10 +477,12 @@ class FolioApp {
     this.bindGlobalEvents();
     this.syncTtsUi('idle');
     this.populateTtsVoices();
-    this.tts.setOpenAiEnabled(false);
     void this.syncAiKeyUi();
     this.syncProUi();
-    void this.proAccess.init().then(() => this.syncProUi());
+    void this.proAccess.init().then(() => {
+      this.syncProUi();
+      void this.syncAiKeyUi();
+    });
     this.syncDriveUi();
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
@@ -659,6 +663,37 @@ class FolioApp {
 
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
+      this.toggleOpenAiTts.checked = this.proAccess.isPro && this.tts.isOpenAiEnabled;
+    });
+
+    this.toggleOpenAiTts.addEventListener('change', () => {
+      void (async () => {
+        if (!this.requirePro('tts')) {
+          this.toggleOpenAiTts.checked = false;
+          return;
+        }
+        if (this.toggleOpenAiTts.checked) {
+          const key = await getSavedOpenAiKey();
+          if (!key) {
+            this.toggleOpenAiTts.checked = false;
+            this.showToast(t('ttsOpenAiNeedKeyToast'));
+            this.inputSheetAiKey.focus();
+            return;
+          }
+          if (key.startsWith('sk-or-')) {
+            this.toggleOpenAiTts.checked = false;
+            this.showToast(t('ttsOpenAiNeedOpenAiKeyToast'));
+            return;
+          }
+          this.tts.setOpenAiEnabled(true);
+          this.populateTtsVoices();
+          this.showToast(t('ttsOpenAiEnabledToast'));
+        } else {
+          this.tts.setOpenAiEnabled(false);
+          this.populateTtsVoices();
+          this.showToast(t('ttsOpenAiDisabledToast'));
+        }
+      })();
     });
     document.querySelectorAll<HTMLButtonElement>('[data-tts-rate]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -1219,7 +1254,7 @@ class FolioApp {
     this.proBackdrop.addEventListener('click', closeProModal);
     document.getElementById('btn-pro-subscribe')!.addEventListener('click', () => {
       void (async () => {
-        const res = await this.proAccess.purchaseMonthly();
+        const res = await this.proAccess.purchaseLifetime();
         if (res === 'purchased') {
           this.syncProUi();
           closeProModal();
@@ -3072,6 +3107,10 @@ class FolioApp {
       this.ttsVoiceSelect.appendChild(group);
     };
 
+    if (this.proAccess.isPro && this.tts.isOpenAiEnabled) {
+      appendGroup(t('ttsGroupOpenAi'), OPENAI_NEURAL_VOICES, false);
+    }
+
     appendGroup(t('ttsGroupNeural'), EDGE_NEURAL_VOICES, false);
 
     const browserVoices = this.tts.listBrowserVoices(locale).slice(0, 20);
@@ -3326,7 +3365,12 @@ class FolioApp {
     this.sheetAiKeyStatus.textContent = key ? t('aiKeyStatusSaved') : t('aiKeyStatusEmpty');
     this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
     this.btnSheetAiKeyClear.hidden = !key;
-    this.tts.setOpenAiEnabled(false);
+
+    const isOpenAiKey = Boolean(key) && !key.startsWith('sk-or-');
+    if ((!isOpenAiKey || !this.proAccess.isPro) && this.tts.isOpenAiEnabled) {
+      this.tts.setOpenAiEnabled(false);
+    }
+    this.toggleOpenAiTts.checked = this.proAccess.isPro && isOpenAiKey && this.tts.isOpenAiEnabled;
     this.populateTtsVoices();
   }
 
