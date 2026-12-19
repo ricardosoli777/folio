@@ -265,6 +265,21 @@
           <button
             type="button"
             class="icon-btn reader-only book-reader-only"
+            id="btn-highlighter-mode"
+            data-i18n-title="hlModeBtnTitle"
+            data-i18n-aria="hlModeBtnTitle"
+            aria-pressed="false"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="m14.8 4.6 4.6 4.6-8.9 8.9-4.7 1.1 1.1-4.7 7.9-9.9Z" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round" />
+              <path d="M4 20.5h16" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
+            class="icon-btn reader-only book-reader-only"
             id="btn-ai-explain"
             data-i18n-title="aiExplainBtnTitle"
             data-i18n-aria="aiExplainBtnTitle"
@@ -886,11 +901,41 @@
 
       <!-- Selection Quick Highlight & Explain Toolbar -->
       <div class="floating-action-pill selection-toolbar" id="selection-explain-pill" hidden>
+        <span class="sel-hl-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="15" height="15">
+            <path d="m14.8 4.6 4.6 4.6-8.9 8.9-4.7 1.1 1.1-4.7 7.9-9.9ZM4 20.5h16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
         <button type="button" class="sel-hl-dot yellow" data-hl-color="yellow" data-i18n-title="hlYellow" data-i18n-aria="hlYellow"></button>
         <button type="button" class="sel-hl-dot green" data-hl-color="green" data-i18n-title="hlGreen" data-i18n-aria="hlGreen"></button>
         <button type="button" class="sel-hl-dot pink" data-hl-color="pink" data-i18n-title="hlPink" data-i18n-aria="hlPink"></button>
+        <button type="button" class="sel-hl-dot blue" data-hl-color="blue" data-i18n-title="hlBlue" data-i18n-aria="hlBlue"></button>
         <button type="button" class="sel-tb-btn" id="btn-sel-note" data-i18n="hlNoteBtn">Nota</button>
         <button type="button" class="sel-tb-btn accent" id="btn-sel-explain" data-i18n="aiExplainSelectionBtn">Explicar</button>
+      </div>
+
+      <!-- Highlighter Mode Dock -->
+      <div class="highlighter-dock" id="highlighter-dock" hidden>
+        <div class="hl-dock-colors" role="radiogroup" data-i18n-aria="hlModeBtnTitle">
+          <button type="button" class="sel-hl-dot yellow is-selected" data-dock-color="yellow" data-i18n-title="hlYellow" data-i18n-aria="hlYellow"></button>
+          <button type="button" class="sel-hl-dot green" data-dock-color="green" data-i18n-title="hlGreen" data-i18n-aria="hlGreen"></button>
+          <button type="button" class="sel-hl-dot pink" data-dock-color="pink" data-i18n-title="hlPink" data-i18n-aria="hlPink"></button>
+          <button type="button" class="sel-hl-dot blue" data-dock-color="blue" data-i18n-title="hlBlue" data-i18n-aria="hlBlue"></button>
+        </div>
+        <span class="hl-dock-hint" data-i18n="hlModeHint">Toque ou selecione uma frase</span>
+        <button type="button" class="sel-tb-btn" id="btn-hl-dock-list">Grifos (0)</button>
+        <button type="button" class="sel-tb-btn accent" id="btn-hl-dock-done" data-i18n="hlDoneBtn">Pronto</button>
+      </div>
+
+      <!-- Existing Highlight Action Popover -->
+      <div class="floating-action-pill selection-toolbar highlight-action-pill" id="highlight-action-pill" hidden>
+        <button type="button" class="sel-hl-dot yellow" data-edit-hl-color="yellow" data-i18n-title="hlYellow" data-i18n-aria="hlYellow"></button>
+        <button type="button" class="sel-hl-dot green" data-edit-hl-color="green" data-i18n-title="hlGreen" data-i18n-aria="hlGreen"></button>
+        <button type="button" class="sel-hl-dot pink" data-edit-hl-color="pink" data-i18n-title="hlPink" data-i18n-aria="hlPink"></button>
+        <button type="button" class="sel-hl-dot blue" data-edit-hl-color="blue" data-i18n-title="hlBlue" data-i18n-aria="hlBlue"></button>
+        <button type="button" class="sel-tb-btn" id="btn-hl-action-note" data-i18n="hlNoteBtn">Nota</button>
+        <button type="button" class="sel-tb-btn accent" id="btn-hl-action-explain" data-i18n="aiExplainSelectionBtn">Explicar</button>
+        <button type="button" class="sel-tb-btn danger" id="btn-hl-action-delete" data-i18n="hlDeleteBtn">Apagar</button>
       </div>
 
       <!-- Compact Audio Playback Bar -->

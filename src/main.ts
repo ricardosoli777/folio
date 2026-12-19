@@ -358,6 +358,14 @@ class FolioApp {
 
   private btnAiExplain = document.getElementById('btn-ai-explain') as HTMLButtonElement;
   private btnSheetAiExplain = document.getElementById('btn-sheet-ai-explain') as HTMLButtonElement;
+  private btnHighlighterMode = document.getElementById('btn-highlighter-mode') as HTMLButtonElement;
+  private highlighterDock = document.getElementById('highlighter-dock') as HTMLElement;
+  private btnHlDockList = document.getElementById('btn-hl-dock-list') as HTMLButtonElement;
+  private btnHlDockDone = document.getElementById('btn-hl-dock-done') as HTMLButtonElement;
+  private highlightActionPill = document.getElementById('highlight-action-pill') as HTMLElement;
+  private highlighterMode = false;
+  private highlighterColor: HighlightColor = 'yellow';
+  private activeEditHighlight: BookHighlight | null = null;
   private selectionExplainPill = document.getElementById('selection-explain-pill') as HTMLElement;
   private aiBackdrop = document.getElementById('ai-backdrop')!;
   private aiPanel = document.getElementById('ai-explain-panel')!;
@@ -449,7 +457,9 @@ class FolioApp {
       onZoomChange: (percent, isCustom) => this.syncZoomUi(percent, isCustom),
       getHighlightsForPage: (page) =>
         (this.activeProgress.highlights ?? []).filter((h) => h.page === page),
-      onHighlightClick: (hl) => this.editHighlightNote(hl)
+      onHighlightClick: (hl) => this.openHighlightActionPill(hl),
+      onQuickHighlightTap: (text, page) =>
+        this.addHighlightForActiveBook(text, this.highlighterColor, undefined, page)
     });
 
     this.tts = new TtsReaderController({
@@ -728,6 +738,74 @@ class FolioApp {
       this.appearance.close();
       this.sidebar.openTab('highlights');
     });
+    this.btnHighlighterMode.addEventListener('click', () => {
+      this.setHighlighterMode(!this.highlighterMode, !this.highlighterMode);
+    });
+    this.highlighterDock.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.highlighterDock
+      .querySelectorAll<HTMLButtonElement>('[data-dock-color]')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          this.highlighterColor = (btn.dataset.dockColor as HighlightColor) || 'yellow';
+          this.syncHighlighterDockUi();
+        });
+      });
+    this.btnHlDockList.addEventListener('click', () => {
+      this.sidebar.openTab('highlights');
+    });
+    this.btnHlDockDone.addEventListener('click', () => {
+      this.setHighlighterMode(false);
+    });
+
+    this.highlightActionPill.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+    });
+    this.highlightActionPill
+      .querySelectorAll<HTMLButtonElement>('[data-edit-hl-color]')
+      .forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const hl = this.activeEditHighlight;
+          const color = (btn.dataset.editHlColor as HighlightColor) || 'yellow';
+          this.hideHighlightActionPill();
+          if (hl) {
+            this.updateHighlightColor(hl.id, color);
+          }
+        });
+      });
+    document.getElementById('btn-hl-action-note')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hl = this.activeEditHighlight;
+      this.hideHighlightActionPill();
+      if (hl) {
+        this.editHighlightNote(hl);
+      }
+    });
+    document.getElementById('btn-hl-action-explain')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hl = this.activeEditHighlight;
+      this.hideHighlightActionPill();
+      if (hl) {
+        void this.openAiExplainPanel(hl.text);
+      }
+    });
+    document.getElementById('btn-hl-action-delete')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const hl = this.activeEditHighlight;
+      this.hideHighlightActionPill();
+      if (hl) {
+        this.deleteHighlightById(hl.id);
+      }
+    });
+    document.addEventListener('pointerdown', (e) => {
+      if (this.highlightActionPill.hidden) return;
+      const target = e.target as HTMLElement | null;
+      if (target?.closest('#highlight-action-pill, mark.folio-hl')) return;
+      this.hideHighlightActionPill();
+    });
+
     this.selectionExplainPill.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
     });
@@ -949,6 +1027,32 @@ class FolioApp {
 
     document.addEventListener('selectionchange', () => {
       this.scheduleSelectionCheck();
+    });
+    this.readerScroll.addEventListener('mouseup', () => {
+      if (this.highlighterMode) {
+        window.setTimeout(() => {
+          const sel = window.getSelection();
+          if (!sel || sel.isCollapsed) return;
+          const text = sel.toString().replace(/\s+/g, ' ').trim();
+          const anchor = sel.anchorNode;
+          const insideReader = Boolean(
+            anchor &&
+              this.readerScroll.contains(anchor.nodeType === 1 ? anchor : anchor.parentNode)
+          );
+          if (insideReader && text.length >= 2) {
+            this.addHighlightForActiveBook(text, this.highlighterColor);
+            sel.removeAllRanges();
+            this.hideSelectionExplainPill();
+          }
+        }, 20);
+        return;
+      }
+      this.scheduleSelectionCheck();
+    });
+    this.readerScroll.addEventListener('touchend', () => {
+      if (!this.highlighterMode) {
+        this.scheduleSelectionCheck();
+      }
     });
 
     this.btnTranslatePt.addEventListener('click', () => {
@@ -1346,6 +1450,7 @@ class FolioApp {
           if (this.activeBookId === bookId) {
             this.activeProgress.highlights = hls;
             this.sidebar.updateHighlights(hls);
+            this.syncHighlighterDockUi();
             this.reader.refreshCurrentReflowHighlights();
           }
         }
@@ -1850,6 +1955,8 @@ class FolioApp {
       this.tts.stop();
       this.closeAiExplainPanel();
       this.hideSelectionExplainPill();
+      this.hideHighlightActionPill();
+      this.setHighlighterMode(false);
       this.liveTranslateEnabled = false;
       this.toggleLiveTranslate.checked = false;
       if (!ephemeral) {
@@ -1860,6 +1967,7 @@ class FolioApp {
         ...progress,
         lastPage: resumePage
       };
+      this.syncHighlighterDockUi();
 
       this.appearance.setActiveFormat(format);
       this.docMeta.hidden = false;
@@ -2163,29 +2271,114 @@ class FolioApp {
     this.showToast(t('saveAsSavedToast', { name: suggestedName }));
   }
 
-  private addHighlightForActiveBook(text: string, color: HighlightColor, note?: string): void {
+  private addHighlightForActiveBook(
+    text: string,
+    color: HighlightColor,
+    note?: string,
+    pageOverride?: number
+  ): void {
     if (!this.activeBookId) return;
     const clean = text.replace(/\s+/g, ' ').trim().slice(0, 600);
     if (clean.length < 2) return;
 
-    const hl: BookHighlight = {
-      id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-      page: Math.max(1, this.reader.page || 1),
-      text: clean,
-      color,
-      note: note?.trim() || undefined,
-      createdAt: Date.now()
-    };
+    const targetPage = Math.max(1, pageOverride ?? this.reader.page ?? 1);
+    const existingList = this.activeProgress.highlights ?? [];
+    const norm = clean.toLowerCase();
+    const existingIdx = existingList.findIndex(
+      (h) => h.page === targetPage && h.text.replace(/\s+/g, ' ').trim().toLowerCase() === norm
+    );
 
-    const next = [...(this.activeProgress.highlights ?? []), hl];
+    let next: BookHighlight[];
+    if (existingIdx !== -1) {
+      next = existingList.map((item, idx) =>
+        idx === existingIdx
+          ? {
+              ...item,
+              color,
+              note: note !== undefined ? note.trim() || undefined : item.note
+            }
+          : item
+      );
+    } else {
+      const hl: BookHighlight = {
+        id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        page: targetPage,
+        text: clean,
+        color,
+        note: note?.trim() || undefined,
+        createdAt: Date.now()
+      };
+      next = [...existingList, hl];
+    }
+
     this.activeProgress.highlights = next;
     if (!this.isEphemeralMode) {
       saveBookProgress(this.activeBookId, this.activeProgress);
       this.scheduleMetadataSync();
     }
     this.sidebar.updateHighlights(next);
+    this.syncHighlighterDockUi();
     this.reader.refreshCurrentReflowHighlights();
     this.showToast(note ? t('hlNoteSavedToast') : t('hlSavedToast'));
+  }
+
+  private updateHighlightColor(id: string, color: HighlightColor): void {
+    if (!this.activeBookId) return;
+    const next = (this.activeProgress.highlights ?? []).map((item) =>
+      item.id === id ? { ...item, color } : item
+    );
+    this.activeProgress.highlights = next;
+    if (!this.isEphemeralMode) {
+      saveBookProgress(this.activeBookId, this.activeProgress);
+      this.scheduleMetadataSync();
+    }
+    this.sidebar.updateHighlights(next);
+    this.syncHighlighterDockUi();
+    this.reader.refreshCurrentReflowHighlights();
+    this.showToast(t('hlSavedToast'));
+  }
+
+  private setHighlighterMode(active: boolean, showToastOnEnable = false): void {
+    this.highlighterMode = active;
+    this.btnHighlighterMode.classList.toggle('active', active);
+    this.btnHighlighterMode.setAttribute('aria-pressed', String(active));
+    this.highlighterDock.hidden = !active;
+    this.reader.setHighlighterMode(active, this.highlighterColor);
+    this.syncHighlighterDockUi();
+    if (active) {
+      this.hideHighlightActionPill();
+      this.hideSelectionExplainPill();
+      if (showToastOnEnable) {
+        this.showToast(t('hlModeOnToast'));
+      }
+    }
+  }
+
+  private syncHighlighterDockUi(): void {
+    const count = (this.activeProgress.highlights ?? []).length;
+    this.btnHlDockList.textContent = t('hlListCountBtn', { count });
+    this.highlighterDock
+      .querySelectorAll<HTMLButtonElement>('[data-dock-color]')
+      .forEach((btn) => {
+        btn.classList.toggle('is-selected', btn.dataset.dockColor === this.highlighterColor);
+      });
+    this.reader.setHighlighterMode(this.highlighterMode, this.highlighterColor);
+  }
+
+  private openHighlightActionPill(hl: BookHighlight): void {
+    this.activeEditHighlight = hl;
+    this.hideSelectionExplainPill();
+    this.highlightActionPill
+      .querySelectorAll<HTMLButtonElement>('[data-edit-hl-color]')
+      .forEach((btn) => {
+        btn.classList.toggle('is-selected', btn.dataset.editHlColor === hl.color);
+      });
+    this.highlightActionPill.hidden = false;
+  }
+
+  private hideHighlightActionPill(): void {
+    this.activeEditHighlight = null;
+    this.highlightActionPill.hidden = true;
   }
 
   private deleteHighlightById(id: string): void {
@@ -2197,6 +2390,7 @@ class FolioApp {
       this.scheduleMetadataSync();
     }
     this.sidebar.updateHighlights(next);
+    this.syncHighlighterDockUi();
     this.reader.refreshCurrentReflowHighlights();
     this.showToast(t('hlDeletedToast'));
   }
@@ -2530,6 +2724,8 @@ class FolioApp {
     this.tts.stop();
     this.closeAiExplainPanel();
     this.hideSelectionExplainPill();
+    this.hideHighlightActionPill();
+    this.setHighlighterMode(false);
     this.liveTranslateEnabled = false;
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
@@ -2709,11 +2905,12 @@ class FolioApp {
         this.readerScroll.contains(anchor.nodeType === 1 ? anchor : anchor.parentNode)
     );
 
-    if (!insideReader || text.length < 8) {
+    if (!insideReader || text.length < 2) {
       this.hideSelectionExplainPill();
       return;
     }
 
+    this.hideHighlightActionPill();
     this.pendingSelectionText = text.slice(0, 4500);
     this.selectionExplainPill.hidden = false;
   }

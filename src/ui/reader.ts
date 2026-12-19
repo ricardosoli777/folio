@@ -1,6 +1,13 @@
 import { t } from '../i18n';
 import type { PdfEngine } from '../pdfEngine';
-import type { AppearanceSettings, BookHighlight, ReflowBlock, ViewMode, ZoomMode } from '../types';
+import type {
+  AppearanceSettings,
+  BookHighlight,
+  HighlightColor,
+  ReflowBlock,
+  ViewMode,
+  ZoomMode
+} from '../types';
 import { BookPaginator, type BookLeaf } from './bookPaginator';
 
 export interface ReaderControllerOptions {
@@ -29,6 +36,7 @@ export interface ReaderControllerOptions {
   onZoomChange?: (percent: number, isCustom: boolean) => void;
   getHighlightsForPage?: (page: number) => BookHighlight[];
   onHighlightClick?: (highlight: BookHighlight) => void;
+  onQuickHighlightTap?: (text: string, page: number) => void;
 }
 
 interface PageSlot {
@@ -62,6 +70,8 @@ export class ReaderController {
   private onZoomChange?: (percent: number, isCustom: boolean) => void;
   private getHighlightsForPage?: (page: number) => BookHighlight[];
   private onHighlightClick?: (highlight: BookHighlight) => void;
+  private onQuickHighlightTap?: (text: string, page: number) => void;
+  private highlighterModeActive = false;
 
   private scrollEl = document.getElementById('reader-scroll')!;
   private containerEl = document.getElementById('pages-container')!;
@@ -113,8 +123,15 @@ export class ReaderController {
     this.onZoomChange = options.onZoomChange;
     this.getHighlightsForPage = options.getHighlightsForPage;
     this.onHighlightClick = options.onHighlightClick;
+    this.onQuickHighlightTap = options.onQuickHighlightTap;
 
     this.bindInteractions();
+  }
+
+  setHighlighterMode(active: boolean, color: HighlightColor): void {
+    this.highlighterModeActive = active;
+    this.scrollEl.classList.toggle('is-highlighter-mode', active);
+    this.scrollEl.dataset.hlColor = color;
   }
 
   get page(): number {
@@ -687,7 +704,269 @@ export class ReaderController {
           ? this.currentLeafIndex / Math.max(1, this.currentLeaves.length)
           : 0;
       void this.renderReflowPage(this.currentPage, ratio, 'none');
+      return;
     }
+    // Refresh overlays on all mounted PDF Original / visual sheets
+    this.scrollEl.querySelectorAll<HTMLElement>('.page-sheet').forEach((sheet) => {
+      const pageNum = Number(sheet.dataset.page || this.currentPage);
+      const textLayer = sheet.querySelector<HTMLElement>('.textLayer');
+      if (textLayer && pageNum >= 1) {
+        this.renderPdfPageHighlights(sheet, textLayer, pageNum);
+      }
+    });
+  }
+
+  private renderPdfPageHighlights(
+    sheet: HTMLElement,
+    textLayer: HTMLElement,
+    pageNum: number
+  ): void {
+    const hlLayer = sheet.querySelector<HTMLElement>('.pdf-hl-layer');
+    if (!hlLayer) return;
+    hlLayer.innerHTML = '';
+
+    const highlights = this.getHighlightsForPage?.(pageNum) ?? [];
+    if (!highlights.length) return;
+
+    const sheetRect = sheet.getBoundingClientRect();
+    if (sheetRect.width < 10 || sheetRect.height < 10) return;
+
+    const walker = document.createTreeWalker(textLayer, NodeFilter.SHOW_TEXT);
+    const flatChars: string[] = [];
+    const charMap: Array<{ node: Text; offset: number } | null> = [];
+    let lastWasSpace = true;
+
+    let currentNode = walker.nextNode();
+    while (currentNode) {
+      const textNode = currentNode as Text;
+      const val = textNode.nodeValue ?? '';
+      let emittedInNode = false;
+      for (let i = 0; i < val.length; i++) {
+        const ch = val[i];
+        if (ch === '\u00AD') continue;
+        if (/\s/.test(ch)) {
+          if (!lastWasSpace) {
+            flatChars.push(' ');
+            charMap.push({ node: textNode, offset: i });
+            lastWasSpace = true;
+          }
+        } else {
+          flatChars.push(ch);
+          charMap.push({ node: textNode, offset: i });
+          lastWasSpace = false;
+          emittedInNode = true;
+        }
+      }
+      if (emittedInNode && !lastWasSpace) {
+        flatChars.push(' ');
+        charMap.push(null);
+        lastWasSpace = true;
+      }
+      currentNode = walker.nextNode();
+    }
+
+    const flatLower = flatChars.join('').toLowerCase();
+    if (!flatLower.trim()) return;
+
+    for (const hl of highlights) {
+      const needle = hl.text.replace(/\u00AD/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+      if (needle.length < 2) continue;
+
+      let idx = flatLower.indexOf(needle);
+      if (idx === -1 && needle.length > 40) {
+        idx = flatLower.indexOf(needle.slice(0, 40));
+      }
+      if (idx === -1) continue;
+
+      let startPos = idx;
+      const endLimit = Math.min(charMap.length - 1, idx + needle.length - 1);
+      while (startPos <= endLimit && !charMap[startPos]) startPos++;
+      let endPos = endLimit;
+      while (endPos >= startPos && !charMap[endPos]) endPos--;
+
+      const startEntry = charMap[startPos];
+      const endEntry = charMap[endPos];
+      if (!startEntry || !endEntry) continue;
+
+      let rects: DOMRect[] = [];
+      try {
+        const range = document.createRange();
+        range.setStart(startEntry.node, startEntry.offset);
+        range.setEnd(endEntry.node, Math.min(endEntry.node.length, endEntry.offset + 1));
+        rects = Array.from(range.getClientRects());
+      } catch {
+        continue;
+      }
+
+      for (const r of rects) {
+        if (r.width < 2 || r.height < 2) continue;
+        const rectEl = document.createElement('div');
+        rectEl.className = `pdf-hl-rect folio-hl-${hl.color}${hl.note ? ' has-note' : ''}`;
+        rectEl.dataset.hlId = hl.id;
+        rectEl.dataset.hlPage = String(pageNum);
+        rectEl.style.left = `${((r.left - sheetRect.left) / sheetRect.width) * 100}%`;
+        rectEl.style.top = `${((r.top - sheetRect.top) / sheetRect.height) * 100}%`;
+        rectEl.style.width = `${(r.width / sheetRect.width) * 100}%`;
+        rectEl.style.height = `${(r.height / sheetRect.height) * 100}%`;
+        hlLayer.appendChild(rectEl);
+      }
+    }
+  }
+
+  private findPdfHighlightAtPoint(x: number, y: number): BookHighlight | null {
+    const rects = this.scrollEl.querySelectorAll<HTMLElement>('.pdf-hl-rect');
+    for (let i = rects.length - 1; i >= 0; i--) {
+      const el = rects[i];
+      const r = el.getBoundingClientRect();
+      if (x >= r.left - 2 && x <= r.right + 2 && y >= r.top - 2 && y <= r.bottom + 2) {
+        const hlId = el.dataset.hlId;
+        const pageNum = Number(el.dataset.hlPage || this.currentPage);
+        if (!hlId) continue;
+        const list = this.getHighlightsForPage?.(pageNum) ?? [];
+        const match = list.find((h) => h.id === hlId);
+        if (match) return match;
+      }
+    }
+    return null;
+  }
+
+  private extractSentenceAtPoint(
+    x: number,
+    y: number,
+    target: HTMLElement
+  ): { text: string; page: number } | null {
+    const sliceSentence = (fullText: string, offset: number): string => {
+      const normalized = fullText.replace(/\r\n?/g, '\n');
+      if (!normalized.trim()) return '';
+      const clamped = Math.max(0, Math.min(normalized.length, offset));
+
+      let start = clamped;
+      while (start > 0) {
+        const prev = normalized[start - 1];
+        if (prev === '\n') break;
+        if (
+          (prev === '.' || prev === '!' || prev === '?' || prev === '\u2026') &&
+          start < normalized.length &&
+          /\s/.test(normalized[start])
+        ) {
+          break;
+        }
+        start--;
+      }
+
+      let end = clamped;
+      while (end < normalized.length) {
+        const ch = normalized[end];
+        if (ch === '\n') break;
+        if (ch === '.' || ch === '!' || ch === '?' || ch === '\u2026') {
+          end++;
+          break;
+        }
+        end++;
+      }
+
+      let slice = normalized.slice(start, end).replace(/\s+/g, ' ').trim();
+      if (slice.length > 480) {
+        const rel = Math.max(0, clamped - start);
+        const wStart = Math.max(0, rel - 200);
+        const wEnd = Math.min(normalized.length - start, rel + 220);
+        slice = normalized
+          .slice(start + wStart, start + wEnd)
+          .replace(/^\S*\s+/, '')
+          .replace(/\s+\S*$/, '')
+          .replace(/\s+/g, ' ')
+          .trim();
+      }
+      return slice;
+    };
+
+    const blockEl = target.closest<HTMLElement>(
+      '.reflow-para, .reflow-heading, .reflow-quote, .word-page p, .word-page h1, .word-page h2, .word-page h3, .word-page h4, .word-page li, .word-page blockquote'
+    );
+    if (blockEl) {
+      const fullText = blockEl.textContent ?? '';
+      let offset = Math.floor(fullText.length / 2);
+      try {
+        const docAny = document as unknown as {
+          caretRangeFromPoint?: (px: number, py: number) => Range | null;
+          caretPositionFromPoint?: (
+            px: number,
+            py: number
+          ) => { offsetNode: Node; offset: number } | null;
+        };
+        let caretNode: Node | null = null;
+        let caretOffset = 0;
+        if (typeof docAny.caretRangeFromPoint === 'function') {
+          const r = docAny.caretRangeFromPoint(x, y);
+          if (r && blockEl.contains(r.startContainer)) {
+            caretNode = r.startContainer;
+            caretOffset = r.startOffset;
+          }
+        } else if (typeof docAny.caretPositionFromPoint === 'function') {
+          const pos = docAny.caretPositionFromPoint(x, y);
+          if (pos && blockEl.contains(pos.offsetNode)) {
+            caretNode = pos.offsetNode;
+            caretOffset = pos.offset;
+          }
+        }
+        if (caretNode) {
+          const pre = document.createRange();
+          pre.selectNodeContents(blockEl);
+          pre.setEnd(caretNode, caretOffset);
+          offset = pre.toString().length;
+        }
+      } catch {
+        // use midpoint fallback
+      }
+      const text = sliceSentence(fullText, offset);
+      return text.length >= 2 ? { text, page: this.currentPage } : null;
+    }
+
+    const sheet = target.closest<HTMLElement>('.page-sheet');
+    const textLayer = sheet?.querySelector<HTMLElement>('.textLayer');
+    if (sheet && textLayer) {
+      const spans = Array.from(textLayer.querySelectorAll<HTMLElement>('span')).filter((s) =>
+        Boolean(s.textContent && s.textContent.trim())
+      );
+      if (spans.length === 0) return null;
+
+      let clickedSpan: HTMLElement | null = target.closest<HTMLElement>('.textLayer span');
+      if (!clickedSpan || !spans.includes(clickedSpan)) {
+        let bestDist = 24;
+        for (const s of spans) {
+          const r = s.getBoundingClientRect();
+          if (r.width === 0 || r.height === 0) continue;
+          const dx = x < r.left ? r.left - x : x > r.right ? x - r.right : 0;
+          const dy = y < r.top ? r.top - y : y > r.bottom ? y - r.bottom : 0;
+          const d = Math.hypot(dx, dy);
+          if (d < bestDist) {
+            bestDist = d;
+            clickedSpan = s;
+          }
+        }
+      }
+      if (!clickedSpan) return null;
+
+      let joined = '';
+      let targetOffset = 0;
+      let targetLen = 0;
+      for (const s of spans) {
+        const piece = (s.textContent ?? '').replace(/\s+/g, ' ').trim();
+        if (!piece) continue;
+        if (joined) joined += ' ';
+        if (s === clickedSpan) {
+          targetOffset = joined.length;
+          targetLen = piece.length;
+        }
+        joined += piece;
+      }
+
+      const text = sliceSentence(joined, targetOffset + Math.floor(targetLen / 2));
+      const page = Number(sheet.dataset.page || this.currentPage);
+      return text.length >= 2 ? { text, page } : null;
+    }
+
+    return null;
   }
 
   async getSurroundingTextForRecap(maxChars = 5500): Promise<string> {
@@ -1068,6 +1347,9 @@ export class ReaderController {
         textLayer,
         () => gen === this.renderGeneration
       );
+      if (textLayer && gen === this.renderGeneration) {
+        this.renderPdfPageHighlights(sheet, textLayer, pageNum);
+      }
     } else if (data.blocks.length === 0) {
       this.isCurrentVisualPage = false;
       this.activeZoomScrollEl = null;
@@ -1239,10 +1521,13 @@ export class ReaderController {
     const grain = document.createElement('div');
     grain.className = 'paper-grain-overlay';
 
+    const hlLayer = document.createElement('div');
+    hlLayer.className = 'pdf-hl-layer';
+
     const textLayer = document.createElement('div');
     textLayer.className = 'textLayer';
 
-    sheet.append(canvas, warmth, grain, textLayer);
+    sheet.append(canvas, warmth, grain, hlLayer, textLayer);
     return sheet;
   }
 
@@ -1380,6 +1665,9 @@ export class ReaderController {
       slot.textLayer,
       () => gen === this.renderGeneration && slot.renderedScale === scale
     );
+    if (gen === this.renderGeneration && slot.renderedScale === scale) {
+      this.renderPdfPageHighlights(slot.sheet, slot.textLayer, slot.page);
+    }
   }
 
   private releaseFarCanvases(): void {
@@ -1508,6 +1796,20 @@ export class ReaderController {
 
       const sel = window.getSelection();
       if (sel && sel.toString().trim().length > 0) return;
+
+      const hitPdfHl = this.findPdfHighlightAtPoint(e.clientX, e.clientY);
+      if (hitPdfHl) {
+        this.onHighlightClick?.(hitPdfHl);
+        return;
+      }
+
+      if (this.highlighterModeActive) {
+        const extracted = this.extractSentenceAtPoint(e.clientX, e.clientY, target);
+        if (extracted && extracted.text.length >= 2) {
+          this.onQuickHighlightTap?.(extracted.text, extracted.page);
+        }
+        return;
+      }
 
       const settings = this.getSettings();
       const isPaginated =

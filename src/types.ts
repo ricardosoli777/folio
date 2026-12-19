@@ -14,7 +14,7 @@ export type ZoomMode = 'fit-width' | 'fit-page' | 'custom';
 export type DocFormat = 'pdf' | 'epub' | 'xml' | 'word' | 'excel';
 export type ShelfFilter = 'all' | DocFormat;
 
-export type HighlightColor = 'yellow' | 'green' | 'pink';
+export type HighlightColor = 'yellow' | 'green' | 'pink' | 'blue';
 
 export interface BookHighlight {
   id: string;
