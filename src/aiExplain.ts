@@ -1,6 +1,6 @@
 import { getKvValue, setKvValue } from './storage';
 
-export type ExplainMode = 'explain' | 'simplify' | 'summary' | 'ask';
+export type ExplainMode = 'explain' | 'simplify' | 'summary' | 'recap' | 'ask';
 
 export interface ExplainChatMessage {
   role: 'user' | 'assistant';

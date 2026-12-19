@@ -1,6 +1,6 @@
 declare const process: { env?: Record<string, string | undefined> };
 
-type ExplainMode = 'explain' | 'simplify' | 'summary' | 'ask';
+type ExplainMode = 'explain' | 'simplify' | 'summary' | 'recap' | 'ask';
 
 const OWNER_COOKIE_NAME = 'folio_owner';
 const OWNER_SESSION_TTL_SEC = 180 * 24 * 60 * 60;
@@ -247,6 +247,12 @@ function buildUserPrompt(
       : `${titleLine}Reescreva e explique este trecho em linguagem bem simples do dia a dia, para qualquer pessoa entender a ideia principal na hora:\n"""\n${passage}\n"""`;
   }
 
+  if (mode === 'recap') {
+    return isEnglish
+      ? `${titleLine}The reader is returning to this book. Based on the recent pages below, create a brief NotebookLM-style recap with three short sections:\n1. **Where you left off** (1–2 sentences)\n2. **Key ideas so far** (3–4 short bullet points)\n3. **Ready to continue** (1 sentence hook)\n\nRecent pages:\n"""\n${passage}\n"""`
+      : `${titleLine}O leitor está retomando a leitura deste livro. Com base nas páginas recentes abaixo, faça uma breve recapitulação estilo NotebookLM em 3 blocos curtos:\n1. **Onde você parou** (1–2 frases)\n2. **Principais ideias até aqui** (3–4 tópicos curtos)\n3. **Gancho para continuar** (1 frase direta)\n\nPáginas recentes:\n"""\n${passage}\n"""`;
+  }
+
   if (mode === 'summary') {
     return isEnglish
       ? `${titleLine}Summarize the key points of this passage in 3 to 4 crisp bullet points:\n"""\n${passage}\n"""`
@@ -474,7 +480,10 @@ export async function POST(request: Request): Promise<Response> {
   const pageInfo = typeof body.pageInfo === 'string' ? body.pageInfo.trim().slice(0, 80) : '';
   const locale = body.locale === 'en' ? 'en' : 'pt-BR';
   const mode: ExplainMode =
-    body.mode === 'simplify' || body.mode === 'summary' || body.mode === 'ask'
+    body.mode === 'simplify' ||
+    body.mode === 'summary' ||
+    body.mode === 'recap' ||
+    body.mode === 'ask'
       ? body.mode
       : 'explain';
   const history = sanitizeHistory(body.history);

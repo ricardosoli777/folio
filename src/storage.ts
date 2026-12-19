@@ -1,10 +1,20 @@
 import { DEFAULT_APPEARANCE } from './themes';
-import type { AppearanceSettings, BookMeta, BookProgress, DocFormat, StoredBook } from './types';
+import type {
+  AppearanceSettings,
+  BookHighlight,
+  BookMeta,
+  BookProgress,
+  DocFormat,
+  LibraryFoldersState,
+  StoredBook
+} from './types';
 
 const SETTINGS_KEY = 'folio.settings.v2';
 const KINDLE_MATTE_MIGRATION_KEY = 'folio.kindleMatte.v1';
 const PROGRESS_PREFIX = 'folio.progress.v1.';
 const LAST_BOOK_KEY = 'folio.lastBookId.v1';
+const FOLDERS_KEY = 'folio.folders.v1';
+const SAVED_SIGNATURE_KV_KEY = 'folio_saved_signature_v1';
 const DB_NAME = 'folio-reader-db';
 const DB_VERSION = 2;
 const STORE_NAME = 'books';
@@ -15,6 +25,7 @@ export function detectDocFormat(fileName: string, mimeType = ''): DocFormat | nu
   const mime = mimeType.toLowerCase();
 
   if (lower.endsWith('.pdf') || mime === 'application/pdf') return 'pdf';
+  if (lower.endsWith('.epub') || mime === 'application/epub+zip') return 'epub';
   if (lower.endsWith('.xml') || mime === 'text/xml' || mime === 'application/xml') return 'xml';
   if (
     lower.endsWith('.docx') ||
@@ -91,8 +102,21 @@ export function setLastActiveBookId(id: string | null): void {
 export function loadBookProgress(bookId: string): BookProgress {
   try {
     const raw = localStorage.getItem(PROGRESS_PREFIX + bookId);
-    if (!raw) return { lastPage: 1, markedPage: null, bookmarks: [] };
+    if (!raw) return { lastPage: 1, markedPage: null, bookmarks: [], highlights: [] };
     const parsed = JSON.parse(raw) as Partial<BookProgress>;
+    const highlights: BookHighlight[] = Array.isArray(parsed.highlights)
+      ? parsed.highlights.filter(
+          (h): h is BookHighlight =>
+            Boolean(
+              h &&
+                typeof h === 'object' &&
+                typeof h.id === 'string' &&
+                typeof h.page === 'number' &&
+                typeof h.text === 'string' &&
+                (h.color === 'yellow' || h.color === 'green' || h.color === 'pink')
+            )
+        )
+      : [];
     return {
       lastPage: typeof parsed.lastPage === 'number' && parsed.lastPage >= 1 ? parsed.lastPage : 1,
       markedPage:
@@ -100,6 +124,7 @@ export function loadBookProgress(bookId: string): BookProgress {
       bookmarks: Array.isArray(parsed.bookmarks)
         ? parsed.bookmarks.filter((n): n is number => typeof n === 'number' && n >= 1)
         : [],
+      highlights,
       zoomMode: parsed.zoomMode,
       customScale: parsed.customScale
     };
@@ -359,6 +384,91 @@ export async function setKvValue(key: string, value: string): Promise<void> {
       resolve();
     }
   });
+}
+
+export function loadLibraryFolders(): LibraryFoldersState {
+  try {
+    const raw = localStorage.getItem(FOLDERS_KEY);
+    if (!raw) return { folders: [], assignments: {} };
+    const parsed = JSON.parse(raw) as Partial<LibraryFoldersState>;
+    const folders = Array.isArray(parsed.folders)
+      ? Array.from(
+          new Set(
+            parsed.folders
+              .filter((f): f is string => typeof f === 'string')
+              .map((f) => f.trim())
+              .filter(Boolean)
+          )
+        )
+      : [];
+    const assignments: Record<string, string> = {};
+    if (parsed.assignments && typeof parsed.assignments === 'object') {
+      for (const [bookId, folder] of Object.entries(parsed.assignments)) {
+        if (typeof folder === 'string' && folder.trim()) {
+          assignments[bookId] = folder.trim();
+        }
+      }
+    }
+    return { folders, assignments };
+  } catch {
+    return { folders: [], assignments: {} };
+  }
+}
+
+export function saveLibraryFolders(state: LibraryFoldersState): void {
+  try {
+    localStorage.setItem(FOLDERS_KEY, JSON.stringify(state));
+  } catch {
+    // ignore
+  }
+}
+
+export function addLibraryFolder(name: string): LibraryFoldersState {
+  const clean = name.replace(/[\\/:*?"<>|\r\n]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 48);
+  const state = loadLibraryFolders();
+  if (!clean) return state;
+  if (!state.folders.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+    state.folders.push(clean);
+    state.folders.sort((a, b) => a.localeCompare(b));
+    saveLibraryFolders(state);
+  }
+  return state;
+}
+
+export function deleteLibraryFolder(name: string): LibraryFoldersState {
+  const state = loadLibraryFolders();
+  state.folders = state.folders.filter((f) => f !== name);
+  for (const [bookId, folder] of Object.entries(state.assignments)) {
+    if (folder === name) {
+      delete state.assignments[bookId];
+    }
+  }
+  saveLibraryFolders(state);
+  return state;
+}
+
+export function assignBookFolder(bookId: string, folderName: string | null): LibraryFoldersState {
+  const state = loadLibraryFolders();
+  const clean = folderName ? folderName.trim() : '';
+  if (clean) {
+    if (!state.folders.some((f) => f.toLowerCase() === clean.toLowerCase())) {
+      state.folders.push(clean);
+      state.folders.sort((a, b) => a.localeCompare(b));
+    }
+    state.assignments[bookId] = clean;
+  } else {
+    delete state.assignments[bookId];
+  }
+  saveLibraryFolders(state);
+  return state;
+}
+
+export async function getSavedSignatureDataUrl(): Promise<string> {
+  return getKvValue(SAVED_SIGNATURE_KV_KEY);
+}
+
+export async function saveSignatureDataUrl(dataUrl: string): Promise<void> {
+  await setKvValue(SAVED_SIGNATURE_KV_KEY, dataUrl);
 }
 
 export function buildBookId(name: string, size: number): string {

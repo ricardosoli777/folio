@@ -283,6 +283,8 @@ export interface TtsReaderCallbacks {
   onError?: () => void;
   getOpenAiApiKey?: () => Promise<string>;
   onNotice?: (code: TtsNoticeCode) => void;
+  onSleepTimerChange?: (remainingSec: number | null) => void;
+  onSleepTimerDone?: () => void;
   translateSpeechText?: (
     text: string,
     direction: 'en-to-pt' | 'pt-to-en',
@@ -328,6 +330,8 @@ export class TtsReaderController {
   private noticedCodes = new Set<TtsNoticeCode>();
   private consecutiveNeuralErrors = 0;
   private mediaMeta: TtsMediaMetadata | null = null;
+  private sleepTimerEndAt: number | null = null;
+  private sleepTimerInterval: number | null = null;
   private mediaHandlersRegistered = false;
 
   constructor(callbacks: TtsReaderCallbacks) {
@@ -790,6 +794,14 @@ export class TtsReaderController {
   }
 
   private clearActiveSpeechAndAudio(): void {
+    if (this.audioAbort) {
+      try {
+        this.audioAbort.abort();
+      } catch {
+        // ignore
+      }
+      this.audioAbort = null;
+    }
     if (this.activeUtterance) {
       this.activeUtterance.onend = null;
       this.activeUtterance.onerror = null;
@@ -803,6 +815,7 @@ export class TtsReaderController {
       this.audioEl.onerror = null;
       try {
         this.audioEl.pause();
+        this.audioEl.volume = 1;
       } catch {
         // ignore
       }
@@ -1566,8 +1579,60 @@ export class TtsReaderController {
     }
   }
 
+  clearSleepTimer(): void {
+    if (this.sleepTimerInterval !== null) {
+      window.clearInterval(this.sleepTimerInterval);
+      this.sleepTimerInterval = null;
+    }
+    this.sleepTimerEndAt = null;
+    if (this.audioEl) {
+      try {
+        this.audioEl.volume = 1;
+      } catch {
+        // ignore
+      }
+    }
+    this.callbacks.onSleepTimerChange?.(null);
+  }
+
+  getSleepTimerRemainingSec(): number | null {
+    if (!this.sleepTimerEndAt) return null;
+    return Math.max(0, Math.ceil((this.sleepTimerEndAt - Date.now()) / 1000));
+  }
+
+  setSleepTimer(minutes: number | null): void {
+    this.clearSleepTimer();
+    if (!minutes || minutes <= 0) return;
+
+    this.sleepTimerEndAt = Date.now() + minutes * 60 * 1000;
+    this.callbacks.onSleepTimerChange?.(this.getSleepTimerRemainingSec());
+
+    this.sleepTimerInterval = window.setInterval(() => {
+      const remaining = this.getSleepTimerRemainingSec();
+      if (remaining === null) {
+        this.clearSleepTimer();
+        return;
+      }
+      if (this.audioEl && remaining <= 4 && remaining > 0) {
+        try {
+          this.audioEl.volume = Math.max(0.08, Math.min(1, remaining / 4));
+        } catch {
+          // ignore
+        }
+      }
+      if (remaining <= 0) {
+        this.clearSleepTimer();
+        this.pause();
+        this.callbacks.onSleepTimerDone?.();
+        return;
+      }
+      this.callbacks.onSleepTimerChange?.(remaining);
+    }, 1000);
+  }
+
   stop(): void {
     this.generation++;
+    this.clearSleepTimer();
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;

@@ -34,7 +34,7 @@ const PT_BR = {
   librarySearchPlaceholder: 'Buscar por nome ou nota...',
   chooseDocBtn: 'Escolher arquivos',
   trySampleBtn: 'Abrir livro de exemplo',
-  supportedFormatsNote: 'PDF · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
+  supportedFormatsNote: 'PDF · EPUB · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
   driveFooterHint:
     'Conecte o app no seu Google Drive para economizar espaço no seu aparelho.',
   cardContinueBtn: 'Continuar',
@@ -77,6 +77,7 @@ const PT_BR = {
   tabXml: 'XML / NF-e',
   tabWord: 'Word',
   tabExcel: 'Excel',
+  tabEpub: 'EPUB',
 
   shelfTitle: 'Sua Biblioteca Offline',
   shelfEmptyTitle: 'Nenhum documento salvo ainda',
@@ -391,6 +392,67 @@ const PT_BR = {
   saveAsSavedToast: 'Arquivo salvo como "{name}"',
   saveAsErrorToast: 'Não foi possível salvar este arquivo agora.',
 
+  // Highlights & Notes
+  hlYellow: 'Amarelo',
+  hlGreen: 'Verde',
+  hlPink: 'Rosa',
+  hlNoteBtn: 'Nota',
+  hlNotePrompt: 'Adicione uma nota para este trecho:',
+  hlSavedToast: 'Grifo salvo!',
+  hlNoteSavedToast: 'Nota salva!',
+  hlDeletedToast: 'Grifo removido.',
+  hlTabTitle: 'Grifos',
+  hlSheetBtn: 'Grifos & Notas',
+  hlEmpty: 'Selecione qualquer frase durante a leitura para grifar ou adicionar uma nota.',
+  hlExportBtn: 'Exportar resumo (.md)',
+  hlExportedToast: 'Resumo de grifos exportado!',
+
+  // TTS Sleep Timer
+  ttsSleepLabel: 'Timer de dormir',
+  ttsSleepOff: 'Off',
+  ttsSleepActiveToast: 'Áudio vai pausar em {min} min.',
+  ttsSleepDoneToast: 'Timer de dormir finalizado — leitura pausada.',
+
+  // AI Recap (NotebookLM-style)
+  aiModeRecap: 'Relembrar',
+  aiRecapSheetBtn: 'Relembrar onde parei (IA)',
+  aiRecapLoading: 'Montando resumo das últimas páginas lidas...',
+
+  // Library Folders
+  folderAll: 'Todas as pastas',
+  folderNewBtn: '+ Pasta',
+  folderNewPrompt: 'Nome da nova pasta (ex.: Livros, Trabalho, Estudos):',
+  folderAssignTitle: 'Mover para pasta',
+  folderNoneOption: 'Sem pasta',
+  folderMovedToast: 'Movido para "{folder}"',
+  folderRemovedToast: 'Removido da pasta',
+  folderDeleteConfirm: 'Excluir a pasta "{folder}"? Os arquivos não serão apagados.',
+
+  // PDF Sign & Fill
+  signBtnTitle: 'Assinar / Preencher PDF',
+  signSheetBtn: 'Assinar / Preencher PDF',
+  signModalTitle: 'Assinar & Preencher PDF',
+  signDrawBtn: 'Desenhar assinatura',
+  signPlaceSavedBtn: 'Colocar assinatura',
+  signAddTextBtn: '+ Texto',
+  signAddDateBtn: '+ Data',
+  signPadTitle: 'Desenhe sua assinatura',
+  signPadHint: 'Use o dedo ou o mouse. Sua assinatura fica salva localmente neste aparelho para reusar.',
+  signPadClearBtn: 'Limpar',
+  signPadSaveBtn: 'Salvar assinatura',
+  signTextPrompt: 'Digite o texto para inserir na página:',
+  signSaveAsBtn: 'Salvar PDF como...',
+  signSaveFolioBtn: 'Salvar no Folio',
+  signHint: 'Toque em Colocar assinatura, + Texto ou + Data e arraste sobre a página.',
+  signSavedToast: 'PDF assinado salvo!',
+  signErrorToast: 'Não foi possível gerar o PDF assinado.',
+  signInkBlack: 'Preto',
+  signInkBlue: 'Azul',
+
+  // Drive Auto-Sync
+  driveReconnectingLabel: 'Conectando...',
+  driveAutoSyncToast: 'Drive sincronizado automaticamente!',
+
   // Errors & Loading
   loadingPdf: 'Abrindo documento...',
   loadError: 'Não foi possível abrir este arquivo. Verifique se não está corrompido.',
@@ -429,7 +491,7 @@ const EN: Record<I18nKey, string> = {
   librarySearchPlaceholder: 'Search by name or invoice...',
   chooseDocBtn: 'Choose files',
   trySampleBtn: 'Open sample book',
-  supportedFormatsNote: 'PDF · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
+  supportedFormatsNote: 'PDF · EPUB · XML / NF-e · Word (.docx) · Excel (.xlsx, .xls, .csv)',
   driveFooterHint:
     'Connect the app to your Google Drive to save space on your device.',
   cardContinueBtn: 'Continue',
@@ -470,6 +532,7 @@ const EN: Record<I18nKey, string> = {
   tabXml: 'XML / NF-e',
   tabWord: 'Word',
   tabExcel: 'Excel',
+  tabEpub: 'EPUB',
 
   shelfTitle: 'Your Offline Library',
   shelfEmptyTitle: 'No saved documents yet',
@@ -771,6 +834,67 @@ const EN: Record<I18nKey, string> = {
   saveAsPrompt: 'File name to save as:',
   saveAsSavedToast: 'File saved as "{name}"',
   saveAsErrorToast: 'Could not save this file right now.',
+
+  // Highlights & Notes
+  hlYellow: 'Yellow',
+  hlGreen: 'Green',
+  hlPink: 'Pink',
+  hlNoteBtn: 'Note',
+  hlNotePrompt: 'Add a note for this highlight:',
+  hlSavedToast: 'Highlight saved!',
+  hlNoteSavedToast: 'Note saved!',
+  hlDeletedToast: 'Highlight removed.',
+  hlTabTitle: 'Highlights',
+  hlSheetBtn: 'Highlights & Notes',
+  hlEmpty: 'Select any sentence while reading to highlight it or add a note.',
+  hlExportBtn: 'Export notes (.md)',
+  hlExportedToast: 'Highlights exported!',
+
+  // TTS Sleep Timer
+  ttsSleepLabel: 'Sleep timer',
+  ttsSleepOff: 'Off',
+  ttsSleepActiveToast: 'Audio will pause in {min} min.',
+  ttsSleepDoneToast: 'Sleep timer finished — audio paused.',
+
+  // AI Recap (NotebookLM-style)
+  aiModeRecap: 'Recap',
+  aiRecapSheetBtn: 'Recap where I left off (AI)',
+  aiRecapLoading: 'Summarizing the last pages you read...',
+
+  // Library Folders
+  folderAll: 'All folders',
+  folderNewBtn: '+ Folder',
+  folderNewPrompt: 'New folder name (e.g., Books, Work, Study):',
+  folderAssignTitle: 'Move to folder',
+  folderNoneOption: 'No folder',
+  folderMovedToast: 'Moved to "{folder}"',
+  folderRemovedToast: 'Removed from folder',
+  folderDeleteConfirm: 'Delete folder "{folder}"? Your files will not be deleted.',
+
+  // PDF Sign & Fill
+  signBtnTitle: 'Sign / Fill PDF',
+  signSheetBtn: 'Sign / Fill PDF',
+  signModalTitle: 'Sign & Fill PDF',
+  signDrawBtn: 'Draw signature',
+  signPlaceSavedBtn: 'Place signature',
+  signAddTextBtn: '+ Text',
+  signAddDateBtn: '+ Date',
+  signPadTitle: 'Draw your signature',
+  signPadHint: 'Use your finger or mouse. Your signature stays saved locally on this device for reuse.',
+  signPadClearBtn: 'Clear',
+  signPadSaveBtn: 'Save signature',
+  signTextPrompt: 'Enter the text to place on the page:',
+  signSaveAsBtn: 'Save PDF as...',
+  signSaveFolioBtn: 'Save to Folio',
+  signHint: 'Tap Place signature, + Text or + Date, then drag it onto the page.',
+  signSavedToast: 'Signed PDF saved!',
+  signErrorToast: 'Could not generate the signed PDF.',
+  signInkBlack: 'Black',
+  signInkBlue: 'Blue',
+
+  // Drive Auto-Sync
+  driveReconnectingLabel: 'Connecting...',
+  driveAutoSyncToast: 'Drive synced automatically!',
 
   loadingPdf: 'Opening document...',
   loadError: 'Could not open this file. Please check that it is valid.',

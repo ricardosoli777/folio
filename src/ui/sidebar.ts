@@ -1,17 +1,23 @@
 import { t } from '../i18n';
 import type { PdfEngine } from '../pdfEngine';
-import type { OutlineNode } from '../types';
+import type { BookHighlight, OutlineNode } from '../types';
 
 export interface SidebarOptions {
   engine: PdfEngine;
   onJumpToPage: (page: number) => void;
   onToggleBookmark: (page: number) => void;
+  onDeleteHighlight?: (id: string) => void;
+  onEditHighlightNote?: (hl: BookHighlight) => void;
+  onExportHighlights?: () => void;
 }
 
 export class SidebarController {
   private engine: PdfEngine;
   private onJumpToPage: (page: number) => void;
   private onToggleBookmark: (page: number) => void;
+  private onDeleteHighlight?: (id: string) => void;
+  private onEditHighlightNote?: (hl: BookHighlight) => void;
+  private onExportHighlights?: () => void;
 
   private sidebar = document.getElementById('sidebar')!;
   private backdrop = document.getElementById('sidebar-backdrop')!;
@@ -19,18 +25,23 @@ export class SidebarController {
   private panelOutline = document.getElementById('panel-outline')!;
   private panelThumbs = document.getElementById('panel-thumbs')!;
   private panelBookmarks = document.getElementById('panel-bookmarks')!;
+  private panelHighlights = document.getElementById('panel-highlights')!;
 
   private thumbObserver: IntersectionObserver | null = null;
   private currentPage = 1;
   private numPages = 0;
   private markedPage: number | null = null;
   private bookmarks: number[] = [];
+  private highlights: BookHighlight[] = [];
   private thumbsBuilt = false;
 
   constructor(options: SidebarOptions) {
     this.engine = options.engine;
     this.onJumpToPage = options.onJumpToPage;
     this.onToggleBookmark = options.onToggleBookmark;
+    this.onDeleteHighlight = options.onDeleteHighlight;
+    this.onEditHighlightNote = options.onEditHighlightNote;
+    this.onExportHighlights = options.onExportHighlights;
 
     this.bindEvents();
   }
@@ -60,22 +71,58 @@ export class SidebarController {
     else this.open();
   }
 
+  openTab(tab: 'outline' | 'thumbs' | 'bookmarks' | 'highlights'): void {
+    this.sidebar.querySelectorAll<HTMLButtonElement>('.tab-btn').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    this.sidebar.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+    document.getElementById(`panel-${tab}`)?.classList.add('active');
+    this.open();
+  }
+
   async loadDocument(
     numPages: number,
     bookmarks: number[],
     markedPage: number | null,
-    currentPage: number
+    currentPage: number,
+    highlights: BookHighlight[] = []
   ): Promise<void> {
     this.numPages = numPages;
     this.bookmarks = [...bookmarks];
     this.markedPage = markedPage;
     this.currentPage = currentPage;
+    this.highlights = [...highlights];
     this.thumbsBuilt = false;
     this.panelThumbs.innerHTML = '';
     this.thumbObserver?.disconnect();
 
     this.renderBookmarks();
+    this.renderHighlights();
     const outline = await this.engine.extractOutline();
+    this.renderOutline(outline);
+  }
+
+  loadCustomOutline(
+    outline: OutlineNode[],
+    numPages: number,
+    bookmarks: number[],
+    markedPage: number | null,
+    currentPage: number,
+    highlights: BookHighlight[] = []
+  ): void {
+    this.numPages = numPages;
+    this.bookmarks = [...bookmarks];
+    this.markedPage = markedPage;
+    this.currentPage = currentPage;
+    this.highlights = [...highlights];
+    this.thumbsBuilt = false;
+    this.panelThumbs.innerHTML = `<p class="empty-note">${t('outlineEmpty')}</p>`;
+    this.thumbObserver?.disconnect();
+
+    this.renderBookmarks();
+    this.renderHighlights();
     this.renderOutline(outline);
   }
 
@@ -83,6 +130,11 @@ export class SidebarController {
     this.bookmarks = [...bookmarks];
     this.markedPage = markedPage;
     this.renderBookmarks();
+  }
+
+  updateHighlights(highlights: BookHighlight[]): void {
+    this.highlights = [...highlights];
+    this.renderHighlights();
   }
 
   updateCurrentPage(page: number): void {
@@ -99,6 +151,8 @@ export class SidebarController {
     this.panelOutline.innerHTML = '';
     this.panelThumbs.innerHTML = '';
     this.panelBookmarks.innerHTML = '';
+    this.panelHighlights.innerHTML = '';
+    this.highlights = [];
     this.close();
   }
 
@@ -265,5 +319,81 @@ export class SidebarController {
 
     this.panelBookmarks.innerHTML = '';
     this.panelBookmarks.appendChild(list);
+  }
+
+  private renderHighlights(): void {
+    const items = [...this.highlights].sort((a, b) => a.page - b.page || a.createdAt - b.createdAt);
+    this.panelHighlights.innerHTML = '';
+
+    if (items.length === 0) {
+      const note = document.createElement('p');
+      note.className = 'empty-note';
+      note.textContent = t('hlEmpty');
+      this.panelHighlights.appendChild(note);
+      return;
+    }
+
+    const exportBtn = document.createElement('button');
+    exportBtn.type = 'button';
+    exportBtn.className = 'secondary-btn small hl-export-btn';
+    exportBtn.textContent = t('hlExportBtn');
+    exportBtn.addEventListener('click', () => this.onExportHighlights?.());
+    this.panelHighlights.appendChild(exportBtn);
+
+    const list = document.createElement('div');
+    list.className = 'hl-list';
+
+    for (const hl of items) {
+      const card = document.createElement('div');
+      card.className = `hl-card hl-card-${hl.color}`;
+
+      const head = document.createElement('div');
+      head.className = 'hl-card-head';
+
+      const jumpBtn = document.createElement('button');
+      jumpBtn.type = 'button';
+      jumpBtn.className = 'hl-page-link';
+      jumpBtn.textContent = t('bookmarkPageLabel', { page: hl.page });
+      jumpBtn.addEventListener('click', () => {
+        this.onJumpToPage(hl.page);
+        this.close();
+      });
+
+      const actions = document.createElement('div');
+      actions.className = 'hl-card-actions';
+
+      const noteBtn = document.createElement('button');
+      noteBtn.type = 'button';
+      noteBtn.className = 'hl-mini-btn';
+      noteBtn.textContent = t('hlNoteBtn');
+      noteBtn.addEventListener('click', () => this.onEditHighlightNote?.(hl));
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'hl-mini-btn danger';
+      delBtn.textContent = '×';
+      delBtn.setAttribute('aria-label', t('removeBookmarkAria'));
+      delBtn.addEventListener('click', () => this.onDeleteHighlight?.(hl.id));
+
+      actions.append(noteBtn, delBtn);
+      head.append(jumpBtn, actions);
+
+      const quote = document.createElement('p');
+      quote.className = 'hl-quote-text';
+      quote.textContent = hl.text;
+
+      card.append(head, quote);
+
+      if (hl.note) {
+        const noteEl = document.createElement('p');
+        noteEl.className = 'hl-note-text';
+        noteEl.textContent = hl.note;
+        card.appendChild(noteEl);
+      }
+
+      list.appendChild(card);
+    }
+
+    this.panelHighlights.appendChild(list);
   }
 }

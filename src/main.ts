@@ -22,6 +22,7 @@ import {
   type ExplainChatMessage,
   type ExplainMode
 } from './aiExplain';
+import { extractEpubDocument } from './docEngines/epubEngine';
 import { inspectExcelMetadata, renderExcelViewer } from './docEngines/excelEngine';
 import { extractWordDocument } from './docEngines/wordEngine';
 import { inspectXmlMetadata, renderXmlViewer } from './docEngines/xmlEngine';
@@ -48,32 +49,41 @@ import {
   type TtsState
 } from './ttsReader';
 import {
+  addLibraryFolder,
+  assignBookFolder,
   buildBookId,
   deleteArchivedBook,
+  deleteLibraryFolder,
   detectDocFormat,
   formatBytes,
   getArchivedBook,
   getLastActiveBookId,
   listArchivedBooks,
   loadBookProgress,
+  loadLibraryFolders,
   loadSettings,
   saveArchivedBook,
   saveBookProgress,
+  saveLibraryFolders,
   saveSettings,
   setBookDriveFileId,
   setLastActiveBookId,
   updateBookProgressInDb
 } from './storage';
 import type {
+  BookHighlight,
   BookMeta,
   BookProgress,
   DocFormat,
+  HighlightColor,
+  LibraryFoldersState,
   ReflowBlock,
   ShelfFilter,
   StoredBook
 } from './types';
 import { AppearanceController } from './ui/appearance';
 import { CropController } from './ui/cropper';
+import { PdfSignerController } from './ui/pdfSigner';
 import { ReaderController } from './ui/reader';
 import { SearchController } from './ui/search';
 import { SidebarController } from './ui/sidebar';
@@ -128,6 +138,10 @@ function resolveSaveFileMeta(fileName: string, format: DocFormat | null): SaveFi
     ext = '.xml';
     mime = 'application/xml';
     description = 'XML Document';
+  } else if (lower.endsWith('.epub')) {
+    ext = '.epub';
+    mime = 'application/epub+zip';
+    description = 'EPUB E-book';
   } else if (lower.endsWith('.docx')) {
     ext = '.docx';
     mime = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
@@ -148,6 +162,10 @@ function resolveSaveFileMeta(fileName: string, format: DocFormat | null): SaveFi
     ext = '.pdf';
     mime = 'application/pdf';
     description = 'PDF Document';
+  } else if (format === 'epub') {
+    ext = '.epub';
+    mime = 'application/epub+zip';
+    description = 'EPUB E-book';
   } else if (format === 'xml') {
     ext = '.xml';
     mime = 'application/xml';
@@ -208,7 +226,7 @@ function decodeBase64ToBytes(b64: string): Uint8Array {
 
 function formatDisplayTitle(fileName: string): string {
   return fileName
-    .replace(/\.(pdf|xml|docx|xlsx|xls|csv)$/i, '')
+    .replace(/\.(pdf|epub|xml|docx|xlsx|xls|csv)$/i, '')
     .replace(/_/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
@@ -219,6 +237,7 @@ class FolioApp {
   private driveSync = new DriveSyncService();
   private appearance: AppearanceController;
   private cropper: CropController;
+  private signer: PdfSignerController;
   private reader: ReaderController;
   private sidebar: SidebarController;
   private search: SearchController;
@@ -253,7 +272,14 @@ class FolioApp {
   private pendingSelectionText = '';
 
   private activeFilter: ShelfFilter = 'all';
+  private activeFolder = 'all';
   private libraryQuery = '';
+  private lastDriveSyncAt = 0;
+  private metadataSyncTimer: number | null = null;
+  private folderBar = document.getElementById('folder-bar')!;
+  private btnTtsBarSleep = document.getElementById('btn-tts-bar-sleep') as HTMLButtonElement;
+  private btnSheetAiRecap = document.getElementById('btn-sheet-ai-recap') as HTMLButtonElement;
+  private btnSheetHighlights = document.getElementById('btn-sheet-highlights') as HTMLButtonElement;
 
   private deferredInstallPrompt: BeforeInstallPromptEvent | null = null;
   private toastTimer: number | null = null;
@@ -331,9 +357,7 @@ class FolioApp {
 
   private btnAiExplain = document.getElementById('btn-ai-explain') as HTMLButtonElement;
   private btnSheetAiExplain = document.getElementById('btn-sheet-ai-explain') as HTMLButtonElement;
-  private selectionExplainPill = document.getElementById(
-    'selection-explain-pill'
-  ) as HTMLButtonElement;
+  private selectionExplainPill = document.getElementById('selection-explain-pill') as HTMLElement;
   private aiBackdrop = document.getElementById('ai-backdrop')!;
   private aiPanel = document.getElementById('ai-explain-panel')!;
   private aiExcerptQuote = document.getElementById('ai-excerpt-quote')!;
@@ -372,7 +396,10 @@ class FolioApp {
     this.sidebar = new SidebarController({
       engine: this.pdfEngine,
       onJumpToPage: (page) => void this.reader.goToPage(page),
-      onToggleBookmark: (page) => this.toggleBookmarkForPage(page)
+      onToggleBookmark: (page) => this.toggleBookmarkForPage(page),
+      onDeleteHighlight: (id) => this.deleteHighlightById(id),
+      onEditHighlightNote: (hl) => this.editHighlightNote(hl),
+      onExportHighlights: () => this.exportHighlightsMarkdown()
     });
 
     this.search = new SearchController({
@@ -382,6 +409,20 @@ class FolioApp {
 
     this.cropper = new CropController({
       engine: this.pdfEngine,
+      onToast: (msg) => this.showToast(msg)
+    });
+
+    this.signer = new PdfSignerController({
+      engine: this.pdfEngine,
+      getPdfBytes: () => this.getActiveDocumentBuffer(),
+      onSaveAs: async (bytes, suggestedName) => {
+        await this.saveBytesWithPickerOrDownload(bytes, suggestedName, 'application/pdf', 'PDF Document', '.pdf');
+      },
+      onSaveToFolio: async (bytes, suggestedName) => {
+        const ab = bytes.slice().buffer;
+        const id = buildBookId(suggestedName, ab.byteLength);
+        await this.archiveDocument(id, suggestedName, ab.byteLength, 'pdf', ab, true);
+      },
       onToast: (msg) => this.showToast(msg)
     });
 
@@ -404,7 +445,10 @@ class FolioApp {
         this.resolveLiveReflowBlocks(pageNum, blocks, signal),
       onAfterReflowPage: (pageNum) => this.prefetchNextTranslatedPage(pageNum),
       onManualNavigation: () => this.tts.stop(),
-      onZoomChange: (percent, isCustom) => this.syncZoomUi(percent, isCustom)
+      onZoomChange: (percent, isCustom) => this.syncZoomUi(percent, isCustom),
+      getHighlightsForPage: (page) =>
+        (this.activeProgress.highlights ?? []).filter((h) => h.page === page),
+      onHighlightClick: (hl) => this.editHighlightNote(hl)
     });
 
     this.tts = new TtsReaderController({
@@ -417,6 +461,8 @@ class FolioApp {
       getOpenAiApiKey: () => getSavedOpenAiKey(),
       translateSpeechText: (text, direction, signal) =>
         this.translateTextForBilingualAudio(text, direction, signal),
+      onSleepTimerChange: (remainingSec) => this.syncTtsSleepUi(remainingSec),
+      onSleepTimerDone: () => this.showToast(t('ttsSleepDoneToast')),
       onNotice: (code: TtsNoticeCode) => {
         if (code === 'fallback_offline') {
           this.showToast(t('ttsFallbackOfflineToast'));
@@ -436,13 +482,19 @@ class FolioApp {
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
 
+    const params = new URLSearchParams(window.location.search);
+    const shareId = params.get('share')?.trim();
+
     const activeGoogleToken = this.driveSync.getAccessToken();
     if (activeGoogleToken) {
       void activateOwnerSession(activeGoogleToken);
+      if (!this.isNativeAndroidReader && !shareId) {
+        void this.runFullDriveSync(true);
+      }
+    } else if (!this.isNativeAndroidReader && !shareId && this.driveSync.shouldAutoReconnect()) {
+      void this.attemptDriveAutoReconnect();
     }
 
-    const params = new URLSearchParams(window.location.search);
-    const shareId = params.get('share')?.trim();
     if (this.isNativeAndroidReader || params.get('native_reader') === '1') {
       this.libraryView.hidden = true;
     } else if (shareId) {
@@ -557,6 +609,38 @@ class FolioApp {
       this.btnTtsBarRate.textContent = `${next}x`;
     });
 
+    const applySleepTimer = (minutes: number) => {
+      this.tts.setSleepTimer(minutes > 0 ? minutes : null);
+      this.syncTtsSleepChips(minutes);
+      if (minutes > 0) {
+        this.showToast(t('ttsSleepActiveToast', { min: minutes }));
+      }
+    };
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-sleep]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        applySleepTimer(Number(btn.dataset.ttsSleep || 0));
+      });
+    });
+    this.btnTtsBarSleep.addEventListener('click', () => {
+      const steps = [0, 10, 15, 30, 45];
+      const rem = this.tts.getSleepTimerRemainingSec();
+      const curMin = rem ? Math.ceil(rem / 60) : 0;
+      const nextIdx = (steps.findIndex((s) => s >= curMin) + 1) % steps.length;
+      applySleepTimer(steps[nextIdx]);
+    });
+
+    window.addEventListener('pagehide', () => this.tts.stop());
+    window.addEventListener('beforeunload', () => this.tts.stop());
+
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState !== 'visible' || this.isNativeAndroidReader) return;
+      if (this.driveSync.isConnected() && Date.now() - this.lastDriveSyncAt > 120_000) {
+        void this.runFullDriveSync(true);
+      } else if (!this.driveSync.isConnected() && this.driveSync.shouldAutoReconnect()) {
+        void this.attemptDriveAutoReconnect();
+      }
+    });
+
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
       this.toggleOpenAiTts.checked = this.tts.isOpenAiEnabled;
@@ -635,10 +719,40 @@ class FolioApp {
       this.appearance.close();
       void this.openAiExplainForSelectionOrPage(false);
     });
+    this.btnSheetAiRecap.addEventListener('click', () => {
+      this.appearance.close();
+      void this.openAiRecap();
+    });
+    this.btnSheetHighlights.addEventListener('click', () => {
+      this.appearance.close();
+      this.sidebar.openTab('highlights');
+    });
     this.selectionExplainPill.addEventListener('pointerdown', (e) => {
       e.stopPropagation();
     });
-    this.selectionExplainPill.addEventListener('click', (e) => {
+    this.selectionExplainPill.querySelectorAll<HTMLButtonElement>('[data-hl-color]').forEach((btn) => {
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const color = (btn.dataset.hlColor as HighlightColor) || 'yellow';
+        const passage = this.pendingSelectionText;
+        this.hideSelectionExplainPill();
+        window.getSelection()?.removeAllRanges();
+        if (passage) {
+          this.addHighlightForActiveBook(passage, color);
+        }
+      });
+    });
+    document.getElementById('btn-sel-note')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const passage = this.pendingSelectionText;
+      this.hideSelectionExplainPill();
+      window.getSelection()?.removeAllRanges();
+      if (passage) {
+        const note = window.prompt(t('hlNotePrompt'), '')?.trim() || undefined;
+        this.addHighlightForActiveBook(passage, 'yellow', note);
+      }
+    });
+    document.getElementById('btn-sel-explain')!.addEventListener('click', (e) => {
       e.stopPropagation();
       const passage = this.pendingSelectionText;
       this.hideSelectionExplainPill();
@@ -846,6 +960,17 @@ class FolioApp {
       this.translateAbort?.abort();
     });
 
+    document.getElementById('btn-sign-pdf')!.addEventListener('click', () => {
+      if (this.activeBookFormat !== 'pdf') return;
+      void this.signer.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+    });
+
+    document.getElementById('btn-sheet-sign-pdf')!.addEventListener('click', () => {
+      if (this.activeBookFormat !== 'pdf') return;
+      this.appearance.close();
+      void this.signer.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
+    });
+
     document.getElementById('btn-crop-page')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
       void this.cropper.open(this.reader.page, this.pdfEngine.numPages, this.activeBookName);
@@ -886,6 +1011,7 @@ class FolioApp {
     document.getElementById('b-btn-size-down')!.addEventListener('click', () => {
       const useFontSize =
         this.activeBookFormat === 'word' ||
+        this.activeBookFormat === 'epub' ||
         (this.appearance.current.readingEngine === 'reflow' && !this.reader.isVisualReflowPage);
       if (useFontSize) {
         this.appearance.adjustFontSize(-1);
@@ -897,6 +1023,7 @@ class FolioApp {
     document.getElementById('b-btn-size-up')!.addEventListener('click', () => {
       const useFontSize =
         this.activeBookFormat === 'word' ||
+        this.activeBookFormat === 'epub' ||
         (this.appearance.current.readingEngine === 'reflow' && !this.reader.isVisualReflowPage);
       if (useFontSize) {
         this.appearance.adjustFontSize(1);
@@ -1093,18 +1220,82 @@ class FolioApp {
     this.btnDriveDisconnect.hidden = !connected;
   }
 
-  private async runFullDriveSync(): Promise<void> {
+  private async attemptDriveAutoReconnect(): Promise<void> {
+    if (!this.driveSync.shouldAutoReconnect()) return;
+    this.driveBtnLabel.textContent = t('driveReconnectingLabel');
+    const ok = await this.driveSync.trySilentConnect();
+    if (ok) {
+      const token = this.driveSync.getAccessToken();
+      if (token) void activateOwnerSession(token);
+      this.syncDriveUi();
+      await this.runFullDriveSync(true);
+      return;
+    }
+    this.syncDriveUi();
+  }
+
+  private collectAllLocalHighlights(): Record<string, BookHighlight[]> {
+    const out: Record<string, BookHighlight[]> = {};
+    try {
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (!key || !key.startsWith('folio.progress.v1.')) continue;
+        const bookId = key.slice('folio.progress.v1.'.length);
+        const prog = loadBookProgress(bookId);
+        if (prog.highlights && prog.highlights.length > 0) {
+          out[bookId] = prog.highlights;
+        }
+      }
+    } catch {
+      // ignore
+    }
+    return out;
+  }
+
+  private scheduleMetadataSync(): void {
+    if (!this.driveSync.isConnected()) return;
+    if (this.metadataSyncTimer) window.clearTimeout(this.metadataSyncTimer);
+    this.metadataSyncTimer = window.setTimeout(() => {
+      this.metadataSyncTimer = null;
+      void this.driveSync.syncMetadata(loadLibraryFolders(), this.collectAllLocalHighlights());
+    }, 1500);
+  }
+
+  private syncTtsSleepChips(minutes: number): void {
+    document.querySelectorAll<HTMLButtonElement>('[data-tts-sleep]').forEach((btn) => {
+      btn.classList.toggle('active', Number(btn.dataset.ttsSleep || 0) === minutes);
+    });
+  }
+
+  private syncTtsSleepUi(remainingSec: number | null): void {
+    if (!remainingSec || remainingSec <= 0) {
+      this.btnTtsBarSleep.textContent = 'Timer';
+      this.btnTtsBarSleep.classList.remove('active');
+      this.syncTtsSleepChips(0);
+      return;
+    }
+    const mins = Math.floor(remainingSec / 60);
+    const secs = remainingSec % 60;
+    this.btnTtsBarSleep.textContent = mins > 0 ? `${mins}m` : `${secs}s`;
+    this.btnTtsBarSleep.classList.add('active');
+  }
+
+  private async runFullDriveSync(silent = false): Promise<void> {
     if (!this.driveSync.isConnected()) return;
     this.driveBtnLabel.textContent = t('driveSyncing');
     try {
       const localBooks = await listArchivedBooks();
+      const foldersState = loadLibraryFolders();
       const result = await this.driveSync.syncLibrary(
         localBooks,
         (id) => getArchivedBook(id),
-        async (name, mime, buffer, driveFileId, lastPage, markedPage) => {
+        async (name, mime, buffer, driveFileId, lastPage, markedPage, folderName) => {
           const fmt = detectDocFormat(name, mime);
           if (!fmt) return;
           const id = buildBookId(name, buffer.byteLength);
+          if (folderName) {
+            assignBookFolder(id, folderName);
+          }
           await this.archiveDocument(
             id,
             name,
@@ -1119,14 +1310,48 @@ class FolioApp {
         },
         async (localId, driveFileId) => {
           await setBookDriveFileId(localId, driveFileId);
+        },
+        (localId) => foldersState.assignments[localId] ?? null
+      );
+
+      for (const discovered of result.discoveredFolders) {
+        addLibraryFolder(discovered);
+      }
+
+      const mergedMeta = await this.driveSync.syncMetadata(
+        loadLibraryFolders(),
+        this.collectAllLocalHighlights()
+      );
+      if (mergedMeta) {
+        saveLibraryFolders({
+          folders: mergedMeta.folders,
+          assignments: mergedMeta.assignments
+        });
+        for (const [bookId, hls] of Object.entries(mergedMeta.highlights)) {
+          const prog = loadBookProgress(bookId);
+          prog.highlights = hls;
+          saveBookProgress(bookId, prog);
+          if (this.activeBookId === bookId) {
+            this.activeProgress.highlights = hls;
+            this.sidebar.updateHighlights(hls);
+            this.reader.refreshCurrentReflowHighlights();
+          }
         }
-      );
-      this.showToast(
-        t('driveSyncedToast', { down: result.downloaded, up: result.uploaded })
-      );
+      }
+
+      this.lastDriveSyncAt = Date.now();
+      if (!silent || result.downloaded > 0 || result.uploaded > 0) {
+        this.showToast(
+          silent
+            ? t('driveAutoSyncToast')
+            : t('driveSyncedToast', { down: result.downloaded, up: result.uploaded })
+        );
+      }
       await this.refreshLibrary();
     } catch {
-      this.showToast(t('driveErrorToast'));
+      if (!silent) {
+        this.showToast(t('driveErrorToast'));
+      }
     } finally {
       this.syncDriveUi();
     }
@@ -1502,6 +1727,12 @@ class FolioApp {
       } finally {
         await tempEngine.destroy();
       }
+    } else if (format === 'epub') {
+      const meta = await extractEpubDocument(buffer);
+      subtitle = meta.author || meta.title || undefined;
+      excerpt = meta.excerpt;
+      coverDataUrl = overrideCoverDataUrl ?? meta.coverDataUrl ?? coverDataUrl;
+      numPages = Math.max(1, Math.ceil(meta.blocks.length / 8));
     } else if (format === 'xml') {
       const meta = inspectXmlMetadata(buffer);
       isNfe = meta.isNfe;
@@ -1545,7 +1776,8 @@ class FolioApp {
 
     // Automatic backup to user's connected Google Drive
     if (!remoteDriveId && this.driveSync.isConnected()) {
-      void this.driveSync.uploadDocument(record).then(async (driveId) => {
+      const folderName = loadLibraryFolders().assignments[record.id] ?? null;
+      void this.driveSync.uploadDocument(record, folderName).then(async (driveId) => {
         if (driveId) {
           record.driveFileId = driveId;
           if (this.activeBookId === record.id) {
@@ -1645,7 +1877,36 @@ class FolioApp {
           numPages,
           this.activeProgress.bookmarks,
           this.activeProgress.markedPage,
-          clampedResume
+          clampedResume,
+          this.activeProgress.highlights ?? []
+        );
+      } else if (format === 'epub') {
+        const extracted = await extractEpubDocument(record.data);
+        document.body.classList.add('reading-mode');
+        document.body.classList.remove('immersive');
+        this.readerScroll.hidden = false;
+        this.docViewerHost.hidden = true;
+        this.progressTrack.hidden = false;
+        document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = false));
+        document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
+        document.getElementById('btn-sidebar')!.hidden = false;
+
+        const epubPages = this.reader.openWordDocument(extracted.blocks, resumePage);
+        if (extracted.title) {
+          this.docTitle.textContent = extracted.title;
+        }
+        const outlineNodes = extracted.outline.map((entry) => ({
+          title: entry.title,
+          page: this.reader.getWordOutlinePageForBlockIndex(entry.blockIndex),
+          children: []
+        }));
+        this.sidebar.loadCustomOutline(
+          outlineNodes,
+          epubPages,
+          this.activeProgress.bookmarks,
+          this.activeProgress.markedPage,
+          resumePage,
+          this.activeProgress.highlights ?? []
         );
       } else if (format === 'word') {
         const extracted = await extractWordDocument(record.data);
@@ -1656,9 +1917,17 @@ class FolioApp {
         this.progressTrack.hidden = false;
         document.querySelectorAll<HTMLElement>('.book-reader-only').forEach((el) => (el.hidden = false));
         document.querySelectorAll<HTMLElement>('.pdf-only').forEach((el) => (el.hidden = true));
-        document.getElementById('btn-sidebar')!.hidden = true;
+        document.getElementById('btn-sidebar')!.hidden = false;
 
-        this.reader.openWordDocument(extracted.blocks, resumePage);
+        const wordPages = this.reader.openWordDocument(extracted.blocks, resumePage);
+        this.sidebar.loadCustomOutline(
+          [],
+          wordPages,
+          this.activeProgress.bookmarks,
+          this.activeProgress.markedPage,
+          resumePage,
+          this.activeProgress.highlights ?? []
+        );
       } else if (format === 'xml') {
         document.body.classList.add('reading-mode');
         document.body.classList.remove('immersive');
@@ -1831,6 +2100,154 @@ class FolioApp {
     }
     const stored = await getArchivedBook(this.activeBookId);
     return stored?.data?.byteLength ? stored.data : null;
+  }
+
+  private async saveBytesWithPickerOrDownload(
+    bytes: Uint8Array,
+    suggestedName: string,
+    mime: string,
+    description: string,
+    ext: string
+  ): Promise<void> {
+    if (typeof window.showSaveFilePicker === 'function') {
+      let handle: SaveFileHandleLike | null = null;
+      try {
+        handle = await window.showSaveFilePicker({
+          suggestedName,
+          types: [{ description, accept: { [mime]: [ext] } }]
+        });
+      } catch (err) {
+        if ((err as { name?: string } | null)?.name === 'AbortError') return;
+        handle = null;
+      }
+      if (handle) {
+        const blob = new Blob([bytes.slice().buffer], { type: mime });
+        const writable = await handle.createWritable();
+        await writable.write(blob);
+        await writable.close();
+        this.showToast(t('saveAsSavedToast', { name: handle.name || suggestedName }));
+        return;
+      }
+    }
+
+    const blob = new Blob([bytes.slice().buffer], { type: mime });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = suggestedName;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.setTimeout(() => URL.revokeObjectURL(url), 4000);
+    this.showToast(t('saveAsSavedToast', { name: suggestedName }));
+  }
+
+  private addHighlightForActiveBook(text: string, color: HighlightColor, note?: string): void {
+    if (!this.activeBookId) return;
+    const clean = text.replace(/\s+/g, ' ').trim().slice(0, 600);
+    if (clean.length < 2) return;
+
+    const hl: BookHighlight = {
+      id: `hl-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      page: Math.max(1, this.reader.page || 1),
+      text: clean,
+      color,
+      note: note?.trim() || undefined,
+      createdAt: Date.now()
+    };
+
+    const next = [...(this.activeProgress.highlights ?? []), hl];
+    this.activeProgress.highlights = next;
+    if (!this.isEphemeralMode) {
+      saveBookProgress(this.activeBookId, this.activeProgress);
+      this.scheduleMetadataSync();
+    }
+    this.sidebar.updateHighlights(next);
+    this.reader.refreshCurrentReflowHighlights();
+    this.showToast(note ? t('hlNoteSavedToast') : t('hlSavedToast'));
+  }
+
+  private deleteHighlightById(id: string): void {
+    if (!this.activeBookId) return;
+    const next = (this.activeProgress.highlights ?? []).filter((h) => h.id !== id);
+    this.activeProgress.highlights = next;
+    if (!this.isEphemeralMode) {
+      saveBookProgress(this.activeBookId, this.activeProgress);
+      this.scheduleMetadataSync();
+    }
+    this.sidebar.updateHighlights(next);
+    this.reader.refreshCurrentReflowHighlights();
+    this.showToast(t('hlDeletedToast'));
+  }
+
+  private editHighlightNote(hl: BookHighlight): void {
+    if (!this.activeBookId) return;
+    const updated = window.prompt(t('hlNotePrompt'), hl.note ?? '');
+    if (updated === null) return;
+    const clean = updated.trim();
+    const next = (this.activeProgress.highlights ?? []).map((item) =>
+      item.id === hl.id ? { ...item, note: clean || undefined } : item
+    );
+    this.activeProgress.highlights = next;
+    if (!this.isEphemeralMode) {
+      saveBookProgress(this.activeBookId, this.activeProgress);
+      this.scheduleMetadataSync();
+    }
+    this.sidebar.updateHighlights(next);
+    this.reader.refreshCurrentReflowHighlights();
+    this.showToast(t('hlNoteSavedToast'));
+  }
+
+  private exportHighlightsMarkdown(): void {
+    const items = [...(this.activeProgress.highlights ?? [])].sort(
+      (a, b) => a.page - b.page || a.createdAt - b.createdAt
+    );
+    if (!items.length) return;
+    const title = formatDisplayTitle(this.activeBookName) || 'Livro';
+    const lines = [`# ${title} — Grifos & Notas`, ''];
+    for (const hl of items) {
+      lines.push(`## Página ${hl.page}`);
+      lines.push(`> ${hl.text}`);
+      if (hl.note) lines.push(`\n*Nota:* ${hl.note}`);
+      lines.push('');
+    }
+    const content = lines.join('\n');
+    const bytes = new TextEncoder().encode(content);
+    const safeBase = sanitizeFileName(title) || 'grifos';
+    void this.saveBytesWithPickerOrDownload(
+      bytes,
+      `${safeBase}-grifos.md`,
+      'text/markdown',
+      'Markdown Notes',
+      '.md'
+    );
+    this.showToast(t('hlExportedToast'));
+  }
+
+  private async openAiRecap(): Promise<void> {
+    if (!this.activeBookId) return;
+    this.showToast(t('aiRecapLoading'));
+    const passage = await this.reader.getSurroundingTextForRecap(5200);
+    if (!passage.trim()) {
+      this.showToast(t('aiEmptySelectionToast'));
+      return;
+    }
+    this.voiceInput.abort();
+    this.resetAiMicUi();
+    this.aiQuestionWasDictated = false;
+    this.aiCurrentPassage = passage;
+    this.aiCurrentMode = 'recap';
+    this.aiCurrentAnswer = '';
+    this.aiHistory = [];
+    this.inputAiQuestion.value = '';
+    this.setActiveAiModeChip('recap');
+    this.aiExcerptQuote.textContent = `${passage.slice(0, 220).trim()}…`;
+    this.aiKeyBox.hidden = true;
+    this.aiAnswerActions.hidden = true;
+    this.aiBackdrop.hidden = false;
+    this.aiPanel.hidden = false;
+    await this.runAiExplanation('recap');
   }
 
   private async saveActiveDocumentAs(): Promise<void> {
@@ -2097,6 +2514,7 @@ class FolioApp {
     this.toggleLiveTranslate.checked = false;
     this.search.reset();
     this.cropper.close();
+    this.signer.close();
     this.sidebar.clear();
     this.appearance.close();
     this.appearance.setActiveFormat(null);
@@ -2249,7 +2667,9 @@ class FolioApp {
   private updateSelectionPillFromBrowser(): void {
     if (
       !this.activeBookId ||
-      (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') ||
+      (this.activeBookFormat !== 'pdf' &&
+        this.activeBookFormat !== 'word' &&
+        this.activeBookFormat !== 'epub') ||
       !this.aiPanel.hidden
     ) {
       this.hideSelectionExplainPill();
@@ -2290,7 +2710,12 @@ class FolioApp {
   }
 
   private async openAiExplainForSelectionOrPage(preferSelection: boolean): Promise<void> {
-    if (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') return;
+    if (
+      this.activeBookFormat !== 'pdf' &&
+      this.activeBookFormat !== 'word' &&
+      this.activeBookFormat !== 'epub'
+    )
+      return;
 
     const selText = window.getSelection()?.toString().replace(/\s+/g, ' ').trim() || '';
     if (selText.length >= 8) {
@@ -2902,7 +3327,12 @@ class FolioApp {
 
   private async translateActiveBookToPortuguese(): Promise<void> {
     if (this.translateAbort || !this.activeBookId) return;
-    if (this.activeBookFormat !== 'pdf' && this.activeBookFormat !== 'word') return;
+    if (
+      this.activeBookFormat !== 'pdf' &&
+      this.activeBookFormat !== 'word' &&
+      this.activeBookFormat !== 'epub'
+    )
+      return;
 
     this.cancelLivePrefetch();
 
@@ -3084,6 +3514,7 @@ class FolioApp {
   private updateVisibleTabs(books: BookMeta[]): void {
     const counts: Record<DocFormat, number> = {
       pdf: 0,
+      epub: 0,
       xml: 0,
       word: 0,
       excel: 0
@@ -3112,7 +3543,7 @@ class FolioApp {
 
   private buildCoverVisual(book: BookMeta): HTMLElement {
     const format: DocFormat = book.format ?? 'pdf';
-    if (format === 'pdf' && book.coverDataUrl) {
+    if ((format === 'pdf' || format === 'epub') && book.coverDataUrl) {
       const img = document.createElement('img');
       img.src = book.coverDataUrl;
       img.alt = formatDisplayTitle(book.name);
@@ -3126,6 +3557,7 @@ class FolioApp {
     const badge = document.createElement('span');
     badge.className = 'doc-cover-badge';
     if (format === 'xml') badge.textContent = book.isNfe ? 'NF-e' : 'XML';
+    else if (format === 'epub') badge.textContent = 'EPUB';
     else if (format === 'word') badge.textContent = 'DOCX';
     else if (format === 'excel') badge.textContent = book.name.toLowerCase().endsWith('.csv') ? 'CSV' : 'XLSX';
     else badge.textContent = 'PDF';
@@ -3156,13 +3588,83 @@ class FolioApp {
     return card;
   }
 
+  private renderFolderBar(foldersState: LibraryFoldersState): void {
+    this.folderBar.innerHTML = '';
+
+    const allBtn = document.createElement('button');
+    allBtn.type = 'button';
+    allBtn.className = `folder-chip${this.activeFolder === 'all' ? ' active' : ''}`;
+    allBtn.textContent = t('folderAll');
+    allBtn.addEventListener('click', () => {
+      this.activeFolder = 'all';
+      void this.refreshLibrary();
+    });
+    this.folderBar.appendChild(allBtn);
+
+    for (const folder of foldersState.folders) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = `folder-chip${this.activeFolder === folder ? ' active' : ''}`;
+
+      const nameSpan = document.createElement('span');
+      nameSpan.textContent = folder;
+      chip.appendChild(nameSpan);
+
+      const del = document.createElement('span');
+      del.className = 'folder-chip-del';
+      del.textContent = '×';
+      del.addEventListener('click', (e) => {
+        e.stopPropagation();
+        if (window.confirm(t('folderDeleteConfirm', { folder }))) {
+          deleteLibraryFolder(folder);
+          if (this.activeFolder === folder) this.activeFolder = 'all';
+          this.scheduleMetadataSync();
+          void this.refreshLibrary();
+        }
+      });
+      chip.appendChild(del);
+
+      chip.addEventListener('click', () => {
+        this.activeFolder = folder;
+        void this.refreshLibrary();
+      });
+      this.folderBar.appendChild(chip);
+    }
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'folder-chip add-btn';
+    addBtn.textContent = t('folderNewBtn');
+    addBtn.addEventListener('click', () => {
+      const raw = window.prompt(t('folderNewPrompt'), '');
+      const clean = raw?.trim() ?? '';
+      if (!clean) return;
+      addLibraryFolder(clean);
+      if (this.driveSync.isConnected()) {
+        void this.driveSync.ensureSubfolder(clean);
+      }
+      this.scheduleMetadataSync();
+      void this.refreshLibrary();
+    });
+    this.folderBar.appendChild(addBtn);
+  }
+
   private renderShelf(books: BookMeta[]): void {
     this.shelfGrid.innerHTML = '';
+    const foldersState = loadLibraryFolders();
+    if (this.activeFolder !== 'all' && !foldersState.folders.includes(this.activeFolder)) {
+      this.activeFolder = 'all';
+    }
+    this.folderBar.hidden = books.length === 0 && foldersState.folders.length === 0;
+    this.renderFolderBar(foldersState);
 
     const q = this.libraryQuery.trim().toLowerCase();
     const filtered = books.filter((b) => {
       const fmt: DocFormat = b.format ?? 'pdf';
       if (this.activeFilter !== 'all' && fmt !== this.activeFilter) return false;
+      if (this.activeFolder !== 'all' && foldersState.assignments[b.id] !== this.activeFolder) {
+        return false;
+      }
       if (q) {
         const hay = `${b.name} ${formatDisplayTitle(b.name)} ${b.subtitle ?? ''} ${b.excerpt ?? ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
@@ -3203,7 +3705,7 @@ class FolioApp {
       const pct =
         book.numPages > 0 ? Math.min(100, Math.round((currentPage / book.numPages) * 100)) : 0;
       const isMarked = Boolean(book.markedPage ?? progress.markedPage);
-      const isPaged = fmt === 'pdf' || fmt === 'word';
+      const isPaged = fmt === 'pdf' || fmt === 'word' || fmt === 'epub';
       const hasProgress = isPaged && (currentPage > 1 || isMarked);
 
       const card = document.createElement('div');
@@ -3215,10 +3717,10 @@ class FolioApp {
       coverBox.className = 'book-cover-box';
       coverBox.appendChild(this.buildCoverVisual(book));
 
-      if (fmt === 'pdf' && book.coverDataUrl) {
+      if ((fmt === 'pdf' || fmt === 'epub') && book.coverDataUrl) {
         const fmtPill = document.createElement('span');
         fmtPill.className = 'cover-fmt-pill';
-        fmtPill.textContent = 'PDF';
+        fmtPill.textContent = fmt.toUpperCase();
         coverBox.appendChild(fmtPill);
       }
 
@@ -3316,11 +3818,38 @@ class FolioApp {
         void this.shareBookById(book.id);
       });
 
+      const currentFolder = foldersState.assignments[book.id] ?? '';
+      const folderBtn = document.createElement('button');
+      folderBtn.type = 'button';
+      folderBtn.className = 'book-folder-btn';
+      folderBtn.title = t('folderAssignTitle');
+      folderBtn.textContent = currentFolder ? `📁 ${currentFolder}` : t('folderNewBtn');
+      folderBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const raw = window.prompt(
+          `${t('folderAssignTitle')} (${t('folderNoneOption')}: deixe vazio):`,
+          currentFolder
+        );
+        if (raw === null) return;
+        const nextFolder = raw.trim() || null;
+        assignBookFolder(book.id, nextFolder);
+        if (book.driveFileId && this.driveSync.isConnected()) {
+          void this.driveSync.moveFileToFolder(book.driveFileId, nextFolder);
+        }
+        this.scheduleMetadataSync();
+        this.showToast(
+          nextFolder
+            ? t('folderMovedToast', { folder: nextFolder })
+            : t('folderRemovedToast')
+        );
+        void this.refreshLibrary();
+      });
+
       const actionsRow = document.createElement('div');
       actionsRow.className = 'book-card-actions';
       actionsRow.append(ctaBtn, shareBtn);
 
-      body.append(title, progBar, meta, actionsRow);
+      body.append(title, folderBtn, progBar, meta, actionsRow);
       card.append(coverBox, body);
 
       card.addEventListener('click', openHandler);

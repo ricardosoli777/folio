@@ -3933,3 +3933,404 @@ html[data-dark='true'] .tts-speaking {
     justify-content: center;
   }
 }
+
+
+/* ---------- EPUB Format Accent ---------- */
+.fmt-dot.fmt-epub {
+  background: #6c4a8c;
+}
+
+.book-format-badge.fmt-epub {
+  color: #5b3c7a;
+  background: rgba(108, 74, 140, 0.12);
+}
+
+/* ---------- Library Folders / Collections Bar ---------- */
+.folder-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.folder-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-muted);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.folder-chip:hover {
+  color: var(--ui-text);
+  border-color: rgba(130, 70, 35, 0.35);
+}
+
+.folder-chip.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-text);
+}
+
+.folder-chip.add-btn {
+  border-style: dashed;
+  background: transparent;
+}
+
+.folder-chip-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 15px;
+  height: 15px;
+  margin-left: 2px;
+  border-radius: 50%;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+.folder-chip-del:hover {
+  opacity: 1;
+  background: rgba(0, 0, 0, 0.16);
+}
+
+.book-folder-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 10.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.book-folder-btn:hover {
+  color: var(--ui-text);
+  border-color: var(--accent);
+}
+
+/* ---------- Selection Highlight & Explain Toolbar ---------- */
+.selection-toolbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+}
+
+.selection-toolbar[hidden] {
+  display: none !important;
+}
+
+.sel-hl-dot {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.85);
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.12s ease;
+}
+
+.sel-hl-dot:hover {
+  transform: scale(1.14);
+}
+
+.sel-hl-dot.yellow {
+  background: #f5d142;
+}
+
+.sel-hl-dot.green {
+  background: #77c67e;
+}
+
+.sel-hl-dot.pink {
+  background: #eb8fa6;
+}
+
+.sel-tb-btn {
+  height: 26px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.12);
+  color: #faf4ea;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.sel-tb-btn.accent {
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+/* ---------- Inline Highlights (Paper-friendly translucent ink) ---------- */
+mark.folio-hl {
+  border-radius: 3px;
+  padding: 0 1px;
+  color: inherit;
+  cursor: pointer;
+}
+
+mark.folio-hl-yellow {
+  background: rgba(245, 209, 66, 0.42);
+}
+
+mark.folio-hl-green {
+  background: rgba(119, 198, 126, 0.36);
+}
+
+mark.folio-hl-pink {
+  background: rgba(235, 143, 166, 0.38);
+}
+
+mark.folio-hl.has-note {
+  box-shadow: inset 0 -2px 0 rgba(130, 70, 35, 0.65);
+}
+
+html[data-dark='true'] mark.folio-hl-yellow {
+  background: rgba(245, 209, 66, 0.26);
+}
+
+html[data-dark='true'] mark.folio-hl-green {
+  background: rgba(119, 198, 126, 0.24);
+}
+
+html[data-dark='true'] mark.folio-hl-pink {
+  background: rgba(235, 143, 166, 0.26);
+}
+
+/* ---------- Sidebar Highlights Panel ---------- */
+.hl-export-btn {
+  width: 100%;
+  margin-bottom: 10px;
+}
+
+.hl-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.hl-card {
+  padding: 9px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  border-left-width: 4px;
+  background: var(--ui-surface);
+}
+
+.hl-card-yellow {
+  border-left-color: #e5be27;
+}
+
+.hl-card-green {
+  border-left-color: #5ea864;
+}
+
+.hl-card-pink {
+  border-left-color: #d9738c;
+}
+
+.hl-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.hl-page-link {
+  border: none;
+  background: none;
+  padding: 0;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.hl-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hl-mini-btn {
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-muted);
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.hl-mini-btn.danger:hover {
+  color: #b42318;
+  border-color: rgba(180, 35, 24, 0.35);
+}
+
+.hl-quote-text {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ui-text);
+}
+
+.hl-note-text {
+  margin: 6px 0 0;
+  padding-top: 5px;
+  border-top: 1px dashed var(--ui-border);
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  font-style: italic;
+}
+
+/* ---------- TTS Sleep Timer ---------- */
+.tts-sleep-block {
+  margin-top: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+/* ---------- PDF Sign & Fill Studio ---------- */
+.sign-page-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #f6efe3;
+}
+
+.sign-canvas-frame {
+  position: relative;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 18px 46px rgba(0, 0, 0, 0.55);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.sign-canvas-frame[hidden] {
+  display: none !important;
+}
+
+.sign-canvas-frame canvas {
+  display: block;
+}
+
+.sign-items-layer {
+  position: absolute;
+  inset: 0;
+}
+
+.sign-placed-item {
+  position: absolute;
+  border: 1.5px dashed rgba(130, 70, 35, 0.85);
+  background: rgba(255, 255, 255, 0.25);
+  border-radius: 4px;
+  cursor: move;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+}
+
+.sign-placed-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.sign-placed-text {
+  font-family: Arial, sans-serif;
+  font-size: 14px;
+  font-weight: 600;
+  color: #171717;
+  white-space: nowrap;
+  pointer-events: none;
+  padding: 0 4px;
+}
+
+.sign-item-delete {
+  position: absolute;
+  top: -11px;
+  right: -11px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: none;
+  background: #b42318;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+
+.sign-item-resize {
+  position: absolute;
+  right: -8px;
+  bottom: -8px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: #ffffff;
+  border: 2px solid #824623;
+  cursor: nwse-resize;
+  touch-action: none;
+}
+
+.sign-pad-backdrop {
+  z-index: 105;
+}
+
+.sign-pad-modal {
+  z-index: 106;
+  max-width: 520px;
+}
+
+.sign-pad-ink-row {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.sign-pad-wrap {
+  border: 1px dashed var(--ui-border);
+  border-radius: 10px;
+  background: #ffffff;
+  overflow: hidden;
+  touch-action: none;
+  margin-bottom: 12px;
+}
+
+.sign-pad-wrap canvas {
+  display: block;
+  width: 100%;
+  height: 180px;
+  cursor: crosshair;
+  touch-action: none;
+}

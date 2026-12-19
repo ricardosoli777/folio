@@ -38,6 +38,7 @@
       "action": "/",
       "accept": {
         "application/pdf": [".pdf"],
+        "application/epub+zip": [".epub"],
         "application/xml": [".xml"],
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document": [".docx"],
         "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": [".xlsx"],
@@ -59,6 +60,8 @@
           "accept": [
             "application/pdf",
             ".pdf",
+            "application/epub+zip",
+            ".epub",
             "application/xml",
             "text/xml",
             ".xml",

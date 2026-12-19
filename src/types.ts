@@ -11,8 +11,24 @@ export type ReadingEngine = 'reflow' | 'pdf';
 export type ViewMode = 'scroll' | 'single' | 'spread';
 export type ZoomMode = 'fit-width' | 'fit-page' | 'custom';
 
-export type DocFormat = 'pdf' | 'xml' | 'word' | 'excel';
+export type DocFormat = 'pdf' | 'epub' | 'xml' | 'word' | 'excel';
 export type ShelfFilter = 'all' | DocFormat;
+
+export type HighlightColor = 'yellow' | 'green' | 'pink';
+
+export interface BookHighlight {
+  id: string;
+  page: number;
+  text: string;
+  color: HighlightColor;
+  note?: string;
+  createdAt: number;
+}
+
+export interface LibraryFoldersState {
+  folders: string[];
+  assignments: Record<string, string>;
+}
 
 export interface AppearanceSettings {
   theme: ThemeId;
@@ -54,6 +70,7 @@ export interface BookProgress {
   lastPage: number;
   markedPage: number | null;
   bookmarks: number[];
+  highlights?: BookHighlight[];
   zoomMode?: ZoomMode;
   customScale?: number;
 }

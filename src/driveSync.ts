@@ -1,10 +1,12 @@
-import type { BookMeta, StoredBook } from './types';
+import type { BookHighlight, BookMeta, LibraryFoldersState, StoredBook } from './types';
 
 const DRIVE_CLIENT_ID_KEY = 'folio.gdrive.clientId.v1';
 const DRIVE_EMAIL_KEY = 'folio.gdrive.email.v1';
-const DRIVE_TOKEN_SESSION_KEY = 'folio.gdrive.token.v1';
+const DRIVE_TOKEN_KEY = 'folio.gdrive.token.v1';
+const DRIVE_AUTO_CONNECT_KEY = 'folio.gdrive.autoConnect.v1';
 const DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.file';
 const FOLDER_NAME = 'Folio';
+const METADATA_FILENAME = 'folio-metadata.json';
 
 interface TokenResponse {
   access_token?: string;
@@ -38,12 +40,21 @@ interface DriveFileRecord {
   name: string;
   mimeType?: string;
   size?: string;
+  parents?: string[];
   appProperties?: {
     folioId?: string;
     format?: string;
     lastPage?: string;
     markedPage?: string;
+    folder?: string;
   };
+}
+
+export interface DriveFolioMetadata {
+  folders: string[];
+  assignments: Record<string, string>;
+  highlights: Record<string, BookHighlight[]>;
+  updatedAt: number;
 }
 
 function loadGsiScript(): Promise<void> {
@@ -69,13 +80,15 @@ function loadGsiScript(): Promise<void> {
 }
 
 function getMimeForFormat(name: string, format: string | undefined): string {
-  if (format === 'pdf' || name.toLowerCase().endsWith('.pdf')) return 'application/pdf';
-  if (format === 'xml' || name.toLowerCase().endsWith('.xml')) return 'application/xml';
-  if (format === 'word' || name.toLowerCase().endsWith('.docx')) {
+  const lower = name.toLowerCase();
+  if (format === 'pdf' || lower.endsWith('.pdf')) return 'application/pdf';
+  if (format === 'epub' || lower.endsWith('.epub')) return 'application/epub+zip';
+  if (format === 'xml' || lower.endsWith('.xml')) return 'application/xml';
+  if (format === 'word' || lower.endsWith('.docx')) {
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
   }
-  if (name.toLowerCase().endsWith('.csv')) return 'text/csv';
-  if (name.toLowerCase().endsWith('.xls')) return 'application/vnd.ms-excel';
+  if (lower.endsWith('.csv')) return 'text/csv';
+  if (lower.endsWith('.xls')) return 'application/vnd.ms-excel';
   return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 }
 
@@ -83,6 +96,8 @@ export class DriveSyncService {
   private accessToken: string | null = null;
   private tokenExpiresAt = 0;
   private folderId: string | null = null;
+  private subfolderCache = new Map<string, string>();
+  private metadataFileId: string | null = null;
   private userEmail: string | null = this.readSavedEmail();
 
   constructor() {
@@ -127,6 +142,25 @@ export class DriveSyncService {
 
   getUserEmail(): string | null {
     return this.userEmail;
+  }
+
+  shouldAutoReconnect(): boolean {
+    if (this.isConnected()) return false;
+    try {
+      const enabled = localStorage.getItem(DRIVE_AUTO_CONNECT_KEY) === '1';
+      return enabled && Boolean(this.getClientId()) && Boolean(this.userEmail);
+    } catch {
+      return false;
+    }
+  }
+
+  private setAutoConnectFlag(enabled: boolean): void {
+    try {
+      if (enabled) localStorage.setItem(DRIVE_AUTO_CONNECT_KEY, '1');
+      else localStorage.removeItem(DRIVE_AUTO_CONNECT_KEY);
+    } catch {
+      // ignore
+    }
   }
 
   private readSavedEmail(): string | null {
@@ -179,6 +213,7 @@ export class DriveSyncService {
     this.accessToken = token.access_token ?? null;
     this.tokenExpiresAt = Date.now() + Math.max(60, (token.expires_in ?? 3500) - 60) * 1000;
     this.saveToken(this.accessToken, this.tokenExpiresAt);
+    this.setAutoConnectFlag(true);
 
     try {
       const aboutRes = await this.driveFetch(
@@ -186,7 +221,7 @@ export class DriveSyncService {
       );
       if (aboutRes.ok) {
         const info = (await aboutRes.json()) as { user?: { emailAddress?: string } };
-        this.saveEmail(info.user?.emailAddress ?? null);
+        this.saveEmail(info.user?.emailAddress ?? this.userEmail ?? null);
       }
     } catch {
       // optional email display
@@ -196,12 +231,25 @@ export class DriveSyncService {
     return true;
   }
 
+  async trySilentConnect(): Promise<boolean> {
+    if (this.isConnected()) return true;
+    if (!this.shouldAutoReconnect()) return false;
+    try {
+      return await this.connect('');
+    } catch {
+      return false;
+    }
+  }
+
   disconnect(): void {
     const tok = this.accessToken;
     this.accessToken = null;
     this.tokenExpiresAt = 0;
     this.folderId = null;
+    this.subfolderCache.clear();
+    this.metadataFileId = null;
     this.saveToken(null, 0);
+    this.setAutoConnectFlag(false);
     this.saveEmail(null);
     if (tok && window.google?.accounts?.oauth2?.revoke) {
       window.google.accounts.oauth2.revoke(tok);
@@ -210,7 +258,7 @@ export class DriveSyncService {
 
   private readSavedToken(): { accessToken: string; expiresAt: number } | null {
     try {
-      const raw = sessionStorage.getItem(DRIVE_TOKEN_SESSION_KEY);
+      const raw = localStorage.getItem(DRIVE_TOKEN_KEY) ?? sessionStorage.getItem(DRIVE_TOKEN_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { accessToken?: unknown; expiresAt?: unknown };
       if (
@@ -221,7 +269,8 @@ export class DriveSyncService {
       ) {
         return { accessToken: parsed.accessToken, expiresAt: parsed.expiresAt };
       }
-      sessionStorage.removeItem(DRIVE_TOKEN_SESSION_KEY);
+      localStorage.removeItem(DRIVE_TOKEN_KEY);
+      sessionStorage.removeItem(DRIVE_TOKEN_KEY);
       return null;
     } catch {
       return null;
@@ -231,12 +280,13 @@ export class DriveSyncService {
   private saveToken(token: string | null, expiresAt: number): void {
     try {
       if (token && expiresAt > Date.now()) {
-        sessionStorage.setItem(
-          DRIVE_TOKEN_SESSION_KEY,
+        localStorage.setItem(
+          DRIVE_TOKEN_KEY,
           JSON.stringify({ accessToken: token, expiresAt })
         );
       } else {
-        sessionStorage.removeItem(DRIVE_TOKEN_SESSION_KEY);
+        localStorage.removeItem(DRIVE_TOKEN_KEY);
+        sessionStorage.removeItem(DRIVE_TOKEN_KEY);
       }
     } catch {
       // ignore
@@ -249,7 +299,13 @@ export class DriveSyncService {
     }
     const headers = new Headers(init.headers);
     headers.set('Authorization', `Bearer ${this.accessToken}`);
-    return fetch(url, { ...init, headers });
+    const res = await fetch(url, { ...init, headers });
+    if (res.status === 401) {
+      this.accessToken = null;
+      this.tokenExpiresAt = 0;
+      this.saveToken(null, 0);
+    }
+    return res;
   }
 
   private async ensureFolder(): Promise<string> {
@@ -285,16 +341,98 @@ export class DriveSyncService {
     return created.id;
   }
 
-  async uploadDocument(book: StoredBook): Promise<string | null> {
+  async ensureSubfolder(folderName: string): Promise<string> {
+    const clean = folderName.trim();
+    if (!clean) return this.ensureFolder();
+    const cached = this.subfolderCache.get(clean.toLowerCase());
+    if (cached) return cached;
+
+    const rootId = await this.ensureFolder();
+    const escapedName = clean.replace(/'/g, "\\'");
+    const q = encodeURIComponent(
+      `'${rootId}' in parents and name='${escapedName}' and mimeType='application/vnd.google-apps.folder' and trashed=false`
+    );
+    const listRes = await this.driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name)&pageSize=1`
+    );
+    if (listRes.ok) {
+      const data = (await listRes.json()) as { files?: Array<{ id: string }> };
+      if (data.files && data.files.length > 0) {
+        this.subfolderCache.set(clean.toLowerCase(), data.files[0].id);
+        return data.files[0].id;
+      }
+    }
+
+    const createRes = await this.driveFetch('https://www.googleapis.com/drive/v3/files', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: clean,
+        mimeType: 'application/vnd.google-apps.folder',
+        parents: [rootId]
+      })
+    });
+    if (!createRes.ok) {
+      throw new Error('SUBFOLDER_CREATE_FAILED');
+    }
+    const created = (await createRes.json()) as { id: string };
+    this.subfolderCache.set(clean.toLowerCase(), created.id);
+    return created.id;
+  }
+
+  async moveFileToFolder(driveFileId: string, folderName: string | null): Promise<void> {
+    if (!this.isConnected() || !driveFileId) return;
+    try {
+      const targetParentId =
+        folderName && folderName.trim()
+          ? await this.ensureSubfolder(folderName.trim())
+          : await this.ensureFolder();
+
+      const getRes = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?fields=parents`
+      );
+      if (!getRes.ok) return;
+      const meta = (await getRes.json()) as { parents?: string[] };
+      const currentParents = meta.parents ?? [];
+      const toRemove = currentParents.filter((p) => p !== targetParentId);
+      const needsAdd = !currentParents.includes(targetParentId);
+
+      const params = new URLSearchParams();
+      if (needsAdd) params.set('addParents', targetParentId);
+      if (toRemove.length > 0) params.set('removeParents', toRemove.join(','));
+
+      await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(driveFileId)}?${params.toString()}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            appProperties: {
+              folder: folderName ? folderName.trim() : ''
+            }
+          })
+        }
+      );
+    } catch {
+      // ignore transient errors
+    }
+  }
+
+  async uploadDocument(book: StoredBook, folderName?: string | null): Promise<string | null> {
     if (!this.isConnected()) return null;
 
-    const folderId = await this.ensureFolder();
+    const parentId =
+      folderName && folderName.trim()
+        ? await this.ensureSubfolder(folderName.trim())
+        : await this.ensureFolder();
+
     const mime = getMimeForFormat(book.name, book.format);
     const appProperties = {
       folioId: book.id,
       format: book.format ?? 'pdf',
       lastPage: String(book.lastPage ?? 1),
-      markedPage: book.markedPage ? String(book.markedPage) : ''
+      markedPage: book.markedPage ? String(book.markedPage) : '',
+      folder: folderName ? folderName.trim() : ''
     };
 
     if (book.driveFileId) {
@@ -305,7 +443,7 @@ export class DriveSyncService {
     const boundary = 'folio_multipart_' + Math.random().toString(36).slice(2);
     const metadata = JSON.stringify({
       name: book.name,
-      parents: [folderId],
+      parents: [parentId],
       appProperties
     });
 
@@ -388,6 +526,148 @@ export class DriveSyncService {
     }
   }
 
+  private async findMetadataFileId(): Promise<string | null> {
+    if (this.metadataFileId) return this.metadataFileId;
+    const rootId = await this.ensureFolder();
+    const q = encodeURIComponent(
+      `'${rootId}' in parents and name='${METADATA_FILENAME}' and trashed=false`
+    );
+    const res = await this.driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)&pageSize=1`
+    );
+    if (!res.ok) return null;
+    const data = (await res.json()) as { files?: Array<{ id: string }> };
+    if (data.files && data.files.length > 0) {
+      this.metadataFileId = data.files[0].id;
+      return this.metadataFileId;
+    }
+    return null;
+  }
+
+  async readMetadata(): Promise<DriveFolioMetadata | null> {
+    if (!this.isConnected()) return null;
+    try {
+      const id = await this.findMetadataFileId();
+      if (!id) return null;
+      const res = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(id)}?alt=media`
+      );
+      if (!res.ok) return null;
+      const parsed = (await res.json()) as Partial<DriveFolioMetadata>;
+      return {
+        folders: Array.isArray(parsed.folders)
+          ? parsed.folders.filter((f): f is string => typeof f === 'string' && Boolean(f.trim()))
+          : [],
+        assignments:
+          parsed.assignments && typeof parsed.assignments === 'object'
+            ? (parsed.assignments as Record<string, string>)
+            : {},
+        highlights:
+          parsed.highlights && typeof parsed.highlights === 'object'
+            ? (parsed.highlights as Record<string, BookHighlight[]>)
+            : {},
+        updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  async writeMetadata(meta: DriveFolioMetadata): Promise<void> {
+    if (!this.isConnected()) return;
+    try {
+      const existingId = await this.findMetadataFileId();
+      const jsonContent = JSON.stringify(meta);
+
+      if (existingId) {
+        await this.driveFetch(
+          `https://www.googleapis.com/upload/drive/v3/files/${encodeURIComponent(existingId)}?uploadType=media`,
+          {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json; charset=UTF-8' },
+            body: jsonContent
+          }
+        );
+        return;
+      }
+
+      const rootId = await this.ensureFolder();
+      const boundary = 'folio_meta_' + Math.random().toString(36).slice(2);
+      const fileMeta = JSON.stringify({
+        name: METADATA_FILENAME,
+        parents: [rootId],
+        mimeType: 'application/json'
+      });
+      const body =
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${fileMeta}\r\n` +
+        `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${jsonContent}\r\n` +
+        `--${boundary}--`;
+
+      const res = await this.driveFetch(
+        'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',
+        {
+          method: 'POST',
+          headers: { 'Content-Type': `multipart/related; boundary=${boundary}` },
+          body
+        }
+      );
+      if (res.ok) {
+        const created = (await res.json()) as { id?: string };
+        this.metadataFileId = created.id ?? null;
+      }
+    } catch {
+      // ignore transient errors
+    }
+  }
+
+  async syncMetadata(
+    localFolders: LibraryFoldersState,
+    localHighlightsByBook: Record<string, BookHighlight[]>
+  ): Promise<DriveFolioMetadata | null> {
+    if (!this.isConnected()) return null;
+    const remote = await this.readMetadata();
+
+    const mergedFolders = Array.from(
+      new Set([...(remote?.folders ?? []), ...localFolders.folders].map((f) => f.trim()).filter(Boolean))
+    ).sort((a, b) => a.localeCompare(b));
+
+    const mergedAssignments: Record<string, string> = {
+      ...(remote?.assignments ?? {}),
+      ...localFolders.assignments
+    };
+
+    const mergedHighlights: Record<string, BookHighlight[]> = {};
+    const bookIds = new Set([
+      ...Object.keys(remote?.highlights ?? {}),
+      ...Object.keys(localHighlightsByBook)
+    ]);
+
+    for (const bookId of bookIds) {
+      const byId = new Map<string, BookHighlight>();
+      for (const h of remote?.highlights?.[bookId] ?? []) {
+        if (h && typeof h.id === 'string') byId.set(h.id, h);
+      }
+      for (const h of localHighlightsByBook[bookId] ?? []) {
+        if (h && typeof h.id === 'string') byId.set(h.id, h);
+      }
+      if (byId.size > 0) {
+        mergedHighlights[bookId] = Array.from(byId.values()).sort(
+          (a, b) => a.page - b.page || a.createdAt - b.createdAt
+        );
+      }
+    }
+
+    const merged: DriveFolioMetadata = {
+      folders: mergedFolders,
+      assignments: mergedAssignments,
+      highlights: mergedHighlights,
+      updatedAt: Date.now()
+    };
+
+    await this.writeMetadata(merged);
+    return merged;
+  }
+
   async syncLibrary(
     localBooks: BookMeta[],
     getLocalBookData: (id: string) => Promise<StoredBook | null>,
@@ -397,25 +677,63 @@ export class DriveSyncService {
       buffer: ArrayBuffer,
       driveFileId: string,
       lastPage: number,
-      markedPage: number | null
+      markedPage: number | null,
+      folderName?: string | null
     ) => Promise<void>,
-    onLinkedLocal: (localId: string, driveFileId: string) => Promise<void>
-  ): Promise<{ downloaded: number; uploaded: number }> {
+    onLinkedLocal: (localId: string, driveFileId: string) => Promise<void>,
+    getLocalFolderForBook?: (localId: string) => string | null
+  ): Promise<{ downloaded: number; uploaded: number; discoveredFolders: string[] }> {
     if (!this.isConnected()) {
-      return { downloaded: 0, uploaded: 0 };
+      return { downloaded: 0, uploaded: 0, discoveredFolders: [] };
     }
 
-    const folderId = await this.ensureFolder();
-    const q = encodeURIComponent(`'${folderId}' in parents and trashed=false`);
-    const listRes = await this.driveFetch(
-      `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,size,appProperties)&pageSize=100`
+    const rootId = await this.ensureFolder();
+    const subfolderListQ = encodeURIComponent(
+      `'${rootId}' in parents and mimeType='application/vnd.google-apps.folder' and trashed=false`
     );
-    if (!listRes.ok) {
-      throw new Error('LIST_FAILED');
+    const subRes = await this.driveFetch(
+      `https://www.googleapis.com/drive/v3/files?q=${subfolderListQ}&fields=files(id,name)&pageSize=100`
+    );
+    const discoveredFolders: string[] = [];
+    const parentContainers: Array<{ id: string; folderName: string | null }> = [
+      { id: rootId, folderName: null }
+    ];
+
+    if (subRes.ok) {
+      const subData = (await subRes.json()) as { files?: Array<{ id: string; name: string }> };
+      for (const sf of subData.files ?? []) {
+        if (sf.id && sf.name) {
+          this.subfolderCache.set(sf.name.toLowerCase(), sf.id);
+          discoveredFolders.push(sf.name);
+          parentContainers.push({ id: sf.id, folderName: sf.name });
+        }
+      }
     }
 
-    const payload = (await listRes.json()) as { files?: DriveFileRecord[] };
-    const remoteFiles = payload.files ?? [];
+    const remoteFiles: Array<DriveFileRecord & { _folderName: string | null }> = [];
+    for (const container of parentContainers) {
+      const q = encodeURIComponent(
+        `'${container.id}' in parents and mimeType!='application/vnd.google-apps.folder' and trashed=false`
+      );
+      const listRes = await this.driveFetch(
+        `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,name,mimeType,size,parents,appProperties)&pageSize=100`
+      );
+      if (!listRes.ok) {
+        if (container.id === rootId) {
+          throw new Error('LIST_FAILED');
+        }
+        continue;
+      }
+      const payload = (await listRes.json()) as { files?: DriveFileRecord[] };
+      for (const rf of payload.files ?? []) {
+        if (rf.name === METADATA_FILENAME) {
+          this.metadataFileId = rf.id;
+          continue;
+        }
+        remoteFiles.push({ ...rf, _folderName: container.folderName });
+      }
+    }
+
     const byDriveId = new Map(localBooks.filter((b) => b.driveFileId).map((b) => [b.driveFileId!, b]));
     const byFolioId = new Map(localBooks.map((b) => [b.id, b]));
 
@@ -443,8 +761,9 @@ export class DriveSyncService {
       const lastPage = Number(rf.appProperties?.lastPage || 1) || 1;
       const markedRaw = rf.appProperties?.markedPage;
       const markedPage = markedRaw ? Number(markedRaw) || null : null;
+      const folderName = rf._folderName ?? (rf.appProperties?.folder || null);
 
-      await onDownloaded(rf.name, rf.mimeType || '', buf, rf.id, lastPage, markedPage);
+      await onDownloaded(rf.name, rf.mimeType || '', buf, rf.id, lastPage, markedPage, folderName);
       downloaded++;
     }
 
@@ -459,13 +778,14 @@ export class DriveSyncService {
       }
       const full = await getLocalBookData(lb.id);
       if (!full) continue;
-      const driveId = await this.uploadDocument(full);
+      const folderName = getLocalFolderForBook?.(lb.id) ?? null;
+      const driveId = await this.uploadDocument(full, folderName);
       if (driveId) {
         await onLinkedLocal(lb.id, driveId);
         uploaded++;
       }
     }
 
-    return { downloaded, uploaded };
+    return { downloaded, uploaded, discoveredFolders };
   }
 }

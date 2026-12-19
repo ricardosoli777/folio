@@ -178,6 +178,19 @@
 
           <button
             type="button"
+            class="icon-btn reader-only pdf-only desktop-only"
+            id="btn-sign-pdf"
+            data-i18n-title="signBtnTitle"
+            data-i18n-aria="signBtnTitle"
+            hidden
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M4 20h16M7 16l9.5-9.5a1.8 1.8 0 0 1 2.5 2.5L9.5 18.5 6 19l1-3Z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+
+          <button
+            type="button"
             class="icon-btn reader-only"
             id="btn-save-as"
             data-i18n-title="saveAsBtnTitle"
@@ -324,7 +337,7 @@
           <input
             type="file"
             id="file-input"
-            accept=".pdf,.xml,.docx,.xlsx,.xls,.csv,application/pdf,text/xml,application/xml,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
+            accept=".pdf,.epub,.xml,.docx,.xlsx,.xls,.csv,application/pdf,application/epub+zip,text/xml,application/xml,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
             multiple
             hidden
           />
@@ -360,11 +373,15 @@
             <button type="button" class="tab-btn" data-tab="bookmarks" role="tab" aria-selected="false" data-i18n="tabBookmarks">
               Marcadores
             </button>
+            <button type="button" class="tab-btn" data-tab="highlights" role="tab" aria-selected="false" data-i18n="hlTabTitle">
+              Grifos
+            </button>
           </div>
           <div class="sidebar-body">
             <div class="tab-panel active" id="panel-outline"></div>
             <div class="tab-panel" id="panel-thumbs"></div>
             <div class="tab-panel" id="panel-bookmarks"></div>
+            <div class="tab-panel" id="panel-highlights"></div>
           </div>
         </aside>
 
@@ -385,6 +402,10 @@
                     <button type="button" class="shelf-tab" data-filter="pdf">
                       <span class="fmt-dot fmt-pdf"></span>
                       <span data-i18n="tabPdf">PDF</span>
+                    </button>
+                    <button type="button" class="shelf-tab" data-filter="epub">
+                      <span class="fmt-dot fmt-epub"></span>
+                      <span data-i18n="tabEpub">EPUB</span>
                     </button>
                     <button type="button" class="shelf-tab" data-filter="xml">
                       <span class="fmt-dot fmt-xml"></span>
@@ -413,6 +434,9 @@
                     />
                   </div>
                 </div>
+
+                <!-- Dynamic Folder / Collection Bar (synced with Google Drive subfolders) -->
+                <div class="folder-bar" id="folder-bar"></div>
               </div>
 
               <!-- Documents & Books Grid (with Continue inside each card) -->
@@ -548,9 +572,33 @@
           >
             Explicar esta página com IA
           </button>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-sheet-ai-recap"
+            data-i18n="aiRecapSheetBtn"
+          >
+            Relembrar onde parei (IA)
+          </button>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-sheet-highlights"
+            data-i18n="hlSheetBtn"
+          >
+            Grifos &amp; Notas
+          </button>
         </div>
 
         <div class="appearance-section" id="crop-section" hidden>
+          <button
+            type="button"
+            class="secondary-btn translate-action-btn"
+            id="btn-sheet-sign-pdf"
+            data-i18n="signSheetBtn"
+          >
+            Assinar / Preencher PDF
+          </button>
           <button
             type="button"
             class="secondary-btn translate-action-btn"
@@ -584,6 +632,16 @@
             <p class="translate-hint tts-bilingual-hint" data-i18n="ttsBilingualHint">
               Mantém o texto original na tela enquanto narra o áudio traduzido (EN → PT ou PT → EN).
             </p>
+          </div>
+          <div class="tts-sleep-block">
+            <span class="tts-bilingual-label" data-i18n="ttsSleepLabel">Timer de dormir</span>
+            <div class="tts-speed-row" id="tts-sleep-chips">
+              <button type="button" class="preset-chip active" data-tts-sleep="0" data-i18n="ttsSleepOff">Off</button>
+              <button type="button" class="preset-chip" data-tts-sleep="10">10m</button>
+              <button type="button" class="preset-chip" data-tts-sleep="15">15m</button>
+              <button type="button" class="preset-chip" data-tts-sleep="30">30m</button>
+              <button type="button" class="preset-chip" data-tts-sleep="45">45m</button>
+            </div>
           </div>
         </div>
 
@@ -826,16 +884,14 @@
       <!-- Toast Notification -->
       <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 
-      <!-- Selection Quick Explain Pill -->
-      <button
-        type="button"
-        class="floating-action-pill"
-        id="selection-explain-pill"
-        data-i18n="aiExplainSelectionBtn"
-        hidden
-      >
-        Explicar trecho
-      </button>
+      <!-- Selection Quick Highlight & Explain Toolbar -->
+      <div class="floating-action-pill selection-toolbar" id="selection-explain-pill" hidden>
+        <button type="button" class="sel-hl-dot yellow" data-hl-color="yellow" data-i18n-title="hlYellow" data-i18n-aria="hlYellow"></button>
+        <button type="button" class="sel-hl-dot green" data-hl-color="green" data-i18n-title="hlGreen" data-i18n-aria="hlGreen"></button>
+        <button type="button" class="sel-hl-dot pink" data-hl-color="pink" data-i18n-title="hlPink" data-i18n-aria="hlPink"></button>
+        <button type="button" class="sel-tb-btn" id="btn-sel-note" data-i18n="hlNoteBtn">Nota</button>
+        <button type="button" class="sel-tb-btn accent" id="btn-sel-explain" data-i18n="aiExplainSelectionBtn">Explicar</button>
+      </div>
 
       <!-- Compact Audio Playback Bar -->
       <div class="tts-mini-bar" id="tts-mini-bar" hidden>
@@ -843,6 +899,7 @@
           <span id="tts-bar-play-label" data-i18n="ttsPauseBtn">Pausar</span>
         </button>
         <button type="button" class="tts-bar-btn" id="btn-tts-bar-rate">1.0x</button>
+        <button type="button" class="tts-bar-btn" id="btn-tts-bar-sleep" data-i18n-title="ttsSleepLabel">Timer</button>
         <button type="button" class="tts-bar-btn" id="btn-tts-bar-stop" data-i18n="ttsStopBtn">Parar</button>
       </div>
 
@@ -881,6 +938,7 @@
           <button type="button" class="seg-btn active" data-ai-mode="explain" data-i18n="aiModeExplain">Explicar</button>
           <button type="button" class="seg-btn" data-ai-mode="simplify" data-i18n="aiModeSimplify">Simplificar</button>
           <button type="button" class="seg-btn" data-ai-mode="summary" data-i18n="aiModeSummary">Resumir</button>
+          <button type="button" class="seg-btn" data-ai-mode="recap" data-i18n="aiModeRecap">Relembrar</button>
         </div>
 
         <div class="ai-key-box" id="ai-key-box" hidden>
@@ -1004,6 +1062,84 @@
           </div>
         </div>
       </div>
+
+      <!-- PDF Sign & Fill Studio Overlay -->
+      <div class="crop-overlay sign-overlay" id="sign-overlay" role="dialog" aria-modal="true" hidden>
+        <div class="crop-header">
+          <h3 id="sign-modal-title" data-i18n="signModalTitle">Assinar &amp; Preencher PDF</h3>
+          <div class="sign-page-nav">
+            <button type="button" class="secondary-btn small" id="btn-sign-prev" aria-label="Anterior">‹</button>
+            <span id="sign-page-label">1 / 1</span>
+            <button type="button" class="secondary-btn small" id="btn-sign-next" aria-label="Próxima">›</button>
+          </div>
+          <button type="button" class="icon-btn small" id="btn-sign-close" data-i18n-aria="closeLabel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <div class="crop-stage" id="sign-stage">
+          <div class="crop-loading" id="sign-loading" hidden>
+            <span data-i18n="cropLoadingText">Preparando página em alta resolução...</span>
+          </div>
+          <div class="sign-canvas-frame" id="sign-canvas-frame" hidden>
+            <canvas id="sign-page-canvas"></canvas>
+            <div class="sign-items-layer" id="sign-items-layer"></div>
+          </div>
+          <p class="crop-hint" data-i18n="signHint">Toque em Colocar assinatura, + Texto ou + Data e arraste sobre a página.</p>
+        </div>
+
+        <div class="crop-footer sign-footer">
+          <div class="crop-footer-actions">
+            <button type="button" class="secondary-btn small" id="btn-sign-draw-sig" data-i18n="signDrawBtn">
+              Desenhar assinatura
+            </button>
+            <button type="button" class="secondary-btn small" id="btn-sign-place-sig" data-i18n="signPlaceSavedBtn" hidden>
+              Colocar assinatura
+            </button>
+            <button type="button" class="secondary-btn small" id="btn-sign-add-text" data-i18n="signAddTextBtn">
+              + Texto
+            </button>
+            <button type="button" class="secondary-btn small" id="btn-sign-add-date" data-i18n="signAddDateBtn">
+              + Data
+            </button>
+          </div>
+          <div class="crop-footer-actions">
+            <button type="button" class="secondary-btn small" id="btn-sign-save-folio" data-i18n="signSaveFolioBtn" disabled>
+              Salvar no Folio
+            </button>
+            <button type="button" class="cta-btn small" id="btn-sign-save-as" data-i18n="signSaveAsBtn" disabled>
+              Salvar PDF como...
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Reusable Signature Drawing Pad Modal -->
+      <div class="modal-backdrop sign-pad-backdrop" id="sign-pad-backdrop" hidden></div>
+      <section class="install-modal sign-pad-modal" id="sign-pad-modal" role="dialog" aria-modal="true" hidden>
+        <div class="install-modal-header">
+          <h3 data-i18n="signPadTitle">Desenhe sua assinatura</h3>
+          <button type="button" class="icon-btn small" id="btn-sign-pad-close" data-i18n-aria="closeLabel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <p class="drive-hint" data-i18n="signPadHint">Use o dedo ou o mouse. Sua assinatura fica salva localmente neste aparelho para reusar.</p>
+        <div class="sign-pad-ink-row">
+          <button type="button" class="preset-chip active" id="btn-sign-ink-black" data-i18n="signInkBlack">Preto</button>
+          <button type="button" class="preset-chip" id="btn-sign-ink-blue" data-i18n="signInkBlue">Azul</button>
+        </div>
+        <div class="sign-pad-wrap">
+          <canvas id="sign-pad-canvas" width="600" height="220"></canvas>
+        </div>
+        <div class="drive-actions">
+          <button type="button" class="secondary-btn small" id="btn-sign-pad-clear" data-i18n="signPadClearBtn">Limpar</button>
+          <button type="button" class="cta-btn small" id="btn-sign-pad-save" data-i18n="signPadSaveBtn">Salvar assinatura</button>
+        </div>
+      </section>
 
       <!-- Matte Kindle Anti-Glare Optical Veil -->
       <div class="anti-glare-veil" id="anti-glare-veil" aria-hidden="true"></div>

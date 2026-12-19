@@ -1,6 +1,6 @@
 import { t } from '../i18n';
 import type { PdfEngine } from '../pdfEngine';
-import type { AppearanceSettings, ReflowBlock, ViewMode, ZoomMode } from '../types';
+import type { AppearanceSettings, BookHighlight, ReflowBlock, ViewMode, ZoomMode } from '../types';
 import { BookPaginator, type BookLeaf } from './bookPaginator';
 
 export interface ReaderControllerOptions {
@@ -27,6 +27,8 @@ export interface ReaderControllerOptions {
   onAfterReflowPage?: (pageNum: number) => void;
   onManualNavigation?: () => void;
   onZoomChange?: (percent: number, isCustom: boolean) => void;
+  getHighlightsForPage?: (page: number) => BookHighlight[];
+  onHighlightClick?: (highlight: BookHighlight) => void;
 }
 
 interface PageSlot {
@@ -58,6 +60,8 @@ export class ReaderController {
   private onAfterReflowPage?: (pageNum: number) => void;
   private onManualNavigation?: () => void;
   private onZoomChange?: (percent: number, isCustom: boolean) => void;
+  private getHighlightsForPage?: (page: number) => BookHighlight[];
+  private onHighlightClick?: (highlight: BookHighlight) => void;
 
   private scrollEl = document.getElementById('reader-scroll')!;
   private containerEl = document.getElementById('pages-container')!;
@@ -107,6 +111,8 @@ export class ReaderController {
     this.onAfterReflowPage = options.onAfterReflowPage;
     this.onManualNavigation = options.onManualNavigation;
     this.onZoomChange = options.onZoomChange;
+    this.getHighlightsForPage = options.getHighlightsForPage;
+    this.onHighlightClick = options.onHighlightClick;
 
     this.bindInteractions();
   }
@@ -599,6 +605,134 @@ export class ReaderController {
     this.renderWordLeaf(targetIdx, 'none');
   }
 
+  private appendHighlightedText(el: HTMLElement, text: string, pageNum: number): void {
+    const highlights = this.getHighlightsForPage?.(pageNum) ?? [];
+    if (!highlights.length || !text) {
+      el.textContent = text;
+      return;
+    }
+
+    const lower = text.toLowerCase();
+    interface Span {
+      start: number;
+      end: number;
+      hl: BookHighlight;
+    }
+    const spans: Span[] = [];
+    for (const hl of highlights) {
+      const needle = hl.text.replace(/\s+/g, ' ').trim();
+      if (needle.length < 2) continue;
+      let idx = lower.indexOf(needle.toLowerCase());
+      if (idx === -1 && needle.length > 40) {
+        idx = lower.indexOf(needle.slice(0, 40).toLowerCase());
+        if (idx !== -1) {
+          spans.push({ start: idx, end: Math.min(text.length, idx + needle.length), hl });
+          continue;
+        }
+      }
+      if (idx !== -1) {
+        spans.push({ start: idx, end: Math.min(text.length, idx + needle.length), hl });
+      }
+    }
+
+    if (!spans.length) {
+      el.textContent = text;
+      return;
+    }
+
+    spans.sort((a, b) => a.start - b.start || b.end - a.end);
+    const merged: Span[] = [];
+    let cursor = 0;
+    for (const s of spans) {
+      if (s.start < cursor) continue;
+      merged.push(s);
+      cursor = s.end;
+    }
+
+    el.textContent = '';
+    let pos = 0;
+    for (const s of merged) {
+      if (s.start > pos) {
+        el.appendChild(document.createTextNode(text.slice(pos, s.start)));
+      }
+      const mark = document.createElement('mark');
+      mark.className = `folio-hl folio-hl-${s.hl.color}`;
+      mark.dataset.hlId = s.hl.id;
+      if (s.hl.note) {
+        mark.title = s.hl.note;
+        mark.classList.add('has-note');
+      }
+      mark.textContent = text.slice(s.start, s.end);
+      mark.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.onHighlightClick?.(s.hl);
+      });
+      el.appendChild(mark);
+      pos = s.end;
+    }
+    if (pos < text.length) {
+      el.appendChild(document.createTextNode(text.slice(pos)));
+    }
+  }
+
+  refreshCurrentReflowHighlights(): void {
+    if (this.numPages === 0) return;
+    if (this.docKind === 'word') {
+      this.renderWordLeaf(this.currentLeafIndex, 'none');
+      return;
+    }
+    if (this.getSettings().readingEngine === 'reflow' && !this.isCurrentVisualPage) {
+      const ratio =
+        this.currentLeaves.length > 1
+          ? this.currentLeafIndex / Math.max(1, this.currentLeaves.length)
+          : 0;
+      void this.renderReflowPage(this.currentPage, ratio, 'none');
+    }
+  }
+
+  async getSurroundingTextForRecap(maxChars = 5500): Promise<string> {
+    if (this.numPages === 0) return '';
+    const parts: string[] = [];
+    let len = 0;
+
+    if (this.docKind === 'word') {
+      const startPage = Math.max(0, this.currentLeafIndex - 3);
+      for (let i = startPage; i <= this.currentLeafIndex && len < maxChars; i++) {
+        const leaf = this.currentLeaves[i];
+        if (!leaf) continue;
+        const txt = leaf.blocks.map((b) => b.text).join('\n');
+        if (txt.trim()) {
+          const chunk = `[Pág. ${i + 1}]\n${txt.trim()}`;
+          parts.push(chunk);
+          len += chunk.length;
+        }
+      }
+      return parts.join('\n\n').slice(0, maxChars);
+    }
+
+    const startPage = Math.max(1, this.currentPage - 2);
+    for (let p = startPage; p <= this.currentPage && len < maxChars; p++) {
+      try {
+        const data = await this.engine.extractPageFlowBlocks(p);
+        const txt = data.blocks.map((b) => b.text).join('\n').trim();
+        if (txt) {
+          const chunk = `[Pág. ${p}]\n${txt}`;
+          parts.push(chunk);
+          len += chunk.length;
+        }
+      } catch {
+        // ignore unreadable page
+      }
+    }
+    return parts.join('\n\n').slice(0, maxChars);
+  }
+
+  getWordOutlinePageForBlockIndex(blockIndex: number): number {
+    if (!this.wordBlocks.length || !this.currentLeaves.length) return 1;
+    const ratio = Math.max(0, Math.min(0.999, blockIndex / Math.max(1, this.wordBlocks.length)));
+    return Math.max(1, Math.min(this.numPages, Math.floor(ratio * this.numPages) + 1));
+  }
+
   private renderWordLeaf(leafIdx: number, direction: TurnDirection): void {
     this.ensureBookStage();
     const safeIdx = Math.max(0, Math.min(Math.max(0, this.currentLeaves.length - 1), leafIdx));
@@ -626,19 +760,19 @@ export class ReaderController {
           const h = document.createElement('h2');
           h.className = 'reflow-heading';
           h.dataset.ttsIdx = String(blockIdx);
-          h.textContent = block.text;
+          this.appendHighlightedText(h, block.text, this.currentPage);
           body.appendChild(h);
         } else if (block.kind === 'subheading') {
           const h = document.createElement('h3');
           h.className = 'reflow-subheading';
           h.dataset.ttsIdx = String(blockIdx);
-          h.textContent = block.text;
+          this.appendHighlightedText(h, block.text, this.currentPage);
           body.appendChild(h);
         } else {
           const p = document.createElement('p');
           p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
           p.dataset.ttsIdx = String(blockIdx);
-          p.textContent = block.text;
+          this.appendHighlightedText(p, block.text, this.currentPage);
           body.appendChild(p);
         }
       }
@@ -1025,19 +1159,19 @@ export class ReaderController {
           const h = document.createElement('h2');
           h.className = 'reflow-heading';
           h.dataset.ttsIdx = String(blockIdx);
-          h.textContent = block.text;
+          this.appendHighlightedText(h, block.text, pageNum);
           freshBody.appendChild(h);
         } else if (block.kind === 'subheading') {
           const h = document.createElement('h3');
           h.className = 'reflow-subheading';
           h.dataset.ttsIdx = String(blockIdx);
-          h.textContent = block.text;
+          this.appendHighlightedText(h, block.text, pageNum);
           freshBody.appendChild(h);
         } else {
           const p = document.createElement('p');
           p.className = block.continuation ? 'reflow-para continuation' : 'reflow-para';
           p.dataset.ttsIdx = String(blockIdx);
-          p.textContent = block.text;
+          this.appendHighlightedText(p, block.text, pageNum);
           freshBody.appendChild(p);
         }
       }
