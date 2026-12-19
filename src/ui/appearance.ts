@@ -256,7 +256,7 @@ export class AppearanceController {
   private syncControls(): void {
     const fmt = this.activeFormat;
     const isPdf = fmt === null || fmt === 'pdf';
-    const isWord = fmt === 'word';
+    const isWord = fmt === 'word' || fmt === 'epub';
     const isStructured = fmt === 'xml' || fmt === 'excel';
     const isReflow = isWord || (isPdf && this.settings.readingEngine === 'reflow');
 
@@ -265,11 +265,11 @@ export class AppearanceController {
     this.sizeSection.hidden = isPdf && !isReflow;
     this.fontSection.hidden = isStructured || (isPdf && !isReflow);
     this.lineHeightRow.hidden = isStructured || (isPdf && !isReflow);
-    this.translateSection.hidden = fmt !== 'pdf' && fmt !== 'word';
+    this.translateSection.hidden = fmt !== 'pdf' && fmt !== 'word' && fmt !== 'epub';
     this.rowLiveTranslate.hidden = fmt !== 'pdf';
-    this.aiSection.hidden = fmt !== 'pdf' && fmt !== 'word';
+    this.aiSection.hidden = fmt !== 'pdf' && fmt !== 'word' && fmt !== 'epub';
     this.cropSection.hidden = fmt !== 'pdf';
-    this.ttsSection.hidden = fmt !== 'pdf' && fmt !== 'word';
+    this.ttsSection.hidden = fmt !== 'pdf' && fmt !== 'word' && fmt !== 'epub';
 
     document.querySelectorAll<HTMLButtonElement>('[data-engine]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.engine === this.settings.readingEngine);

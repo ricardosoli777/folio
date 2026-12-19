@@ -738,6 +738,10 @@ class FolioApp {
       this.appearance.close();
       this.sidebar.openTab('highlights');
     });
+    document.getElementById('btn-sheet-highlighter')?.addEventListener('click', () => {
+      this.appearance.close();
+      this.setHighlighterMode(true, true);
+    });
     this.btnHighlighterMode.addEventListener('click', () => {
       this.setHighlighterMode(!this.highlighterMode, !this.highlighterMode);
     });

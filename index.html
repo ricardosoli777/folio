@@ -539,89 +539,167 @@
           </button>
         </div>
 
-        <div class="appearance-section" id="share-section" hidden>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-share-active-book"
-            data-i18n="shareBookBtn"
-            hidden
-          >
-            Compartilhar link deste livro
-          </button>
-          <button
-            type="button"
-            class="cta-btn translate-action-btn"
-            id="btn-sheet-shared-install"
-            data-i18n="sharedInstallSheetBtn"
-            hidden
-          >
-            Baixar App no celular
-          </button>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-save-shared-book"
-            data-i18n="saveSharedBookBtn"
-            hidden
-          >
-            Salvar no meu Folio
-          </button>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-save-as"
-            data-i18n="saveAsSheetBtn"
-            hidden
-          >
-            Salvar como...
-          </button>
-        </div>
+        <div class="sheet-actions-grid" id="sheet-actions-grid">
+          <div class="sheet-action-group" id="share-section" hidden>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-share-active-book"
+              data-i18n-title="shareBookBtn"
+              data-i18n-aria="shareBookBtn"
+              hidden
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="18" cy="5" r="3" />
+                  <circle cx="6" cy="12" r="3" />
+                  <circle cx="18" cy="19" r="3" />
+                  <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardShareBook">Compartilhar</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card is-accent"
+              id="btn-sheet-shared-install"
+              data-i18n-title="sharedInstallSheetBtn"
+              data-i18n-aria="sharedInstallSheetBtn"
+              hidden
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 4v10m0 0-3.5-3.5M12 14l3.5-3.5M5 19h14" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardInstallApp">Baixar App</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-save-shared-book"
+              data-i18n-title="saveSharedBookBtn"
+              data-i18n-aria="saveSharedBookBtn"
+              hidden
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+                  <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z" />
+                  <path d="M12 7v6m0 0-2.5-2.5M12 13l2.5-2.5" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardSaveFolio">Salvar no Folio</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-save-as"
+              data-i18n-title="saveAsSheetBtn"
+              data-i18n-aria="saveAsSheetBtn"
+              hidden
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 4h11l3 3v12a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1Zm3 0v5h7V4M8 20v-6h8v6" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardSaveAs">Salvar como</span>
+            </button>
+          </div>
 
-        <div class="appearance-section" id="ai-section" hidden>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-ai-explain"
-            data-i18n="aiExplainPageBtn"
-          >
-            Explicar esta página com IA
-          </button>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-ai-recap"
-            data-i18n="aiRecapSheetBtn"
-          >
-            Relembrar onde parei (IA)
-          </button>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-highlights"
-            data-i18n="hlSheetBtn"
-          >
-            Grifos &amp; Notas
-          </button>
-        </div>
+          <div class="sheet-action-group" id="ai-section" hidden>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-ai-explain"
+              data-i18n-title="aiExplainPageBtn"
+              data-i18n-aria="aiExplainPageBtn"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linejoin="round">
+                  <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Zm6.5 11l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardAiExplain">Explicar IA</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-ai-recap"
+              data-i18n-title="aiRecapSheetBtn"
+              data-i18n-aria="aiRecapSheetBtn"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+                  <path d="M3 3v5h5" />
+                  <path d="M12 7v5l3 2" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardAiRecap">Relembrar</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-highlighter"
+              data-i18n-title="hlModeBtnTitle"
+              data-i18n-aria="hlModeBtnTitle"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m14.8 4.6 4.6 4.6-8.9 8.9-4.7 1.1 1.1-4.7 7.9-9.9Z" />
+                  <path d="M4 20.5h16" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardHighlighter">Marca-texto</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-highlights"
+              data-i18n-title="hlSheetBtn"
+              data-i18n-aria="hlSheetBtn"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M7 4.5h10a1 1 0 0 1 1 1V20l-6-4-6 4V5.5a1 1 0 0 1 1-1Z" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardHighlights">Grifos</span>
+            </button>
+          </div>
 
-        <div class="appearance-section" id="crop-section" hidden>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-sign-pdf"
-            data-i18n="signSheetBtn"
-          >
-            Assinar / Preencher PDF
-          </button>
-          <button
-            type="button"
-            class="secondary-btn translate-action-btn"
-            id="btn-sheet-crop-page"
-            data-i18n="cropSheetBtn"
-          >
-            Recortar página (Crop)
-          </button>
+          <div class="sheet-action-group" id="crop-section" hidden>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-sign-pdf"
+              data-i18n-title="signSheetBtn"
+              data-i18n-aria="signSheetBtn"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 20h16M7 16l9.5-9.5a1.8 1.8 0 0 1 2.5 2.5L9.5 18.5 6 19l1-3Z" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardSignPdf">Assinar PDF</span>
+            </button>
+            <button
+              type="button"
+              class="sheet-action-card"
+              id="btn-sheet-crop-page"
+              data-i18n-title="cropSheetBtn"
+              data-i18n-aria="cropSheetBtn"
+            >
+              <span class="sheet-card-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M6 3v12a2 2 0 0 0 2 2h12M3 6h12a2 2 0 0 1 2 2v12" />
+                </svg>
+              </span>
+              <span class="sheet-card-label" data-i18n="cardCropPage">Recortar</span>
+            </button>
+          </div>
         </div>
 
         <div class="appearance-section" id="tts-section" hidden>
