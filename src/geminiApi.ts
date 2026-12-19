@@ -66,6 +66,8 @@ function throwForStatus(status: number, bodyText: string): never {
     status === 403 ||
     lower.includes('api_key_invalid') ||
     lower.includes('api key not valid') ||
+    lower.includes('invalid api key') ||
+    lower.includes('unauthenticated') ||
     lower.includes('api key expired')
   ) {
     throw new GeminiApiError('INVALID_API_KEY', status);

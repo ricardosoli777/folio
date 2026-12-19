@@ -131,7 +131,7 @@ Assim que o deploy terminar, a **Vercel disponibiliza a sua URL** (ex.: `https:/
 O Folio traz um assistente integrado para explicar trechos, simplificar textos, resumir capítulos e conversar por texto ou microfone sobre o livro, além da narração **Gemini Neural**. Tudo usa **uma única chave gratuita do Google Gemini**, criada com a sua própria conta Google:
 
 1. Abra o **[Google AI Studio → API keys](https://aistudio.google.com/apikey)** e entre com a sua conta Google.
-2. Clique em **Criar chave de API** → **Criar chave em novo projeto** (não precisa de cartão) e copie a chave gerada.
+2. Se o Google AI Studio já tiver criado uma chave padrão para a sua conta, copie-a; senão, clique em **Criar chave de API** e siga o assistente (não precisa de cartão).
 3. No **Folio**, abra **Papel / Fonte (`Aa`)** (ou o painel **Explicar com IA** durante a leitura), cole a chave e clique em **Salvar chave**.
 4. Opcional: ative **Usar voz neural do Gemini (TTS)** para narrar com as vozes do Gemini.
 

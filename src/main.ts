@@ -3531,6 +3531,20 @@ class FolioApp {
     if ((!isGeminiKey || !this.proAccess.isPro) && this.tts.isGeminiEnabled) {
       this.tts.setGeminiEnabled(false);
     }
+
+    const storedLocal = LOCAL_NEURAL_VOICES.filter((v) => this.storedLocalVoiceIds.has(v.id));
+    const currentVoice = this.tts.getEffectiveVoiceURI(getLocale());
+    const isCurrentAllowed =
+      (currentVoice.startsWith('local:') && storedLocal.some((v) => v.voiceURI === currentVoice)) ||
+      (currentVoice.startsWith('gemini:') && this.proAccess.isPro && isGeminiKey);
+    if (!isCurrentAllowed) {
+      if (this.proAccess.isPro && isGeminiKey) {
+        this.tts.setGeminiEnabled(true);
+      } else if (storedLocal.length > 0) {
+        this.tts.setVoice(storedLocal[0].voiceURI);
+      }
+    }
+
     this.toggleGeminiTts.checked = this.proAccess.isPro && isGeminiKey && this.tts.isGeminiEnabled;
     this.populateTtsVoices();
   }

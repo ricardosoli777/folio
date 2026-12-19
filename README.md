@@ -131,7 +131,7 @@ Once Vercel finishes deploying, it gives you your own **URL** (e.g., `https://yo
 Folio includes an interactive AI Reading Companion (**Explain**, **Simplify**, **Summarize**, follow-up chat, and **Voice Microphone**) plus optional **Gemini Neural** narration. Both run on a single **free Google Gemini API key** that you create with your own Google account:
 
 1. Open **[Google AI Studio → API keys](https://aistudio.google.com/apikey)** and sign in with your Google account.
-2. Click **Create API key** → **Create key in new project** (no credit card required) and copy the generated key.
+2. If Google AI Studio already created a default key for your account, copy it; otherwise click **Create API key** and follow the prompt (no credit card required).
 3. Inside **Folio**, open **Paper / Font (`Aa`)** (or tap the **Explain with AI** sparkles icon while reading), paste the key, and click **Save key**.
 4. Optional: turn on **Use Gemini Neural voice (TTS)** to narrate with Gemini voices.
 
