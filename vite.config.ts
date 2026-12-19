@@ -10,7 +10,7 @@ function collectFiles(dir: string, baseDir: string, out: string[]): void {
       collectFiles(full, baseDir, out);
     } else if (entry.isFile()) {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/');
-      if (rel !== 'sw.js') {
+      if (rel !== 'sw.js' && !rel.endsWith('.wasm')) {
         out.push(`./${rel}`);
       }
     }
@@ -156,6 +156,12 @@ self.addEventListener('fetch', (event) => {
 export default defineConfig({
   base: './',
   plugins: [folioOfflinePrecachePlugin()],
+  optimizeDeps: {
+    exclude: ['@diffusionstudio/vits-web']
+  },
+  build: {
+    target: 'esnext'
+  },
   server: {
     host: true,
     port: 5173

@@ -4638,6 +4638,7 @@ html[data-dark='true'] .pdf-hl-rect {
 
 #tts-section.is-pro-locked .tts-voice-row,
 #tts-section.is-pro-locked .tts-speed-row,
+#tts-section.is-pro-locked .local-voices-block,
 #tts-section.is-pro-locked .tts-bilingual-block,
 #tts-section.is-pro-locked .tts-sleep-block {
   opacity: 0.52;
@@ -4863,4 +4864,106 @@ html[data-dark='true'] .pdf-hl-rect {
 
 .openai-guide-link:hover {
   background: color-mix(in srgb, var(--accent) 22%, transparent);
+}
+
+/* ---------- Downloadable Offline Neural Voices (Piper WASM) ---------- */
+.local-voices-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: color-mix(in srgb, var(--accent) 4%, var(--ui-surface));
+}
+
+.local-voices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.local-voice-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border-radius: 10px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.local-voice-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+
+.local-voice-meta strong {
+  font-size: 12.2px;
+  font-weight: 650;
+  color: var(--ui-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.local-voice-meta span {
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.local-voice-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.local-voice-active-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.local-voice-progress-bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: var(--ui-border);
+  overflow: hidden;
+}
+
+.local-voice-progress-fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.15s ease;
+}
+
+.local-voice-remove-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid var(--ui-border);
+  background: transparent;
+  color: var(--ui-muted);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.local-voice-remove-btn:hover {
+  border-color: #c94a42;
+  color: #c94a42;
 }

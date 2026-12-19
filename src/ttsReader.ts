@@ -1,5 +1,5 @@
 export type TtsState = 'idle' | 'loading' | 'playing' | 'paused';
-export type TtsProvider = 'edge' | 'openai' | 'browser';
+export type TtsProvider = 'local' | 'edge' | 'openai' | 'browser';
 export type TtsBilingualMode = 'off' | 'en-to-pt' | 'pt-to-en';
 export type TtsNoticeCode = 'fallback_offline' | 'openai_key_invalid' | 'openai_fallback_edge';
 
@@ -265,7 +265,12 @@ export function splitFirstChunkFast(text: string, firstMax = 160, restMax = 520)
 }
 
 function isPrefixedVoiceUri(uri: string): boolean {
-  return uri.startsWith('edge:') || uri.startsWith('openai:') || uri.startsWith('browser:');
+  return (
+    uri.startsWith('local:') ||
+    uri.startsWith('edge:') ||
+    uri.startsWith('openai:') ||
+    uri.startsWith('browser:')
+  );
 }
 
 function loadTtsPrefs(): TtsPrefs {
@@ -536,6 +541,13 @@ export class TtsReaderController {
 
   private resolveVoiceTarget(preferredLangPrefix: string): ResolvedVoiceTarget {
     const uri = this.getEffectiveVoiceURI(preferredLangPrefix);
+    if (uri.startsWith('local:')) {
+      return {
+        provider: 'local',
+        voiceURI: uri,
+        voiceId: uri.slice('local:'.length) || 'pt_BR-faber-medium'
+      };
+    }
     if (uri.startsWith('openai:') && this.prefs.openAiEnabled) {
       return {
         provider: 'openai',
@@ -980,14 +992,18 @@ export class TtsReaderController {
     void this.speakCurrentCursor(gen);
   }
 
-  private buildCrossPageKey(provider: 'edge' | 'openai', voiceId: string, text: string): string {
+  private buildCrossPageKey(
+    provider: 'local' | 'edge' | 'openai',
+    voiceId: string,
+    text: string
+  ): string {
     return `${provider}|${voiceId}|${this.prefs.bilingualMode}|${text}`;
   }
 
   private async synthesizeNeuralAudioUrl(
     text: string,
     blockIdx: number,
-    provider: 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'openai',
     voiceId: string,
     signal?: AbortSignal
   ): Promise<string> {
@@ -1000,6 +1016,20 @@ export class TtsReaderController {
       }
     }
 
+    const sanitizedSpeech = sanitizeTextForSpeech(textToSpeak) || sanitizeTextForSpeech(text);
+
+    if (provider === 'local') {
+      const { synthesizeLocalNeuralWav } = await import('./localNeuralTts');
+      const blob = await synthesizeLocalNeuralWav(voiceId, sanitizedSpeech || text, signal);
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (blob.size < 64) {
+        throw new TtsApiError(502, 'EMPTY_AUDIO');
+      }
+      return URL.createObjectURL(blob);
+    }
+
     const userApiKey =
       provider === 'openai' && this.callbacks.getOpenAiApiKey
         ? await this.callbacks.getOpenAiApiKey()
@@ -1008,8 +1038,6 @@ export class TtsReaderController {
     if (signal?.aborted) {
       throw new DOMException('Aborted', 'AbortError');
     }
-
-    const sanitizedSpeech = sanitizeTextForSpeech(textToSpeak) || sanitizeTextForSpeech(text);
 
     const retryDelays = [350, 850];
     let lastError: unknown = null;
@@ -1075,7 +1103,7 @@ export class TtsReaderController {
   private async fetchNeuralAudioUrl(
     gen: number,
     chunkIdx: number,
-    provider: 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'openai',
     voiceId: string
   ): Promise<string> {
     const existing = this.prefetchMap.get(chunkIdx);
@@ -1147,7 +1175,7 @@ export class TtsReaderController {
   private prefetchNextChunk(
     gen: number,
     nextIdx: number,
-    provider: 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'openai',
     baseVoiceId: string,
     defaultLang: string
   ): void {
@@ -1171,7 +1199,7 @@ export class TtsReaderController {
 
   private async prefetchNextPageFirstChunk(
     gen: number,
-    provider: 'edge' | 'openai',
+    provider: 'local' | 'edge' | 'openai',
     baseVoiceId: string,
     defaultLang: string
   ): Promise<void> {
@@ -1392,6 +1420,21 @@ export class TtsReaderController {
     } catch (err) {
       if (gen !== this.generation) return;
       if ((err as { name?: string })?.name === 'AbortError') return;
+
+      if (provider === 'local') {
+        const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+        if (!isOffline) {
+          this.sessionForcedProvider = 'edge';
+          this.clearPrefetchCache();
+          void this.speakCurrentCursor(gen);
+          return;
+        }
+        if (this.isBrowserSpeechSupported()) {
+          this.notifyOnce('fallback_offline');
+          void this.speakChunkViaBrowser(gen, item, '');
+          return;
+        }
+      }
 
       if (provider === 'openai') {
         const isKeyIssue =
@@ -1755,6 +1798,8 @@ export class TtsReaderController {
     if (voiceURI.startsWith('openai:')) {
       this.prefs.openAiEnabled = true;
       this.prefs.lastOpenAiVoiceURI = voiceURI;
+    } else if (voiceURI.startsWith('local:')) {
+      this.prefs.openAiEnabled = false;
     } else if (voiceURI.startsWith('edge:')) {
       this.prefs.openAiEnabled = false;
       this.prefs.lastEdgeVoiceURI = voiceURI;

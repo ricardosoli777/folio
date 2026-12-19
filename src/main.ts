@@ -35,6 +35,14 @@ import {
   type TranslationDirection,
   type TranslationPriority
 } from './translator';
+import {
+  downloadLocalVoice,
+  getCachedStoredLocalVoiceIdsSync,
+  getStoredLocalVoiceIds,
+  isLocalNeuralTtsSupported,
+  LOCAL_NEURAL_VOICES,
+  removeLocalVoice
+} from './localNeuralTts';
 import { ProAccessController, type ProFeature } from './proAccess';
 import {
   EDGE_NEURAL_VOICES,
@@ -354,6 +362,10 @@ class FolioApp {
   private btnTtsBarRate = document.getElementById('btn-tts-bar-rate')!;
   private btnTtsBarStop = document.getElementById('btn-tts-bar-stop')!;
   private ttsVoiceSelect = document.getElementById('tts-voice-select') as HTMLSelectElement;
+  private localVoicesBlock = document.getElementById('local-voices-block')!;
+  private localVoicesList = document.getElementById('local-voices-list')!;
+  private storedLocalVoiceIds = new Set<string>(getCachedStoredLocalVoiceIdsSync());
+  private downloadingLocalVoices = new Map<string, number>();
 
   private btnAiExplain = document.getElementById('btn-ai-explain') as HTMLButtonElement;
   private btnSheetAiExplain = document.getElementById('btn-sheet-ai-explain') as HTMLButtonElement;
@@ -483,6 +495,7 @@ class FolioApp {
       this.syncProUi();
       void this.syncAiKeyUi();
     });
+    this.renderLocalVoicesManager();
     this.syncDriveUi();
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
@@ -519,6 +532,7 @@ class FolioApp {
       this.syncDriveUi();
       this.syncProUi();
       void this.syncAiKeyUi();
+      this.renderLocalVoicesManager();
       void this.refreshLibrary();
     });
   }
@@ -664,6 +678,7 @@ class FolioApp {
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
       this.toggleOpenAiTts.checked = this.proAccess.isPro && this.tts.isOpenAiEnabled;
+      this.renderLocalVoicesManager();
     });
 
     this.toggleOpenAiTts.addEventListener('change', () => {
@@ -3111,10 +3126,137 @@ class FolioApp {
       appendGroup(t('ttsGroupOpenAi'), OPENAI_NEURAL_VOICES, false);
     }
 
+    const storedLocal = LOCAL_NEURAL_VOICES.filter((v) => this.storedLocalVoiceIds.has(v.id));
+    if (storedLocal.length > 0) {
+      appendGroup(t('ttsGroupLocalNeural'), storedLocal, false);
+    }
+
     appendGroup(t('ttsGroupNeural'), EDGE_NEURAL_VOICES, false);
 
     const browserVoices = this.tts.listBrowserVoices(locale).slice(0, 20);
     appendGroup(t('ttsGroupOffline'), browserVoices, true);
+  }
+
+  private renderLocalVoicesManager(): void {
+    if (!this.localVoicesList) return;
+    if (!isLocalNeuralTtsSupported()) {
+      this.localVoicesBlock.hidden = true;
+      return;
+    }
+    this.localVoicesBlock.hidden = false;
+    this.localVoicesList.innerHTML = '';
+
+    const effective = this.tts.getEffectiveVoiceURI(getLocale());
+
+    for (const voice of LOCAL_NEURAL_VOICES) {
+      const row = document.createElement('div');
+      row.className = 'local-voice-row';
+
+      const meta = document.createElement('div');
+      meta.className = 'local-voice-meta';
+      const nameEl = document.createElement('strong');
+      nameEl.textContent = voice.name;
+      const sizeEl = document.createElement('span');
+      sizeEl.textContent = `${voice.lang} · ${voice.sizeLabel}`;
+      meta.append(nameEl, sizeEl);
+
+      const pct = this.downloadingLocalVoices.get(voice.id);
+      if (pct !== undefined) {
+        const bar = document.createElement('div');
+        bar.className = 'local-voice-progress-bar';
+        const fill = document.createElement('div');
+        fill.className = 'local-voice-progress-fill';
+        fill.style.width = `${pct}%`;
+        bar.appendChild(fill);
+        meta.appendChild(bar);
+      }
+
+      const actions = document.createElement('div');
+      actions.className = 'local-voice-actions';
+
+      if (pct !== undefined) {
+        const busy = document.createElement('span');
+        busy.className = 'local-voice-active-pill';
+        busy.textContent = t('ttsLocalDownloading', { pct });
+        actions.appendChild(busy);
+      } else if (this.storedLocalVoiceIds.has(voice.id)) {
+        if (effective === voice.voiceURI) {
+          const active = document.createElement('span');
+          active.className = 'local-voice-active-pill';
+          active.textContent = t('ttsLocalActiveBadge');
+          actions.appendChild(active);
+        } else {
+          const useBtn = document.createElement('button');
+          useBtn.type = 'button';
+          useBtn.className = 'secondary-btn small';
+          useBtn.textContent = t('ttsLocalUseBtn');
+          useBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            if (!this.requirePro('tts')) return;
+            this.tts.setVoice(voice.voiceURI);
+            this.populateTtsVoices();
+            this.renderLocalVoicesManager();
+          });
+          actions.appendChild(useBtn);
+        }
+
+        const rmBtn = document.createElement('button');
+        rmBtn.type = 'button';
+        rmBtn.className = 'local-voice-remove-btn';
+        rmBtn.textContent = '×';
+        rmBtn.title = t('ttsLocalRemoveAria');
+        rmBtn.setAttribute('aria-label', t('ttsLocalRemoveAria'));
+        rmBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          void (async () => {
+            await removeLocalVoice(voice.id);
+            this.storedLocalVoiceIds.delete(voice.id);
+            if (this.tts.getEffectiveVoiceURI(getLocale()) === voice.voiceURI) {
+              this.tts.setVoice(this.tts.getDefaultEdgeVoiceURI(getLocale()));
+            }
+            this.populateTtsVoices();
+            this.renderLocalVoicesManager();
+            this.showToast(t('ttsLocalRemovedToast', { name: voice.name }));
+          })();
+        });
+        actions.appendChild(rmBtn);
+      } else {
+        const dlBtn = document.createElement('button');
+        dlBtn.type = 'button';
+        dlBtn.className = 'secondary-btn small';
+        dlBtn.textContent = t('ttsLocalDownloadBtn');
+        dlBtn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (!this.requirePro('tts')) return;
+          void (async () => {
+            this.downloadingLocalVoices.set(voice.id, 1);
+            this.renderLocalVoicesManager();
+            try {
+              await downloadLocalVoice(voice.id, (p) => {
+                this.downloadingLocalVoices.set(voice.id, p);
+                this.renderLocalVoicesManager();
+              });
+              const updated = await getStoredLocalVoiceIds();
+              this.storedLocalVoiceIds = new Set(updated);
+              this.storedLocalVoiceIds.add(voice.id);
+              this.downloadingLocalVoices.delete(voice.id);
+              this.tts.setVoice(voice.voiceURI);
+              this.populateTtsVoices();
+              this.renderLocalVoicesManager();
+              this.showToast(t('ttsLocalDownloadedToast', { name: voice.name }));
+            } catch {
+              this.downloadingLocalVoices.delete(voice.id);
+              this.renderLocalVoicesManager();
+              this.showToast(t('ttsLocalErrorToast'));
+            }
+          })();
+        });
+        actions.appendChild(dlBtn);
+      }
+
+      row.append(meta, actions);
+      this.localVoicesList.appendChild(row);
+    }
   }
 
   private scheduleSelectionCheck(): void {
