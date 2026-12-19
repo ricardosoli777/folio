@@ -120,12 +120,76 @@ class TtsApiError extends Error {
   }
 }
 
+export function sanitizeTextForSpeech(raw: string): string {
+  if (!raw) return '';
+  const text = raw
+    .replace(/\r\n?/g, '\n')
+    // Remove soft hyphens and zero-width / invisible characters (common in PDFs)
+    .replace(/[\u00AD\u200B-\u200F\uFEFF\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '')
+    // Unwrap Markdown links [label](url) -> label
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, '$1')
+    // Remove inline/fenced code backticks and asterisks (Markdown bold/italic/dividers)
+    .replace(/`+/g, '')
+    .replace(/[*∗✱✻]+/g, '')
+    // Remove numeric footnote brackets like [1], [12-14], [1, 2]
+    .replace(/\[\s*\d+(?:\s*[-–—,]\s*\d+)*\s*\]/g, ' ')
+    // Remove stray square/curly/angle brackets and guillemets
+    .replace(/[\[\]{}<>«»‹›]/g, ' ')
+    // Turn newline bullet/dialogue markers into clean sentence pauses (preserve negative numbers like -5°C)
+    .replace(
+      /([^\n.!?;:,])\n+\s*(?:-(?!\d)|[–—―•·▪▫◦▸▹►●○■□◆◇★☆✦✧])[-–—―•·▪▫◦▸▹►●○■□◆◇★☆✦✧]*\s*/g,
+      '$1. '
+    )
+    .replace(
+      /(?:^|\n)\s*(?:-(?!\d)|[–—―•·▪▫◦▸▹►●○■□◆◇★☆✦✧])[-–—―•·▪▫◦▸▹►●○■□◆◇★☆✦✧]*\s*/g,
+      ' '
+    )
+    // Remove underscores and decorative divider runs (---, ===, ~~~, ###, etc.)
+    .replace(/_+/g, ' ')
+    .replace(/={2,}/g, ' ')
+    .replace(/(?:^|\s)[-–—―=~^#|\\]{2,}(?=\s|$)/g, ' ')
+    // Convert spaced dashes/em-dashes and glued em-dashes/double-hyphens into natural pauses
+    .replace(/(\d)\s*[–—―]\s*(\d)/g, '$1-$2')
+    .replace(/\s+[-–—―]+\s+/g, ', ')
+    .replace(/([\p{L}])\s*[–—―]+\s*([\p{L}])/gu, '$1, $2')
+    .replace(/([\p{L}])-{2,}([\p{L}])/gu, '$1, $2')
+    // Remove stray leading/trailing hyphens (preserving negative numbers like -5 and intra-word hyphens like bem-estar)
+    .replace(/(^|\s)-+(?!\d)/g, '$1')
+    .replace(/([^\s])-+(?=\s|$)/g, '$1')
+    .replace(/[–—―]+/g, ', ')
+    // Replace repeated dots, spaced dot leaders (TOC "......"), and ellipses:
+    // at end of text -> single period; elsewhere -> natural comma pause (single dots in decimals/emails stay intact)
+    .replace(/(?:\u2026+|\.(?:\s*\.){1,})(?=\s*$)/g, '.')
+    .replace(/(?:\u2026+|\.(?:\s*\.){1,})/g, ', ')
+    // Strip remaining bullets, arrows, markdown hashes/tildes/carets/pipes/section symbols
+    // Explicitly PRESERVES @ (emails), © (copyright), $, €, £, %, °, +, =, (), and normal punctuation
+    .replace(/[•·▪▫◦▸▹►◄▲▼●○■□◆◇★☆✦✧✓✔✕✖✗✘→←↑↓↔⇒⇐⇑⇓#~^|§†‡¶\\]+/g, ' ')
+    // Strip slashes NOT separating digits (keeps dates like 19/12/2026 intact, removes "sim/não" slash readout)
+    .replace(/(?<!\d)\/+(?!\d)/g, ' ')
+    // Collapse repeated punctuation (!!!, ???, ,,, etc.)
+    .replace(/([?!,;:])\1+/g, '$1')
+    // Clean punctuation spacing and collisions created by replacements
+    .replace(/\s*,\s*,+/g, ', ')
+    .replace(/([.!?;:])\s*,+/g, '$1 ')
+    .replace(/,+\s*([.!?;:])/g, '$1')
+    .replace(/\s+([,.!?;:])/g, '$1')
+    .replace(/\s+/g, ' ')
+    .replace(/^(?:[,\s;:–—]|-(?!\d))+/, '')
+    .trim();
+
+  // If only lone punctuation remains (no letters or digits), return empty string
+  if (!/[\p{L}\p{N}]/u.test(text)) {
+    return '';
+  }
+  return text;
+}
+
 function hasSpeakableText(text: string): boolean {
-  return /[\p{L}\p{N}]/u.test(text);
+  return sanitizeTextForSpeech(text).length > 0;
 }
 
 export function splitTextForSpeech(text: string, maxChars = 220): string[] {
-  const clean = text.replace(/\s+/g, ' ').trim();
+  const clean = sanitizeTextForSpeech(text);
   if (!clean) return [];
   if (clean.length <= maxChars) return [clean];
 
@@ -945,6 +1009,8 @@ export class TtsReaderController {
       throw new DOMException('Aborted', 'AbortError');
     }
 
+    const sanitizedSpeech = sanitizeTextForSpeech(textToSpeak) || sanitizeTextForSpeech(text);
+
     const retryDelays = [350, 850];
     let lastError: unknown = null;
 
@@ -959,7 +1025,7 @@ export class TtsReaderController {
           headers: { 'Content-Type': 'application/json' },
           signal,
           body: JSON.stringify({
-            text: textToSpeak || text,
+            text: sanitizedSpeech || text,
             provider,
             voice: voiceId,
             userApiKey: userApiKey || undefined
@@ -1199,8 +1265,15 @@ export class TtsReaderController {
       if (gen !== this.generation) return;
     }
 
-    const subPieces =
-      spokenText.length > 220 ? splitTextForSpeech(spokenText, 220) : [spokenText];
+    const cleanedSpoken = sanitizeTextForSpeech(spokenText);
+    const subPieces = (
+      cleanedSpoken.length > 220 ? splitTextForSpeech(cleanedSpoken, 220) : [cleanedSpoken]
+    ).filter((p) => hasSpeakableText(p));
+    if (subPieces.length === 0) {
+      this.cursor++;
+      void this.speakCurrentCursor(gen);
+      return;
+    }
     let subIdx = 0;
 
     this.setState('playing');
