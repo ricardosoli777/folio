@@ -35,9 +35,9 @@ import {
   type TranslationDirection,
   type TranslationPriority
 } from './translator';
+import { ProAccessController, type ProFeature } from './proAccess';
 import {
   EDGE_NEURAL_VOICES,
-  OPENAI_NEURAL_VOICES,
   TtsReaderController,
   type TtsBilingualMode,
   type TtsNoticeCode,
@@ -232,6 +232,7 @@ function formatDisplayTitle(fileName: string): string {
 class FolioApp {
   private pdfEngine = new PdfEngine();
   private driveSync = new DriveSyncService();
+  private proAccess = new ProAccessController();
   private appearance: AppearanceController;
   private cropper: CropController | null = null;
   private signer: PdfSignerController | null = null;
@@ -382,7 +383,14 @@ class FolioApp {
     'btn-sheet-ai-key-clear'
   ) as HTMLButtonElement;
   private sheetAiKeyStatus = document.getElementById('sheet-ai-key-status')!;
-  private toggleOpenAiTts = document.getElementById('toggle-openai-tts') as HTMLInputElement;
+  private aiKeySettingsSection = document.getElementById('ai-key-settings-section')!;
+  private proPlanStatus = document.getElementById('pro-plan-status')!;
+  private btnProPlanOpen = document.getElementById('btn-pro-plan-open') as HTMLButtonElement;
+  private proBackdrop = document.getElementById('pro-backdrop')!;
+  private proModal = document.getElementById('pro-modal')!;
+  private proModalReason = document.getElementById('pro-modal-reason')!;
+  private btnProToggleSim = document.getElementById('btn-pro-toggle-sim') as HTMLButtonElement;
+  private ttsSection = document.getElementById('tts-section')!;
 
   constructor() {
     this.purgeLegacyLiveTranslateCache();
@@ -467,7 +475,10 @@ class FolioApp {
     this.bindGlobalEvents();
     this.syncTtsUi('idle');
     this.populateTtsVoices();
+    this.tts.setOpenAiEnabled(false);
     void this.syncAiKeyUi();
+    this.syncProUi();
+    void this.proAccess.init().then(() => this.syncProUi());
     this.syncDriveUi();
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
@@ -477,7 +488,12 @@ class FolioApp {
 
     const activeGoogleToken = this.driveSync.getAccessToken();
     if (activeGoogleToken) {
-      void activateOwnerSession(activeGoogleToken);
+      void activateOwnerSession(activeGoogleToken).then((status) => {
+        if (status === 'ok') {
+          this.proAccess.setOwnerVerified(true);
+          this.syncProUi();
+        }
+      });
       if (!this.isNativeAndroidReader && !shareId) {
         void this.runFullDriveSync(true);
       }
@@ -497,6 +513,7 @@ class FolioApp {
     onLocaleChange(() => {
       this.appearance.refreshTranslations();
       this.syncDriveUi();
+      this.syncProUi();
       void this.syncAiKeyUi();
       void this.refreshLibrary();
     });
@@ -550,6 +567,7 @@ class FolioApp {
     this.bookmarkBtn.addEventListener('click', () => this.markCurrentPageAsStopped());
 
     this.btnShareActiveBook.addEventListener('click', () => {
+      if (!this.requirePro('share')) return;
       if (this.activeBookId) {
         void this.shareBookById(this.activeBookId);
       }
@@ -582,6 +600,7 @@ class FolioApp {
 
     // Text-to-Speech Audio Reader
     const toggleTtsPlayback = () => {
+      if (!this.requirePro('tts')) return;
       this.syncTtsMediaMetadata();
       void this.tts.togglePlayPause(
         () => this.reader.getCurrentPageSpeakableBlocks(),
@@ -593,6 +612,13 @@ class FolioApp {
     this.btnTtsToggle.addEventListener('click', toggleTtsPlayback);
     this.btnTtsBarPlay.addEventListener('click', toggleTtsPlayback);
     this.btnTtsBarStop.addEventListener('click', () => this.tts.stop());
+    this.ttsSection.addEventListener('click', (e) => {
+      if (!this.proAccess.isPro) {
+        e.preventDefault();
+        e.stopPropagation();
+        this.openProModal('tts');
+      }
+    });
     this.btnTtsBarRate.addEventListener('click', () => {
       const next = this.tts.cycleRate();
       this.syncTtsSpeedChips(next);
@@ -633,33 +659,6 @@ class FolioApp {
 
     this.ttsVoiceSelect.addEventListener('change', () => {
       this.tts.setVoice(this.ttsVoiceSelect.value);
-      this.toggleOpenAiTts.checked = this.tts.isOpenAiEnabled;
-    });
-
-    this.toggleOpenAiTts.addEventListener('change', () => {
-      void (async () => {
-        if (this.toggleOpenAiTts.checked) {
-          const key = await getSavedOpenAiKey();
-          if (!key) {
-            this.toggleOpenAiTts.checked = false;
-            this.showToast(t('ttsOpenAiNeedKeyToast'));
-            this.inputSheetAiKey.focus();
-            return;
-          }
-          if (key.startsWith('sk-or-')) {
-            this.toggleOpenAiTts.checked = false;
-            this.showToast(t('ttsOpenAiNeedOpenAiKeyToast'));
-            return;
-          }
-          this.tts.setOpenAiEnabled(true);
-          this.populateTtsVoices();
-          this.showToast(t('ttsOpenAiEnabledToast'));
-        } else {
-          this.tts.setOpenAiEnabled(false);
-          this.populateTtsVoices();
-          this.showToast(t('ttsOpenAiDisabledToast'));
-        }
-      })();
     });
     document.querySelectorAll<HTMLButtonElement>('[data-tts-rate]').forEach((btn) => {
       btn.addEventListener('click', () => {
@@ -876,6 +875,8 @@ class FolioApp {
           this.syncDriveUi();
 
           if (status === 'ok') {
+            this.proAccess.setOwnerVerified(true);
+            this.syncProUi();
             this.showToast(t('aiOwnerUnlockedToast'));
             this.aiKeyBox.hidden = true;
             if (this.aiCurrentPassage) {
@@ -1205,6 +1206,49 @@ class FolioApp {
       this.driveModal.hidden = true;
       this.driveBackdrop.hidden = true;
     };
+    // Folio Pro modal & plan triggers
+    const closeProModal = () => {
+      this.proModal.hidden = true;
+      this.proBackdrop.hidden = true;
+    };
+    this.btnProPlanOpen.addEventListener('click', () => {
+      this.appearance.close();
+      this.openProModal();
+    });
+    document.getElementById('btn-pro-close')!.addEventListener('click', closeProModal);
+    this.proBackdrop.addEventListener('click', closeProModal);
+    document.getElementById('btn-pro-subscribe')!.addEventListener('click', () => {
+      void (async () => {
+        const res = await this.proAccess.purchaseMonthly();
+        if (res === 'purchased') {
+          this.syncProUi();
+          closeProModal();
+          this.showToast(t('proUnlockedToast'));
+        } else if (res === 'unavailable') {
+          this.showToast(t('proPlayStoreSoonToast'));
+        }
+      })();
+    });
+    document.getElementById('btn-pro-restore')!.addEventListener('click', () => {
+      void (async () => {
+        const status = await this.proAccess.restorePurchases(
+          this.driveSync.getAccessToken() || undefined
+        );
+        this.syncProUi();
+        if (status === 'pro') {
+          closeProModal();
+          this.showToast(t('proUnlockedToast'));
+        } else {
+          this.showToast(t('proNoPurchaseToast'));
+        }
+      })();
+    });
+    this.btnProToggleSim.addEventListener('click', () => {
+      this.proAccess.setSimulateFree(!this.proAccess.isSimulatingFree);
+      this.syncProUi();
+      closeProModal();
+    });
+
     this.btnDriveSync.addEventListener('click', openDriveModal);
     document.getElementById('btn-drive-close')!.addEventListener('click', closeDriveModal);
     this.driveBackdrop.addEventListener('click', closeDriveModal);
@@ -1227,7 +1271,12 @@ class FolioApp {
         await this.driveSync.connect();
         const googleToken = this.driveSync.getAccessToken();
         if (googleToken) {
-          void activateOwnerSession(googleToken);
+          void activateOwnerSession(googleToken).then((status) => {
+            if (status === 'ok') {
+              this.proAccess.setOwnerVerified(true);
+              this.syncProUi();
+            }
+          });
         }
         this.syncDriveUi();
         await this.runFullDriveSync();
@@ -1245,6 +1294,8 @@ class FolioApp {
     this.btnDriveDisconnect.addEventListener('click', () => {
       this.driveSync.disconnect();
       void clearOwnerSession();
+      this.proAccess.setOwnerVerified(false);
+      this.syncProUi();
       this.syncDriveUi();
       closeDriveModal();
     });
@@ -1332,7 +1383,14 @@ class FolioApp {
     const ok = await this.driveSync.trySilentConnect();
     if (ok) {
       const token = this.driveSync.getAccessToken();
-      if (token) void activateOwnerSession(token);
+      if (token) {
+        void activateOwnerSession(token).then((status) => {
+          if (status === 'ok') {
+            this.proAccess.setOwnerVerified(true);
+            this.syncProUi();
+          }
+        });
+      }
       this.syncDriveUi();
       await this.runFullDriveSync(true);
       return;
@@ -2532,7 +2590,67 @@ class FolioApp {
     return this.signer;
   }
 
+  private requirePro(feature: ProFeature): boolean {
+    if (this.proAccess.isPro) return true;
+    this.openProModal(feature);
+    return false;
+  }
+
+  private openProModal(feature?: ProFeature): void {
+    const reasonKey =
+      feature === 'tts'
+        ? 'proReasonTts'
+        : feature === 'ai'
+          ? 'proReasonAi'
+          : feature === 'share'
+            ? 'proReasonShare'
+            : 'proReasonGeneral';
+    this.proModalReason.textContent = t(reasonKey);
+    this.proBackdrop.hidden = false;
+    this.proModal.hidden = false;
+  }
+
+  private syncProUi(): void {
+    const isPro = this.proAccess.isPro;
+    const lockedIds = [
+      'btn-tts-toggle',
+      'btn-ai-explain',
+      'btn-sheet-ai-explain',
+      'btn-sheet-ai-recap',
+      'btn-share-active-book',
+      'btn-sel-explain',
+      'btn-hl-action-explain',
+      'tts-section'
+    ];
+    for (const id of lockedIds) {
+      document.getElementById(id)?.classList.toggle('is-pro-locked', !isPro);
+    }
+
+    this.aiKeySettingsSection.hidden = !isPro;
+
+    if (this.proAccess.source === 'owner') {
+      this.proPlanStatus.textContent = t('proPlanOwnerStatus');
+      this.btnProPlanOpen.textContent = t('proPlanManageBtn');
+    } else if (isPro) {
+      this.proPlanStatus.textContent = t('proPlanActiveStatus');
+      this.btnProPlanOpen.textContent = t('proPlanManageBtn');
+    } else {
+      this.proPlanStatus.textContent = t('proPlanFreeStatus');
+      this.btnProPlanOpen.textContent = t('proPlanUpgradeBtn');
+    }
+
+    if (this.proAccess.isOwner) {
+      this.btnProToggleSim.hidden = false;
+      this.btnProToggleSim.textContent = this.proAccess.isSimulatingFree
+        ? t('proSimBackBtn')
+        : t('proSimFreeBtn');
+    } else {
+      this.btnProToggleSim.hidden = true;
+    }
+  }
+
   private async openAiRecap(): Promise<void> {
+    if (!this.requirePro('ai')) return;
     if (!this.activeBookId) return;
     this.showToast(t('aiRecapLoading'));
     const passage = await this.reader.getSurroundingTextForRecap(5200);
@@ -2954,10 +3072,6 @@ class FolioApp {
       this.ttsVoiceSelect.appendChild(group);
     };
 
-    if (this.tts.isOpenAiEnabled) {
-      appendGroup(t('ttsGroupOpenAi'), OPENAI_NEURAL_VOICES, false);
-    }
-
     appendGroup(t('ttsGroupNeural'), EDGE_NEURAL_VOICES, false);
 
     const browserVoices = this.tts.listBrowserVoices(locale).slice(0, 20);
@@ -3021,6 +3135,7 @@ class FolioApp {
   }
 
   private async openAiExplainForSelectionOrPage(preferSelection: boolean): Promise<void> {
+    if (!this.requirePro('ai')) return;
     if (
       this.activeBookFormat !== 'pdf' &&
       this.activeBookFormat !== 'word' &&
@@ -3057,6 +3172,7 @@ class FolioApp {
   }
 
   private async openAiExplainPanel(passage: string, forceExplain = true): Promise<void> {
+    if (!this.requirePro('ai')) return;
     this.voiceInput.abort();
     this.resetAiMicUi();
     this.aiQuestionWasDictated = false;
@@ -3210,12 +3326,7 @@ class FolioApp {
     this.sheetAiKeyStatus.textContent = key ? t('aiKeyStatusSaved') : t('aiKeyStatusEmpty');
     this.sheetAiKeyStatus.classList.toggle('is-saved', Boolean(key));
     this.btnSheetAiKeyClear.hidden = !key;
-
-    const isOpenAiKey = Boolean(key) && !key.startsWith('sk-or-');
-    if (!isOpenAiKey && this.tts.isOpenAiEnabled) {
-      this.tts.setOpenAiEnabled(false);
-    }
-    this.toggleOpenAiTts.checked = isOpenAiKey && this.tts.isOpenAiEnabled;
+    this.tts.setOpenAiEnabled(false);
     this.populateTtsVoices();
   }
 

@@ -1,4 +1,4 @@
-name: Build Android APK
+name: Build Android APK & Play Store AAB
 
 on:
   workflow_dispatch:
@@ -31,15 +31,16 @@ jobs:
           fi
           printf '%s' "$KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > android/app/keystore.p12
 
-      - name: Build signed release APK
+      - name: Build signed release APK and Play Store AAB
         env:
           FOLIO_APP_HOST: ${{ secrets.FOLIO_APP_HOST }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          gradle -p android assembleRelease --no-daemon
+          gradle -p android assembleRelease bundleRelease --no-daemon
           cp android/app/build/outputs/apk/release/app-release.apk Folio-Android.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab Folio-PlayStore.aab
 
       - name: Verify APK signature
         run: |
@@ -51,4 +52,11 @@ jobs:
         with:
           name: Folio-Android-APK
           path: Folio-Android.apk
+          retention-days: 30
+
+      - name: Upload Play Store AAB artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Folio-PlayStore-AAB
+          path: Folio-PlayStore.aab
           retention-days: 30

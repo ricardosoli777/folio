@@ -849,7 +849,7 @@
           </label>
         </div>
 
-        <div class="appearance-section" id="ai-key-settings-section">
+        <div class="appearance-section" id="ai-key-settings-section" hidden>
           <div class="label-row">
             <span class="section-label" data-i18n="aiKeySectionLabel">Assistente IA (OpenRouter / OpenAI)</span>
             <span class="ai-key-status-badge" id="sheet-ai-key-status">Nenhuma chave salva ainda</span>
@@ -872,13 +872,18 @@
           <button type="button" class="text-btn ai-key-clear-btn" id="btn-sheet-ai-key-clear" data-i18n="aiKeyClearBtn" hidden>
             Remover
           </button>
-          <label class="toggle-row openai-tts-toggle-row" id="row-openai-tts">
-            <span data-i18n="ttsOpenAiToggleLabel">Usar voz neural da OpenAI (TTS)</span>
-            <input type="checkbox" id="toggle-openai-tts" />
-          </label>
-          <p class="translate-hint openai-tts-hint" data-i18n="ttsOpenAiToggleHint">
-            Desligado: usa gratuitamente a voz neural integrada (Edge TTS).
-          </p>
+        </div>
+
+        <div class="appearance-section pro-plan-card" id="pro-plan-section">
+          <div class="pro-plan-row">
+            <div class="pro-plan-info">
+              <span class="section-label" data-i18n="proPlanSectionLabel">Seu Plano</span>
+              <strong id="pro-plan-status" data-i18n="proPlanFreeStatus">Modo Grátis (Leitura + Marca-texto)</strong>
+            </div>
+            <button type="button" class="cta-btn small" id="btn-pro-plan-open" data-i18n="proPlanUpgradeBtn">
+              Desbloquear Folio Pro
+            </button>
+          </div>
         </div>
 
         <div class="appearance-footer">
@@ -889,9 +894,14 @@
               <button type="button" class="lang-opt" data-lang="en">EN</button>
             </div>
           </div>
-          <button type="button" class="text-btn" id="btn-reset-appearance" data-i18n="resetAppearance">
-            Restaurar padrão Papel Pólen
-          </button>
+          <div class="footer-links-col">
+            <button type="button" class="text-btn" id="btn-reset-appearance" data-i18n="resetAppearance">
+              Restaurar padrão Papel Pólen
+            </button>
+            <a class="text-btn privacy-link" href="./privacy.html" target="_blank" rel="noopener noreferrer" data-i18n="privacyPolicyLink">
+              Política de Privacidade
+            </a>
+          </div>
         </div>
       </section>
 
@@ -936,6 +946,63 @@
             Desconectar
           </button>
         </div>
+      </section>
+
+      <!-- Folio Pro Upgrade Modal -->
+      <div class="modal-backdrop" id="pro-backdrop" hidden></div>
+      <section class="install-modal pro-modal" id="pro-modal" role="dialog" aria-modal="true" hidden>
+        <div class="install-modal-header">
+          <div class="pro-modal-title-wrap">
+            <h3 data-i18n="proModalTitle">Folio Pro</h3>
+            <span class="pro-price-pill" data-i18n="proModalPrice">R$ 9,90 / mês</span>
+          </div>
+          <button type="button" class="icon-btn small" id="btn-pro-close" data-i18n-aria="closeLabel">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+
+        <p class="pro-reason-banner" id="pro-modal-reason" data-i18n="proReasonGeneral">
+          Use o modo leitura e o marca-texto grátis para sempre, ou desbloqueie todos os recursos com o Folio Pro.
+        </p>
+
+        <div class="pro-compare-grid">
+          <div class="pro-tier-box">
+            <strong data-i18n="proFreeGroupTitle">Grátis para sempre</strong>
+            <ul>
+              <li data-i18n="proFreeItem1">Leitura ilimitada offline (PDF, EPUB, Word, Excel, NF-e)</li>
+              <li data-i18n="proFreeItem2">6 temas de papel de livro, fontes, zoom e modo livro</li>
+              <li data-i18n="proFreeItem3">Marca-texto com 4 cores, notas e pastas</li>
+            </ul>
+          </div>
+          <div class="pro-tier-box is-pro">
+            <strong data-i18n="proPaidGroupTitle">Exclusivo no Folio Pro</strong>
+            <ul>
+              <li data-i18n="proPaidItem1">Narração em áudio neural (Edge TTS), bilíngue e tela bloqueada</li>
+              <li data-i18n="proPaidItem2">Assistente de estudo com IA, microfone e histórico por livro</li>
+              <li data-i18n="proPaidItem3">Compartilhar livros com link direto pelo Google Drive</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="pro-modal-actions">
+          <button type="button" class="cta-btn" id="btn-pro-subscribe" data-i18n="proSubscribeBtn">
+            Assinar Folio Pro — R$ 9,90/mês
+          </button>
+          <button type="button" class="secondary-btn" id="btn-pro-restore" data-i18n="proRestoreBtn">
+            Restaurar compra
+          </button>
+          <button type="button" class="text-btn pro-sim-btn" id="btn-pro-toggle-sim" hidden>
+            Simular Modo Grátis (teste)
+          </button>
+        </div>
+
+        <p class="pro-footer-note">
+          <span data-i18n="proFooterNote">Cobrança segura via Google Play. Cancele quando quiser.</span>
+          ·
+          <a href="./privacy.html" target="_blank" rel="noopener noreferrer" data-i18n="privacyPolicyLink">Política de Privacidade</a>
+        </p>
       </section>
 
       <!-- Offline Install Modal -->

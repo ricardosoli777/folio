@@ -61,6 +61,19 @@
       ]
     },
     {
+      "source": "/privacy.html",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/html; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/assets/(.*)",
       "headers": [
         {
@@ -72,7 +85,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|\\.well-known/|sw\\.js|manifest\\.webmanifest|icon).*)",
+      "source": "/((?!api/|assets/|\\.well-known/|sw\\.js|manifest\\.webmanifest|privacy\\.html|icon).*)",
       "destination": "/index.html"
     }
   ]

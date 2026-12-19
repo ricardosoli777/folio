@@ -4592,3 +4592,200 @@ html[data-dark='true'] .pdf-hl-rect {
   cursor: crosshair;
   touch-action: none;
 }
+
+/* ---------- Folio Pro Badges, Plan Card & Upgrade Modal ---------- */
+.icon-btn.is-pro-locked,
+.sheet-action-card.is-pro-locked,
+.sel-tb-btn.is-pro-locked {
+  position: relative;
+}
+
+.icon-btn.is-pro-locked::after,
+.sheet-action-card.is-pro-locked::after {
+  content: 'PRO';
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-text);
+  font-size: 7.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
+
+.sheet-action-card.is-pro-locked::after {
+  top: 5px;
+  right: 5px;
+  font-size: 8px;
+  padding: 1px 5px;
+}
+
+.sel-tb-btn.is-pro-locked::after {
+  content: ' PRO';
+  font-size: 9px;
+  font-weight: 800;
+  opacity: 0.9;
+}
+
+#tts-section.is-pro-locked {
+  position: relative;
+  cursor: pointer;
+}
+
+#tts-section.is-pro-locked .tts-voice-row,
+#tts-section.is-pro-locked .tts-speed-row,
+#tts-section.is-pro-locked .tts-bilingual-block,
+#tts-section.is-pro-locked .tts-sleep-block {
+  opacity: 0.52;
+  pointer-events: none;
+}
+
+#tts-section.is-pro-locked .section-label::after {
+  content: ' · PRO';
+  color: var(--accent);
+  font-weight: 800;
+}
+
+.pro-plan-card {
+  padding: 11px 12px;
+  border-radius: 13px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--ui-border));
+  background: color-mix(in srgb, var(--accent) 7%, var(--ui-surface));
+}
+
+.pro-plan-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.pro-plan-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pro-plan-info strong {
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.footer-links-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+}
+
+.privacy-link {
+  font-size: 11.5px;
+  color: var(--ui-muted);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.pro-modal {
+  max-width: 460px;
+}
+
+.pro-modal-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.pro-price-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.pro-reason-banner {
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, var(--ui-surface));
+  border: 1px solid color-mix(in srgb, var(--accent) 26%, var(--ui-border));
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--ui-text);
+}
+
+.pro-compare-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.pro-tier-box {
+  padding: 12px 13px;
+  border-radius: 12px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+}
+
+.pro-tier-box.is-pro {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--ui-border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--ui-surface));
+}
+
+.pro-tier-box strong {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ui-muted);
+}
+
+.pro-tier-box.is-pro strong {
+  color: var(--accent);
+}
+
+.pro-tier-box ul {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.pro-tier-box li {
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.pro-modal-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.pro-sim-btn {
+  margin-top: 2px;
+  align-self: center;
+  font-size: 12px;
+  color: var(--ui-muted);
+}
+
+.pro-footer-note {
+  margin: 12px 0 0;
+  text-align: center;
+  font-size: 11.5px;
+  color: var(--ui-muted);
+}
+
+.pro-footer-note a {
+  color: var(--accent);
+}
