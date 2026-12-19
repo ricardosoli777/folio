@@ -166,11 +166,15 @@ Your API key is saved **locally inside your browser's IndexedDB** and is sent on
   - **PDF Page Crop Tool (`Crop`)**: select any area of a PDF page and copy or save it as PNG or cropped PDF.
 - **Library Folders / Collections (Mirrored to Google Drive)**
   - Organize books, study notes, and work documents into custom folders that automatically mirror as real subfolders inside `Folio/` on your Google Drive.
-- **Built-in Free Neural Read Aloud (Edge TTS) + Bilingual Audio + Sleep Timer**
-  - Integrated neural voices (`pt-BR` and `en-US`) out of the box without any API key, plus **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
+- **Downloadable Offline Neural Read Aloud (Piper WASM) + Bilingual Audio + Sleep Timer**
+  - **100% offline downloadable neural voices** stored directly on the user's device via OPFS (`@diffusionstudio/vits-web` — *Faber* & *Edresson* in `pt-BR`, *Hannah* & *Lessac* in `en-US`), plus shared neural voices (Edge TTS) and optional **BYO OpenAI Neural TTS** with a built-in step-by-step API key guide bubble.
+  - **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
   - **Clean speech sanitization** automatically skips decorative symbols, asterisks, dashes, bullets, and repeated dots while preserving `@` (emails), `©` (copyright), hyphenated words, numbers, and dates — across both book narration and AI Study Assistant voice replies.
   - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
   - **Sleep Timer** (`10m`, `15m`, `30m`, `45m`) with smooth 4-second fade-out, plus immediate stop on app close or book switch.
+- **Folio Free vs. Folio Pro (One-Time Lifetime Unlock)**
+  - **Free forever:** unlimited offline reading (PDF, EPUB, Word, Excel, XML), 6 book-paper themes, 4 fonts, zoom, 4-color highlighter, notes, folders, and Google Drive sync.
+  - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** unlocks offline neural voices, bilingual audio, AI Study Assistant (with user's own OpenAI/OpenRouter key & step-by-step setup guide), voice microphone, per-book AI chat history, and Google Drive share links.
 - **AI Reading Companion (OpenAI / OpenRouter) + NotebookLM-Style Recap**
   - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, **persistent per-book chat history** saved in IndexedDB, and **continuous Voice Microphone** dictation.
   - Each user stores their own OpenAI (`sk-...`) or OpenRouter (`sk-or-...`) API key locally in IndexedDB.
@@ -198,14 +202,15 @@ Each user can connect their own **Google Drive** (inside a private `Folio/` fold
 
 ---
 
-## Optional Native Android APK (Default Document Reader)
+## Optional Native Android APK & Play Store AAB (Default Document Reader)
 
-Installing the PWA covers almost everything on Android, while the optional native Android wrapper in `android/` lets **Folio** appear directly in Android's **Open with / Always** default reader menu for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv`:
+Installing the PWA covers almost everything on Android, while the optional native Android wrapper in `android/` (`targetSdk 36`) lets **Folio** appear directly in Android's **Open with / Always** default reader menu for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv`:
 
-- **`MainActivity`** launches your Folio deployment in full-screen Chrome **Trusted Web Activity (TWA)** (preserving Google Drive OAuth, Media Session, and automatic Vercel updates).
+- **`MainActivity`** launches your Folio deployment in full-screen Chrome **Trusted Web Activity (TWA)** (preserving Google Drive OAuth, Media Session, Play Billing Digital Goods API, and automatic Vercel updates).
 - **`QuickReaderActivity`** opens tapped/shared local files directly in a dedicated warm-paper second screen using pull-based chunked loading (`FolioNativeReader`) and Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`).
+- **Privacy Policy:** bilingual Google Play-compliant policy hosted at `/privacy.html` (`public/privacy.html`).
 
-To build your own signed APK on GitHub Actions, run the **Build Android APK** workflow (`.github/workflows/build-android-apk.yml`) with these repository secrets:
+To build your own signed APK **and** Play Store `.aab` bundle on GitHub Actions, run the **Build Android APK & Play Store AAB** workflow (`.github/workflows/build-android-apk.yml`) with these repository secrets:
 - `FOLIO_APP_HOST` *(your Vercel domain without `https://`)*
 - `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
@@ -250,6 +255,7 @@ folio/
 │   ├── icon-192.png             # PWA icon (192x192)
 │   ├── icon-512.png             # PWA icon (512x512)
 │   ├── manifest.webmanifest     # PWA manifest + file_handlers + share_target
+│   ├── privacy.html             # Bilingual Privacy Policy (Google Play compliant)
 │   └── sw.js                    # Dev Service Worker stub (production sw.js generated by Vite)
 ├── src/
 │   ├── docEngines/
@@ -270,9 +276,11 @@ folio/
 │   ├── aiExplain.ts             # AI explanation / recap client + IndexedDB API key storage
 │   ├── driveSync.ts             # Google Drive API v3 auto-sync (subfolders + metadata + refresh token)
 │   ├── i18n.ts                  # English (en) & Brazilian Portuguese (pt-BR) dictionaries
+│   ├── localNeuralTts.ts        # Lazy-loaded Piper WASM/OPFS offline neural voices
 │   ├── main.ts                  # Application shell, library folders, Save As & Android bridge
 │   ├── pdfBuilder.ts            # Multi-page PDF builder for translated books
 │   ├── pdfEngine.ts             # pdf.js wrapper + text extraction & cover thumbnails
+│   ├── proAccess.ts             # Folio Free vs. Pro entitlement & Google Play Billing wrapper
 │   ├── samplePdf.ts             # Offline sample PDF helper
 │   ├── storage.ts               # IndexedDB (folio-reader-db), folders, highlights & signature KV
 │   ├── themes.ts                # 6 book-paper themes & 4 bundled fonts

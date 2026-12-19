@@ -166,11 +166,15 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** (também libera a op�
   - **Recortar página (Crop):** selecione qualquer região do PDF e copie ou salve como PNG ou PDF recortado.
 - **Pastas / Coleções na Biblioteca (Subpastas Reais no Drive)**
   - Organize livros, estudos e documentos em pastas que viram **subpastas reais dentro de `Folio/`** no seu Google Drive e sincronizam entre PC e celular.
-- **Narração em Áudio Gratuita (Edge TTS) + Bilíngue + Timer de Dormir**
-  - Vozes neurais integradas (`pt-BR` e `en-US`) sem precisar de chave de API, além de **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
+- **Narração em Áudio Neural Offline (Piper WASM) + Bilíngue + Timer de Dormir**
+  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — *Faber* e *Edresson* em `pt-BR`, *Hannah* e *Lessac* em `en-US`), além de vozes neurais compartilhadas (Edge TTS) e opção de **API Key própria da OpenAI** com guia passo a passo integrado.
+  - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
   - **Filtro inteligente de fala** ignora símbolos decorativos, asteriscos, traços soltos, marcadores e pontilhados repetidos, mantendo `@` (e-mails), `©` (copyright), palavras com hífen, números e datas — tanto na narração do livro quanto no assistente de estudo.
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
   - **Timer de dormir** (`10m`, `15m`, `30m`, `45m`) com redução suave de volume nos últimos 4 segundos e parada imediata ao fechar o app ou trocar de livro.
+- **Folio Grátis vs. Folio Pro (Pagamento Único Vitalício)**
+  - **Grátis para sempre:** leitura ilimitada offline (PDF, EPUB, Word, Excel, NF-e), 6 temas de papel, 4 fontes, zoom, marca-texto com 4 cores, notas, pastas e sincronização com o Google Drive.
+  - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** desbloqueia vozes neurais offline, modo bilíngue, assistente de estudo com IA (com a própria chave OpenAI/OpenRouter e guia passo a passo), microfone, histórico por livro e links de compartilhamento no Google Drive.
 - **Assistente IA (OpenAI / OpenRouter) + "Relembrar onde parei" + Histórico por Livro**
   - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), **histórico de conversa salvo por livro** no IndexedDB e **microfone**.
   - Cada usuário salva a própria chave OpenAI (`sk-...`) ou OpenRouter (`sk-or-...`) localmente no IndexedDB.
@@ -198,14 +202,15 @@ Cada usuário conecta a própria conta Google para salvar livros, pastas e grifo
 
 ---
 
-## APK Nativo Android Opcional (Leitor Padrão de PDF)
+## APK Nativo Android & AAB para Google Play (Leitor Padrão de PDF)
 
-No Android, o PWA cobre quase tudo, mas o wrapper nativo opcional em `android/` permite que o **Folio** apareça diretamente na lista **"Abrir com / Sempre"** do sistema para `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv`:
+No Android, o PWA cobre quase tudo, mas o wrapper nativo opcional em `android/` (`targetSdk 36`) permite que o **Folio** apareça diretamente na lista **"Abrir com / Sempre"** do sistema para `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv`:
 
-- **`MainActivity`** abre a biblioteca principal via Chrome **Trusted Web Activity (TWA)** em tela cheia (mantendo login do Google Drive, Media Session e atualizações automáticas da Vercel).
+- **`MainActivity`** abre a biblioteca principal via Chrome **Trusted Web Activity (TWA)** em tela cheia (mantendo login do Google Drive, Media Session, Google Play Billing e atualizações automáticas da Vercel).
 - **`QuickReaderActivity`** abre qualquer arquivo tocado ou compartilhado direto em uma **segunda tela dedicada**, lendo o arquivo em blocos (`FolioNativeReader`) e usando o seletor nativo **Salvar como** do Android (`ACTION_CREATE_DOCUMENT`).
+- **Política de Privacidade:** página bilíngue pronta para a Play Store em `/privacy.html` (`public/privacy.html`).
 
-Para compilar o seu próprio APK assinado pelo GitHub Actions, execute o workflow **Build Android APK** (`.github/workflows/build-android-apk.yml`) configurando os Secrets:
+Para compilar o seu próprio APK assinado **e** o pacote `.aab` da Google Play pelo GitHub Actions, execute o workflow **Build Android APK & Play Store AAB** (`.github/workflows/build-android-apk.yml`) configurando os Secrets:
 - `FOLIO_APP_HOST` *(seu domínio da Vercel sem `https://`)*
 - `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
@@ -250,6 +255,7 @@ folio/
 │   ├── icon-192.png             # Ícone PWA (192x192)
 │   ├── icon-512.png             # Ícone PWA (512x512)
 │   ├── manifest.webmanifest     # Manifesto PWA + file_handlers + share_target
+│   ├── privacy.html             # Política de Privacidade bilíngue (Google Play)
 │   └── sw.js                    # Stub de Service Worker em dev (produção gerada pelo Vite)
 ├── src/
 │   ├── docEngines/
@@ -270,9 +276,11 @@ folio/
 │   ├── aiExplain.ts             # Cliente da IA/recap + chave local no IndexedDB
 │   ├── driveSync.ts             # Auto-sync Google Drive v3 (subpastas + metadados + refresh token)
 │   ├── i18n.ts                  # Dicionários Português (pt-BR) e Inglês (en)
+│   ├── localNeuralTts.ts        # Vozes neurais offline sob demanda (Piper WASM/OPFS)
 │   ├── main.ts                  # Biblioteca, pastas, Salvar como e ponte Android
 │   ├── pdfBuilder.ts            # Construtor de PDF traduzido multi-página
 │   ├── pdfEngine.ts             # Wrapper pdf.js + extração de texto e capas
+│   ├── proAccess.ts             # Controle Folio Grátis vs. Pro e Google Play Billing
 │   ├── samplePdf.ts             # Auxiliar de PDF de exemplo
 │   ├── storage.ts               # IndexedDB (folio-reader-db), pastas, grifos e assinatura
 │   ├── themes.ts                # 6 temas de papel e 4 fontes offline
