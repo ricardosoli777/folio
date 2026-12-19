@@ -344,6 +344,12 @@ export class ReaderController {
     return el.scrollWidth > el.clientWidth + 4 || el.scrollHeight > el.clientHeight + 4;
   }
 
+  private isHorizontallyOverflowingZoom(): boolean {
+    const el = this.activeZoomScrollEl;
+    if (!el || !el.isConnected) return false;
+    return this.zoomMode === 'custom' && el.scrollWidth > el.clientWidth + 4;
+  }
+
   resetZoom(): void {
     if (this.numPages === 0 || this.docKind !== 'pdf') return;
     this.zoomMode = 'fit-page';
@@ -892,8 +898,8 @@ export class ReaderController {
       const dims = await this.engine.getPageDimensions(pageNum);
       if (gen !== this.renderGeneration || abortController.signal.aborted) return;
 
-      const stageW = Math.max(220, (stage.clientWidth || window.innerWidth) - 24);
-      const stageH = Math.max(200, (stage.clientHeight || window.innerHeight) - 24);
+      const stageW = Math.max(220, (stage.clientWidth || window.innerWidth) - 36);
+      const stageH = Math.max(200, (stage.clientHeight || window.innerHeight) - 44);
       const wScale = stageW / dims.width;
       const hScale = stageH / dims.height;
       const fitScale = Math.max(0.28, Math.min(wScale, hScale, 2.2));
@@ -1302,6 +1308,7 @@ export class ReaderController {
 
     let downX = 0;
     let downY = 0;
+    let downPointerType = '';
     let panningEl: HTMLElement | null = null;
     let panStartX = 0;
     let panStartY = 0;
@@ -1312,10 +1319,12 @@ export class ReaderController {
     this.scrollEl.addEventListener('pointerdown', (e) => {
       downX = e.clientX;
       downY = e.clientY;
+      downPointerType = e.pointerType;
       panMoved = false;
       if (
         e.pointerType === 'mouse' &&
         e.button === 0 &&
+        this.zoomMode === 'custom' &&
         this.isOverflowingZoom() &&
         this.activeZoomScrollEl &&
         this.activeZoomScrollEl !== this.scrollEl
@@ -1353,10 +1362,15 @@ export class ReaderController {
     window.addEventListener('pointercancel', endPan);
 
     this.scrollEl.addEventListener('click', (e) => {
-      if (this.numPages === 0 || this.isPinching || panMoved) return;
+      if (this.numPages === 0 || this.isPinching) return;
+      if (panMoved) {
+        panMoved = false;
+        return;
+      }
       const target = e.target as HTMLElement;
       if (target.closest('button, a, input')) return;
-      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 8) return;
+      const maxMove = downPointerType === 'touch' ? 16 : 10;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > maxMove) return;
 
       const sel = window.getSelection();
       if (sel && sel.toString().trim().length > 0) return;
@@ -1369,7 +1383,7 @@ export class ReaderController {
 
       if (this.docKind === 'pdf' && settings.readingEngine === 'pdf') {
         const now = Date.now();
-        if (e.pointerType === 'touch' && now - this.lastTapTime < 280) {
+        if (downPointerType === 'touch' && now - this.lastTapTime < 280) {
           this.lastTapTime = 0;
           if (this.zoomMode === 'custom') {
             this.zoomMode = 'fit-page';
@@ -1383,7 +1397,7 @@ export class ReaderController {
         this.lastTapTime = now;
       }
 
-      if (isPaginated && !this.isOverflowingZoom()) {
+      if (isPaginated) {
         const rect = this.scrollEl.getBoundingClientRect();
         const relX = (e.clientX - rect.left) / Math.max(1, rect.width);
         if (relX <= 0.3) {
@@ -1467,9 +1481,10 @@ export class ReaderController {
           const dy = e.changedTouches[0].clientY - swipeStartY;
           const settings = this.getSettings();
           const allowSwipe =
-            this.docKind === 'word' ||
-            settings.readingEngine === 'reflow' ||
-            this.effectivePdfViewMode() !== 'scroll';
+            (this.docKind === 'word' ||
+              settings.readingEngine === 'reflow' ||
+              this.effectivePdfViewMode() !== 'scroll') &&
+            !this.isHorizontallyOverflowingZoom();
           if (allowSwipe && Math.abs(dx) > 48 && Math.abs(dx) > Math.abs(dy) * 1.25) {
             const sel = window.getSelection();
             if (!sel || sel.toString().length === 0) {
