@@ -3340,7 +3340,7 @@ class FolioApp {
       const hadController = Boolean(navigator.serviceWorker.controller);
       let reloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (hadController && !reloading) {
+        if (hadController && !reloading && !this.isNativeAndroidReader) {
           reloading = true;
           window.location.reload();
         }

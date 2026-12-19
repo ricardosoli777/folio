@@ -112,17 +112,22 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
-        .then((res) => {
-          if (res && res.ok) {
-            const clone = res.clone();
-            caches.open(CACHE_NAME).then((c) => c.put('./index.html', clone));
-          }
-          return res;
-        })
-        .catch(() =>
-          caches.match('./index.html').then((cached) => cached || caches.match('./'))
-        )
+      caches.open(CACHE_NAME).then((cache) =>
+        cache
+          .match('./index.html')
+          .then((cached) => cached || cache.match('./'))
+          .then((cached) => {
+            if (cached) return cached;
+            return fetch(request)
+              .then((res) => {
+                if (res && res.ok) {
+                  cache.put('./index.html', res.clone());
+                }
+                return res;
+              })
+              .catch(() => caches.match('./index.html').then((c) => c || caches.match('./')));
+          })
+      )
     );
     return;
   }

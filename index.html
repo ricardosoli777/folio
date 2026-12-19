@@ -17,6 +17,37 @@
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon-192.png" />
     <link rel="manifest" href="./manifest.webmanifest" />
+    <style>
+      html,
+      body {
+        margin: 0;
+        background: #ebe2cf;
+        color: #2c251e;
+      }
+    </style>
+    <script>
+      (function () {
+        try {
+          var raw = localStorage.getItem('folio.settings.v2');
+          if (!raw) return;
+          var s = JSON.parse(raw);
+          var themes = {
+            polen: ['#EBE2CF', '#E7DEC9'],
+            eink: ['#E6E4DC', '#E2E0D7'],
+            sepia: ['#E4D3B3', '#DFCCA9'],
+            marfim: ['#EFEBE0', '#ECE7DB'],
+            noturno: ['#131210', '#181614'],
+            original: ['#F6F4EF', '#F3F1EC']
+          };
+          var pair = s && themes[s.theme];
+          if (pair) {
+            document.documentElement.style.background = pair[0];
+            var meta = document.getElementById('meta-theme-color');
+            if (meta) meta.setAttribute('content', pair[1]);
+          }
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body>
     <div id="app" class="app-shell">
