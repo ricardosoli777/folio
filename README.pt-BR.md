@@ -131,7 +131,7 @@ Assim que o deploy terminar, a **Vercel disponibiliza a sua URL** (ex.: `https:/
 O Folio traz um assistente integrado para explicar trechos, simplificar textos, resumir capítulos e conversar por texto ou microfone sobre o livro, além da narração **Gemini Neural**. Tudo usa **uma única chave gratuita do Google Gemini**, criada com a sua própria conta Google:
 
 1. Abra o **[Google AI Studio → API keys](https://aistudio.google.com/apikey)** e entre com a sua conta Google.
-2. Clique em **Criar chave de API** → **Criar chave em novo projeto** (não precisa de cartão) e copie a chave (começa com `AIza...`).
+2. Clique em **Criar chave de API** → **Criar chave em novo projeto** (não precisa de cartão) e copie a chave gerada.
 3. No **Folio**, abra **Papel / Fonte (`Aa`)** (ou o painel **Explicar com IA** durante a leitura), cole a chave e clique em **Salvar chave**.
 4. Opcional: ative **Usar voz neural do Gemini (TTS)** para narrar com as vozes do Gemini.
 
@@ -176,7 +176,7 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
   - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** desbloqueia vozes neurais offline, modo bilíngue, assistente de estudo com IA (com a própria chave gratuita do Google Gemini e guia passo a passo), microfone, histórico por livro e links de compartilhamento no Google Drive.
 - **Assistente IA (Google Gemini) + "Relembrar onde parei" + Histórico por Livro**
   - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), **histórico de conversa salvo por livro** no IndexedDB e **microfone**.
-  - Cada usuário salva a própria chave do Google Gemini (`AIza...`) localmente no IndexedDB; as requisições vão direto do aparelho para o Google.
+  - Cada usuário salva a própria chave do Google AI Studio (Gemini) localmente no IndexedDB; as requisições vão direto do aparelho para o Google.
 - **Cards Compactos em Fonte & Papel + Carregamento Sob Demanda**
   - As ações dentro de **Fonte & Papel** aparecem em grade de cards com ícones (4 por linha no PC, 3 por linha no celular).
   - Módulos pesados (`Word`, `Excel`, `XML`, `EPUB`, `Crop`, `Assinar PDF` e `pdfBuilder`) são carregados sob demanda para abertura instantânea no celular.

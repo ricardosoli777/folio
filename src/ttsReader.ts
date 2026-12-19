@@ -102,14 +102,14 @@ export const EDGE_NEURAL_VOICES: readonly TtsVoiceOption[] = [
 ];
 
 export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
-  { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Achird', name: 'Achird · amigável (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Vindemiatrix', name: 'Vindemiatrix · suave (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Aoede', name: 'Aoede · leve (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Charon', name: 'Charon · informativo (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Kore', name: 'Kore · firme (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Gacrux', name: 'Gacrux · maduro (Gemini)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Puck', name: 'Puck · animado (Gemini)', lang: 'multi', provider: 'gemini' }
+  { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Achird', name: 'Achird · amigável (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Vindemiatrix', name: 'Vindemiatrix · suave (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Aoede', name: 'Aoede · leve (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Charon', name: 'Charon · informativo (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Kore', name: 'Kore · firme (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Gacrux', name: 'Gacrux · maduro (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
+  { voiceURI: 'gemini:Puck', name: 'Puck · animado (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' }
 ];
 
 class TtsApiError extends Error {

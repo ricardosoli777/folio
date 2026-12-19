@@ -52,7 +52,11 @@ export async function clearGeminiKey(): Promise<void> {
 }
 
 export function looksLikeGeminiKey(key: string): boolean {
-  return /^AIza[0-9A-Za-z_-]{20,}$/.test(key.trim());
+  const clean = key.trim();
+  if (clean.length < 16 || clean.length > 256) return false;
+  if (/\s/.test(clean)) return false;
+  if (/^sk-(?:proj-|or-v1-|[A-Za-z0-9]{20,})/.test(clean)) return false;
+  return /^[0-9A-Za-z._\-+/=]+$/.test(clean);
 }
 
 function throwForStatus(status: number, bodyText: string): never {

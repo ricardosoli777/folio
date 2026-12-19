@@ -131,7 +131,7 @@ Once Vercel finishes deploying, it gives you your own **URL** (e.g., `https://yo
 Folio includes an interactive AI Reading Companion (**Explain**, **Simplify**, **Summarize**, follow-up chat, and **Voice Microphone**) plus optional **Gemini Neural** narration. Both run on a single **free Google Gemini API key** that you create with your own Google account:
 
 1. Open **[Google AI Studio → API keys](https://aistudio.google.com/apikey)** and sign in with your Google account.
-2. Click **Create API key** → **Create key in new project** (no credit card required) and copy the key (it starts with `AIza...`).
+2. Click **Create API key** → **Create key in new project** (no credit card required) and copy the generated key.
 3. Inside **Folio**, open **Paper / Font (`Aa`)** (or tap the **Explain with AI** sparkles icon while reading), paste the key, and click **Save key**.
 4. Optional: turn on **Use Gemini Neural voice (TTS)** to narrate with Gemini voices.
 
@@ -176,7 +176,7 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
   - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** unlocks offline neural voices, bilingual audio, AI Study Assistant (with user's own free Google Gemini key & step-by-step setup guide), voice microphone, per-book AI chat history, and Google Drive share links.
 - **AI Reading Companion (Google Gemini) + NotebookLM-Style Recap**
   - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, **persistent per-book chat history** saved in IndexedDB, and **continuous Voice Microphone** dictation.
-  - Each user stores their own Google Gemini (`AIza...`) API key locally in IndexedDB; requests go straight from the device to Google.
+  - Each user stores their own Google AI Studio (Gemini) API key locally in IndexedDB; requests go straight from the device to Google.
 - **Compact Icon Cards Grid & Fast Lazy-Loaded Startup**
   - Quick actions inside **Font & Paper** are arranged in a responsive icon cards grid (4 per row on desktop, 3 per row on mobile).
   - Heavy engines (`Word`, `Excel`, `XML`, `EPUB`, `Crop`, `Sign PDF`, and `pdfBuilder`) load on demand for instant startup on mobile.
