@@ -940,9 +940,12 @@ class FolioApp {
         this.addHighlightForActiveBook(passage, 'yellow', note);
       }
     });
+    this.selectionExplainPill.addEventListener('pointerdown', (e) => {
+      e.preventDefault();
+    });
     document.getElementById('btn-sel-dict')!.addEventListener('click', (e) => {
       e.stopPropagation();
-      const passage = this.pendingSelectionText;
+      const passage = this.pendingSelectionText || window.getSelection()?.toString().trim() || '';
       this.hideSelectionExplainPill();
       this.openDictionaryModal(passage);
     });
@@ -3368,7 +3371,8 @@ class FolioApp {
       (this.activeBookFormat !== 'pdf' &&
         this.activeBookFormat !== 'word' &&
         this.activeBookFormat !== 'epub') ||
-      !this.aiPanel.hidden
+      !this.aiPanel.hidden ||
+      !this.dictModal.hidden
     ) {
       this.hideSelectionExplainPill();
       return;
