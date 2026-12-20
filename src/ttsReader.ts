@@ -1,10 +1,11 @@
 ﻿import { GeminiApiError, geminiSpeech } from './geminiApi';
 
 export type TtsState = 'idle' | 'loading' | 'playing' | 'paused';
-export type TtsProvider = 'local' | 'gemini' | 'browser';
+export type TtsProvider = 'edge' | 'gemini' | 'local';
 export type TtsBilingualMode = 'off' | 'en-to-pt' | 'pt-to-en';
 export type TtsNoticeCode =
   | 'fallback_offline'
+  | 'edge_failed'
   | 'local_failed'
   | 'gemini_key_invalid'
   | 'gemini_rate_limited'
@@ -81,6 +82,25 @@ function createSilentKeepAliveWavUrl(): string {
 }
 
 export const TTS_SPEED_OPTIONS = [0.85, 1.0, 1.25, 1.5, 1.75] as const;
+
+export const EDGE_NEURAL_VOICES: readonly TtsVoiceOption[] = [
+  { voiceURI: 'edge:pt-BR-FranciscaNeural', name: 'Francisca (PT-BR · Edge Neural)', lang: 'pt-BR', provider: 'edge' },
+  { voiceURI: 'edge:pt-BR-AntonioNeural', name: 'Antônio (PT-BR · Edge Neural)', lang: 'pt-BR', provider: 'edge' },
+  { voiceURI: 'edge:pt-BR-ThalitaMultilingualNeural', name: 'Thalita (PT-BR · Multilíngue Neural)', lang: 'pt-BR', provider: 'edge' },
+  { voiceURI: 'edge:en-US-AvaMultilingualNeural', name: 'Ava (EN-US · Edge Neural)', lang: 'en-US', provider: 'edge' },
+  { voiceURI: 'edge:en-US-BrianMultilingualNeural', name: 'Brian (EN-US · Edge Neural)', lang: 'en-US', provider: 'edge' },
+  { voiceURI: 'edge:es-MX-DaliaNeural', name: 'Dalia (ES-MX · Edge Neural)', lang: 'es-MX', provider: 'edge' },
+  { voiceURI: 'edge:es-ES-ElviraNeural', name: 'Elvira (ES-ES · Edge Neural)', lang: 'es-ES', provider: 'edge' },
+  { voiceURI: 'edge:fr-FR-DeniseNeural', name: 'Denise (FR-FR · Edge Neural)', lang: 'fr-FR', provider: 'edge' },
+  { voiceURI: 'edge:de-DE-KatjaNeural', name: 'Katja (DE-DE · Edge Neural)', lang: 'de-DE', provider: 'edge' },
+  { voiceURI: 'edge:it-IT-ElsaNeural', name: 'Elsa (IT-IT · Edge Neural)', lang: 'it-IT', provider: 'edge' }
+];
+
+export function getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
+  return (preferredLangPrefix || '').toLowerCase().startsWith('en')
+    ? 'edge:en-US-AvaMultilingualNeural'
+    : 'edge:pt-BR-FranciscaNeural';
+}
 
 export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
   { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
@@ -252,9 +272,9 @@ export function splitFirstChunkFast(text: string, firstMax = 160, restMax = 520)
 
 function isPrefixedVoiceUri(uri: string): boolean {
   return (
+    uri.startsWith('edge:') ||
     uri.startsWith('local:') ||
-    uri.startsWith('gemini:') ||
-    uri.startsWith('browser:')
+    uri.startsWith('gemini:')
   );
 }
 
@@ -276,7 +296,8 @@ function loadTtsPrefs(): TtsPrefs {
         ? parsed.rate
         : 1.0;
     const rawVoice = typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '';
-    const migratedVoice = rawVoice === 'local:pt_BR-edresson-low' ? '' : rawVoice;
+    const migratedVoice =
+      rawVoice === 'local:pt_BR-edresson-low' || rawVoice.startsWith('browser:') ? '' : rawVoice;
     const voiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
     const geminiEnabled = Boolean(parsed.geminiEnabled) && voiceURI.startsWith('gemini:');
     const lastGeminiVoiceURI =
@@ -356,7 +377,6 @@ export class TtsReaderController {
   private peekNextBlocksFn: (() => Promise<SpeakableBlock[]>) | null = null;
   private standaloneOnDone: (() => void) | null = null;
 
-  private activeUtterance: SpeechSynthesisUtterance | null = null;
   private audioEl: HTMLAudioElement | null = null;
   private keepAliveEl: HTMLAudioElement | null = null;
   private keepAliveUrl: string | null = null;
@@ -368,7 +388,6 @@ export class TtsReaderController {
   private crossPageCache = new Map<string, { url?: string; promise: Promise<string> }>();
   private activeObjectUrls = new Set<string>();
   private sessionForcedProvider: TtsProvider | null = null;
-  private noticedCodes = new Set<TtsNoticeCode>();
   private consecutiveNeuralErrors = 0;
   private mediaMeta: TtsMediaMetadata | null = null;
   private sleepTimerEndAt: number | null = null;
@@ -379,37 +398,17 @@ export class TtsReaderController {
     this.callbacks = callbacks;
     this.prefs = loadTtsPrefs();
 
-    if (this.isBrowserSpeechSupported() && window.speechSynthesis.speaking) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
       } catch {
         // ignore
       }
     }
-
-    if (
-      this.isBrowserSpeechSupported() &&
-      typeof window.speechSynthesis.addEventListener === 'function'
-    ) {
-      window.speechSynthesis.addEventListener('voiceschanged', () => {
-        this.callbacks.onVoicesChanged?.();
-      });
-    }
-  }
-
-  private isBrowserSpeechSupported(): boolean {
-    return (
-      typeof window !== 'undefined' &&
-      'speechSynthesis' in window &&
-      typeof SpeechSynthesisUtterance !== 'undefined'
-    );
   }
 
   isSupported(): boolean {
-    return (
-      typeof window !== 'undefined' &&
-      (typeof Audio !== 'undefined' || this.isBrowserSpeechSupported())
-    );
+    return typeof window !== 'undefined' && typeof Audio !== 'undefined';
   }
 
   prepareAudioGesture(): void {
@@ -423,10 +422,7 @@ export class TtsReaderController {
   reconcileVisibilityState(): TtsState {
     const audioPlaying =
       Boolean(this.audioEl) && !this.audioEl!.paused && !this.audioEl!.ended;
-    const speechPlaying =
-      this.isBrowserSpeechSupported() &&
-      Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
-    if ((audioPlaying || speechPlaying) && this.state === 'idle') {
+    if (audioPlaying && this.state === 'idle') {
       this.state = 'playing';
       this.syncMediaSessionState();
     }
@@ -450,7 +446,7 @@ export class TtsReaderController {
   }
 
   private resolveBilingualVoiceAndLang(
-    _provider: TtsProvider,
+    provider: TtsProvider,
     baseVoiceId: string,
     itemBlockIdx: number,
     defaultLang: string
@@ -461,64 +457,41 @@ export class TtsReaderController {
     }
 
     if (mode === 'en-to-pt') {
-      return { voiceId: baseVoiceId, targetLang: 'pt-BR' };
+      return {
+        voiceId: provider === 'edge' ? 'pt-BR-FranciscaNeural' : baseVoiceId,
+        targetLang: 'pt-BR'
+      };
     }
 
-    return { voiceId: baseVoiceId, targetLang: 'en-US' };
+    return {
+      voiceId: provider === 'edge' ? 'en-US-AvaMultilingualNeural' : baseVoiceId,
+      targetLang: 'en-US'
+    };
   }
 
-  getEffectiveVoiceURI(_preferredLangPrefix?: string): string {
+  getEffectiveVoiceURI(preferredLangPrefix?: string): string {
     if (this.prefs.voiceURI) {
       if (this.prefs.voiceURI.startsWith('gemini:') && !this.prefs.geminiEnabled) {
-        return '';
+        return getDefaultEdgeVoiceURI(preferredLangPrefix);
       }
       return this.prefs.voiceURI;
     }
     if (this.prefs.geminiEnabled) {
       return this.prefs.lastGeminiVoiceURI || 'gemini:Sulafat';
     }
-    return '';
-  }
-
-  listBrowserVoices(preferredLangPrefix: string): TtsVoiceOption[] {
-    if (!this.isBrowserSpeechSupported()) return [];
-    const raw = window.speechSynthesis.getVoices() ?? [];
-    const pref = preferredLangPrefix.toLowerCase();
-    const shortPref = pref.split('-')[0];
-
-    const scoreVoice = (v: SpeechSynthesisVoice): number => {
-      const lang = v.lang.toLowerCase();
-      const name = v.name.toLowerCase();
-      let score = 0;
-      if (lang === pref) score += 100;
-      else if (lang.startsWith(shortPref)) score += 70;
-      else if (lang.startsWith('pt') || lang.startsWith('en')) score += 40;
-      if (name.includes('natural') || name.includes('neural') || name.includes('google')) {
-        score += 20;
-      }
-      if (name.includes('microsoft') && (name.includes('online') || name.includes('natural'))) {
-        score += 15;
-      }
-      if (v.localService) score += 5;
-      return score;
-    };
-
-    return [...raw]
-      .sort((a, b) => scoreVoice(b) - scoreVoice(a) || a.name.localeCompare(b.name))
-      .map((v) => ({
-        voiceURI: `browser:${v.voiceURI}`,
-        name: v.name,
-        lang: v.lang,
-        provider: 'browser' as const
-      }));
-  }
-
-  listVoices(preferredLangPrefix: string): TtsVoiceOption[] {
-    return this.listBrowserVoices(preferredLangPrefix);
+    return getDefaultEdgeVoiceURI(preferredLangPrefix);
   }
 
   private resolveVoiceTarget(preferredLangPrefix: string): ResolvedVoiceTarget {
     const uri = this.getEffectiveVoiceURI(preferredLangPrefix);
+    if (uri.startsWith('edge:')) {
+      const voiceId = uri.slice('edge:'.length) || getDefaultEdgeVoiceURI(preferredLangPrefix).slice('edge:'.length);
+      return {
+        provider: 'edge',
+        voiceURI: `edge:${voiceId}`,
+        voiceId
+      };
+    }
     if (uri.startsWith('local:')) {
       return {
         provider: 'local',
@@ -533,35 +506,12 @@ export class TtsReaderController {
         voiceId: uri.slice('gemini:'.length) || 'Sulafat'
       };
     }
-    if (uri.startsWith('browser:')) {
-      return {
-        provider: 'browser',
-        voiceURI: uri,
-        voiceId: uri.slice('browser:'.length)
-      };
-    }
+    const fallbackUri = getDefaultEdgeVoiceURI(preferredLangPrefix);
     return {
-      provider: 'browser',
-      voiceURI: '',
-      voiceId: ''
+      provider: 'edge',
+      voiceURI: fallbackUri,
+      voiceId: fallbackUri.slice('edge:'.length)
     };
-  }
-
-  private resolveBrowserVoice(rawBrowserUri: string, preferredLangPrefix: string): SpeechSynthesisVoice | null {
-    if (!this.isBrowserSpeechSupported()) return null;
-    const voices = window.speechSynthesis.getVoices() ?? [];
-    if (voices.length === 0) return null;
-
-    if (rawBrowserUri) {
-      const exact = voices.find((v) => v.voiceURI === rawBrowserUri);
-      if (exact) return exact;
-    }
-
-    const sorted = this.listBrowserVoices(preferredLangPrefix);
-    const top = sorted[0];
-    if (!top) return null;
-    const topRaw = top.voiceURI.slice('browser:'.length);
-    return voices.find((v) => v.voiceURI === topRaw) ?? null;
   }
 
   private setState(next: TtsState): void {
@@ -695,12 +645,6 @@ export class TtsReaderController {
     } catch {
       // ignore
     }
-  }
-
-  private notifyOnce(code: TtsNoticeCode, detail?: string): void {
-    if (this.noticedCodes.has(code)) return;
-    this.noticedCodes.add(code);
-    this.callbacks.onNotice?.(code, detail);
   }
 
   private ensureAudioEl(): HTMLAudioElement | null {
@@ -855,13 +799,12 @@ export class TtsReaderController {
       }
       this.audioAbort = null;
     }
-    if (this.activeUtterance) {
-      this.activeUtterance.onend = null;
-      this.activeUtterance.onerror = null;
-      this.activeUtterance = null;
-    }
-    if (this.isBrowserSpeechSupported()) {
-      window.speechSynthesis.cancel();
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
     }
     if (this.audioEl) {
       this.audioEl.onended = null;
@@ -899,7 +842,6 @@ export class TtsReaderController {
     this.peekNextBlocksFn = peekNextBlocks ?? null;
     this.standaloneOnDone = null;
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;
     this.registerMediaSessionHandlers();
     this.syncMediaSessionMetadata();
@@ -911,11 +853,6 @@ export class TtsReaderController {
     this.cursor = 0;
 
     await this.loadPageAndSpeak(gen, 0);
-  }
-
-  private getActiveProvider(): TtsProvider {
-    if (this.sessionForcedProvider) return this.sessionForcedProvider;
-    return this.resolveVoiceTarget(document.documentElement.lang || 'pt-BR').provider;
   }
 
   private async loadPageAndSpeak(gen: number, emptyStreak: number): Promise<void> {
@@ -945,13 +882,12 @@ export class TtsReaderController {
       return;
     }
 
-    const isNeural = this.getActiveProvider() !== 'browser';
     const items: SpeechChunkItem[] = [];
     for (const block of blocks) {
       const pieces = (
-        isNeural && items.length === 0
+        items.length === 0
           ? splitFirstChunkFast(block.text, 160, 520)
-          : splitTextForSpeech(block.text, isNeural ? 520 : 220)
+          : splitTextForSpeech(block.text, 520)
       ).filter((piece) => hasSpeakableText(piece));
       for (const piece of pieces) {
         items.push({ blockIdx: block.idx, text: piece });
@@ -971,7 +907,7 @@ export class TtsReaderController {
   }
 
   private buildCrossPageKey(
-    provider: 'local' | 'gemini',
+    provider: TtsProvider,
     voiceId: string,
     text: string
   ): string {
@@ -981,7 +917,7 @@ export class TtsReaderController {
   private async synthesizeNeuralAudioUrl(
     text: string,
     blockIdx: number,
-    provider: 'local' | 'gemini',
+    provider: TtsProvider,
     voiceId: string,
     signal?: AbortSignal
   ): Promise<string> {
@@ -995,6 +931,38 @@ export class TtsReaderController {
     }
 
     const sanitizedSpeech = sanitizeTextForSpeech(textToSpeak) || sanitizeTextForSpeech(text);
+
+    if (provider === 'edge') {
+      const res = await fetch('/api/tts', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal,
+        body: JSON.stringify({
+          text: sanitizedSpeech || text,
+          voice: voiceId
+        })
+      });
+      if (!res.ok) {
+        let code = 'EDGE_TTS_FAILED';
+        let detail: string | undefined;
+        try {
+          const payload = (await res.json()) as { error?: unknown; detail?: unknown };
+          if (typeof payload.error === 'string' && payload.error) code = payload.error;
+          if (typeof payload.detail === 'string' && payload.detail) detail = payload.detail;
+        } catch {
+          // ignore non-JSON body
+        }
+        throw new TtsApiError(res.status, code, detail);
+      }
+      const blob = await res.blob();
+      if (signal?.aborted) {
+        throw new DOMException('Aborted', 'AbortError');
+      }
+      if (blob.size < 64) {
+        throw new TtsApiError(502, 'EMPTY_AUDIO');
+      }
+      return URL.createObjectURL(blob);
+    }
 
     if (provider === 'local') {
       const { synthesizeLocalNeuralWav } = await import('./localNeuralTts');
@@ -1044,7 +1012,7 @@ export class TtsReaderController {
   private async fetchNeuralAudioUrl(
     gen: number,
     chunkIdx: number,
-    provider: 'local' | 'gemini',
+    provider: TtsProvider,
     voiceId: string
   ): Promise<string> {
     const existing = this.prefetchMap.get(chunkIdx);
@@ -1116,7 +1084,7 @@ export class TtsReaderController {
   private prefetchNextChunk(
     gen: number,
     nextIdx: number,
-    provider: 'local' | 'gemini',
+    provider: TtsProvider,
     baseVoiceId: string,
     defaultLang: string
   ): void {
@@ -1140,7 +1108,7 @@ export class TtsReaderController {
 
   private async prefetchNextPageFirstChunk(
     gen: number,
-    provider: 'local' | 'gemini',
+    provider: TtsProvider,
     baseVoiceId: string,
     defaultLang: string
   ): Promise<void> {
@@ -1200,94 +1168,6 @@ export class TtsReaderController {
     }
   }
 
-  private async speakChunkViaBrowser(
-    gen: number,
-    item: SpeechChunkItem,
-    rawVoiceId: string
-  ): Promise<void> {
-    if (!this.isBrowserSpeechSupported()) {
-      this.stop();
-      this.callbacks.onError?.();
-      return;
-    }
-
-    const defaultLang = document.documentElement.lang || 'pt-BR';
-    const { targetLang } = this.resolveBilingualVoiceAndLang(
-      'browser',
-      rawVoiceId,
-      item.blockIdx,
-      defaultLang
-    );
-    const useOverrideLang = this.prefs.bilingualMode !== 'off' && item.blockIdx >= 0;
-    const effectiveRawVoice = useOverrideLang ? '' : rawVoiceId;
-
-    let spokenText = item.text;
-    const mode = this.prefs.bilingualMode;
-    if (mode !== 'off' && item.blockIdx >= 0 && this.callbacks.translateSpeechText) {
-      this.setState('loading');
-      try {
-        spokenText = await this.callbacks.translateSpeechText(item.text, mode);
-      } catch (err) {
-        if ((err as { name?: string })?.name === 'AbortError') return;
-        spokenText = item.text;
-      }
-      if (gen !== this.generation) return;
-    }
-
-    const cleanedSpoken = sanitizeTextForSpeech(spokenText);
-    const subPieces = (
-      cleanedSpoken.length > 220 ? splitTextForSpeech(cleanedSpoken, 220) : [cleanedSpoken]
-    ).filter((p) => hasSpeakableText(p));
-    if (subPieces.length === 0) {
-      this.cursor++;
-      void this.speakCurrentCursor(gen);
-      return;
-    }
-    let subIdx = 0;
-
-    this.setState('playing');
-
-    const speakSub = () => {
-      if (gen !== this.generation || this.state !== 'playing') return;
-      if (subIdx >= subPieces.length) {
-        this.cursor++;
-        void this.speakCurrentCursor(gen);
-        return;
-      }
-
-      const utter = new SpeechSynthesisUtterance(subPieces[subIdx]);
-      const voice = this.resolveBrowserVoice(effectiveRawVoice, targetLang);
-      if (voice) {
-        utter.voice = voice;
-        utter.lang = voice.lang;
-      } else {
-        utter.lang = targetLang;
-      }
-      utter.rate = this.prefs.rate;
-
-      utter.onend = () => {
-        if (gen !== this.generation || this.state !== 'playing') return;
-        subIdx++;
-        speakSub();
-      };
-
-      utter.onerror = (ev) => {
-        if (gen !== this.generation) return;
-        const errCode = (ev as SpeechSynthesisErrorEvent).error;
-        if (errCode === 'canceled' || errCode === 'interrupted') {
-          return;
-        }
-        this.stop();
-        this.callbacks.onError?.();
-      };
-
-      this.activeUtterance = utter;
-      window.speechSynthesis.speak(utter);
-    };
-
-    speakSub();
-  }
-
   private async speakCurrentCursor(gen: number): Promise<void> {
     if (gen !== this.generation) return;
 
@@ -1319,24 +1199,10 @@ export class TtsReaderController {
     const target = this.resolveVoiceTarget(lang);
     const provider: TtsProvider = this.sessionForcedProvider ?? target.provider;
 
-    if (provider === 'browser') {
-      void this.speakChunkViaBrowser(
-        gen,
-        item,
-        target.provider === 'browser' ? target.voiceId : ''
-      );
-      return;
-    }
-
     const audioEl = this.ensureAudioEl();
     if (!audioEl) {
-      if (this.isBrowserSpeechSupported()) {
-        this.notifyOnce('fallback_offline');
-        void this.speakChunkViaBrowser(gen, item, '');
-      } else {
-        this.stop();
-        this.callbacks.onError?.();
-      }
+      this.stop();
+      this.callbacks.onError?.();
       return;
     }
 
@@ -1370,6 +1236,17 @@ export class TtsReaderController {
             ? err.message.slice(0, 160)
             : undefined;
 
+      if (provider === 'edge') {
+        if (err instanceof TtsApiError && err.code === 'EMPTY_AUDIO') {
+          this.cursor++;
+          void this.speakCurrentCursor(gen);
+          return;
+        }
+        this.stop();
+        this.callbacks.onNotice?.('edge_failed', detail);
+        return;
+      }
+
       if (provider === 'local') {
         this.stop();
         this.callbacks.onNotice?.('local_failed', detail);
@@ -1390,19 +1267,6 @@ export class TtsReaderController {
         } else {
           this.callbacks.onNotice?.('gemini_failed', detail);
         }
-        return;
-      }
-
-      if (err instanceof TtsApiError && err.code === 'EMPTY_AUDIO') {
-        this.cursor++;
-        void this.speakCurrentCursor(gen);
-        return;
-      }
-
-      this.consecutiveNeuralErrors++;
-      if (this.consecutiveNeuralErrors < 3) {
-        this.cursor++;
-        void this.speakCurrentCursor(gen);
         return;
       }
 
@@ -1435,11 +1299,6 @@ export class TtsReaderController {
         void this.speakCurrentCursor(gen);
         return;
       }
-      if (isOffline && this.isBrowserSpeechSupported()) {
-        this.notifyOnce('fallback_offline');
-        void this.speakChunkViaBrowser(gen, item, '');
-        return;
-      }
       this.consecutiveNeuralErrors++;
       if (this.consecutiveNeuralErrors < 3) {
         this.cursor++;
@@ -1461,15 +1320,8 @@ export class TtsReaderController {
       this.consecutiveNeuralErrors = 0;
       this.updateMediaPositionState();
       this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
-    } catch (err) {
+    } catch {
       if (gen !== this.generation) return;
-      const errName = (err as { name?: string })?.name;
-      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (errName !== 'NotAllowedError' && isOffline && this.isBrowserSpeechSupported()) {
-        this.notifyOnce('fallback_offline');
-        void this.speakChunkViaBrowser(gen, item, '');
-        return;
-      }
       this.stopKeepAlive();
       this.setState('paused');
     }
@@ -1549,16 +1401,10 @@ export class TtsReaderController {
     }
 
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;
     this.standaloneOnDone = onComplete ?? null;
 
-    const isNeural = this.getActiveProvider() !== 'browser';
-    const pieces = (
-      isNeural
-        ? splitFirstChunkFast(text, 160, 520)
-        : splitTextForSpeech(text, 220)
-    ).filter((piece) => hasSpeakableText(piece));
+    const pieces = splitFirstChunkFast(text, 160, 520).filter((piece) => hasSpeakableText(piece));
     if (pieces.length === 0) {
       this.callbacks.onEmpty?.();
       return;
@@ -1655,7 +1501,7 @@ export class TtsReaderController {
       const target = this.resolveVoiceTarget(lang);
       const provider = this.sessionForcedProvider ?? target.provider;
 
-      if (provider === 'local' || provider === 'gemini') {
+      if (provider === 'edge' || provider === 'local' || provider === 'gemini') {
         const baseNeuralVoiceId = target.voiceId;
 
         this.audioEl.onended = () => {
@@ -1754,7 +1600,6 @@ export class TtsReaderController {
     this.standaloneOnDone = null;
     this.clearSleepTimer();
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;
     this.stopKeepAlive();
     this.clearActiveSpeechAndAudio();
@@ -1796,15 +1641,12 @@ export class TtsReaderController {
 
   setVoice(voiceURI: string): void {
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.prefs.voiceURI = voiceURI;
 
     if (voiceURI.startsWith('gemini:')) {
       this.prefs.geminiEnabled = true;
       this.prefs.lastGeminiVoiceURI = voiceURI;
-    } else if (voiceURI.startsWith('local:')) {
-      this.prefs.geminiEnabled = false;
-    } else if (voiceURI.startsWith('browser:')) {
+    } else if (voiceURI.startsWith('edge:') || voiceURI.startsWith('local:')) {
       this.prefs.geminiEnabled = false;
     } else {
       this.prefs.geminiEnabled = false;
@@ -1823,7 +1665,6 @@ export class TtsReaderController {
 
   setGeminiEnabled(enabled: boolean): void {
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.prefs.geminiEnabled = enabled;
 
     if (enabled) {
@@ -1848,7 +1689,6 @@ export class TtsReaderController {
 
   setBilingualMode(mode: TtsBilingualMode): void {
     this.sessionForcedProvider = null;
-    this.noticedCodes.clear();
     this.prefs.bilingualMode = mode;
     saveTtsPrefs(this.prefs);
     this.clearCrossPageCache();

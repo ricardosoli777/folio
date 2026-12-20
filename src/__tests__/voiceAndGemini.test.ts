@@ -13,7 +13,7 @@ import {
   LOCAL_NEURAL_VOICES,
   synthesizeLocalNeuralWav
 } from '../localNeuralTts';
-import { TtsReaderController, type TtsNoticeCode } from '../ttsReader';
+import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
 import { VoiceInputController } from '../voiceInput';
 
 describe('geminiApi audio extraction and PCM-to-WAV wrapping', () => {
@@ -358,5 +358,64 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(controller.currentState).toBe('idle');
     expect(notices).toHaveLength(1);
     expect(notices[0].code).toBe('local_failed');
+  });
+
+  it('includes Francisca, Antônio, and Thalita in EDGE_NEURAL_VOICES', () => {
+    const uris = EDGE_NEURAL_VOICES.map((v) => v.voiceURI);
+    expect(uris).toContain('edge:pt-BR-FranciscaNeural');
+    expect(uris).toContain('edge:pt-BR-AntonioNeural');
+    expect(uris).toContain('edge:pt-BR-ThalitaMultilingualNeural');
+  });
+
+  it('migrates saved browser: voice to edge:pt-BR-FranciscaNeural and never invokes speechSynthesis', () => {
+    const { speak } = setupDomMocks();
+    localStorage.setItem(
+      'folio.tts.v1',
+      JSON.stringify({
+        rate: 1.0,
+        voiceURI: 'browser:Microsoft Maria',
+        geminiEnabled: false,
+        lastGeminiVoiceURI: 'gemini:Sulafat',
+        bilingualMode: 'off'
+      })
+    );
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined
+    });
+    expect(controller.getEffectiveVoiceURI('pt-BR')).toBe('edge:pt-BR-FranciscaNeural');
+    expect(speak).not.toHaveBeenCalled();
+  });
+
+  it('calls onNotice(edge_failed) and stops cleanly when /api/tts fails', async () => {
+    const { speak } = setupDomMocks();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: 'EDGE_TTS_FAILED', detail: 'HTTP 502 upstream' }),
+          { status: 502, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const notices: Array<{ code: TtsNoticeCode; detail?: string }> = [];
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined,
+      onNotice: (code, detail) => notices.push({ code, detail })
+    });
+    controller.setVoice('edge:pt-BR-FranciscaNeural');
+
+    await controller.speakStandaloneText('Teste de leitura Edge.');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+    expect(controller.currentState).toBe('idle');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].code).toBe('edge_failed');
+    expect(notices[0].detail).toBe('HTTP 502 upstream');
   });
 });

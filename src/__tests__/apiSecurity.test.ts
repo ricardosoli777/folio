@@ -7,6 +7,7 @@ import {
 } from '../../server/ownerSession';
 import { isSameOriginRequest } from '../../server/security';
 import { handleShare, inferContentType, isValidDriveFileId } from '../../server/shareProxy';
+import { handleTts, hashSecMsGecV2 } from '../../server/edgeTts';
 
 describe('server/security isSameOriginRequest', () => {
   it('allows same-origin Origin and Sec-Fetch-Site headers', () => {
@@ -187,5 +188,63 @@ describe('server/shareProxy validation and MIME inference', () => {
       new Request('https://foliopaper.app/api/share?id=short', { method: 'GET' })
     );
     expect(badShort.status).toBe(400);
+  });
+});
+
+describe('server/edgeTts HTTP guards and Sec-MS-GEC v2 token', () => {
+  it('generates Sec-MS-GEC v2 in <16-hex>-<64-hex> format', async () => {
+    const token = await hashSecMsGecV2('1341000000000000006A5AA1D4EAFF4E9FB37E23D68491D6F4');
+    expect(token).toMatch(/^[0-9A-F]{16}-[0-9A-F]{64}$/);
+  });
+
+  it('rejects GET with 405, cross-origin POST with 403, and bad payloads with 400', async () => {
+    const getRes = await handleTts(new Request('https://foliopaper.app/api/tts', { method: 'GET' }));
+    expect(getRes.status).toBe(405);
+    expect(getRes.headers.get('Allow')).toBe('POST');
+
+    const crossRes = await handleTts(
+      new Request('https://foliopaper.app/api/tts', {
+        method: 'POST',
+        headers: { Origin: 'https://evil.example', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: 'Olá mundo' })
+      })
+    );
+    expect(crossRes.status).toBe(403);
+
+    const badJsonRes = await handleTts(
+      new Request('https://foliopaper.app/api/tts', {
+        method: 'POST',
+        headers: { Origin: 'https://foliopaper.app', 'Content-Type': 'application/json' },
+        body: '{invalid'
+      })
+    );
+    expect(badJsonRes.status).toBe(400);
+
+    const emptyTextRes = await handleTts(
+      new Request('https://foliopaper.app/api/tts', {
+        method: 'POST',
+        headers: { Origin: 'https://foliopaper.app', 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text: '*** --- ...' })
+      })
+    );
+    expect(emptyTextRes.status).toBe(400);
+  });
+
+  it('returns 200 audio/mpeg with X-Tts-Provider: edge on valid POST', async () => {
+    const fakeMp3 = new Uint8Array(128).fill(0x49);
+    const req = new Request('https://foliopaper.app/api/tts', {
+      method: 'POST',
+      headers: { Origin: 'https://foliopaper.app', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text: 'Olá mundo', voice: 'pt-BR-AntonioNeural' })
+    });
+    const res = await handleTts(req, async (_text, voice) => {
+      expect(voice).toBe('pt-BR-AntonioNeural');
+      return fakeMp3;
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get('Content-Type')).toBe('audio/mpeg');
+    expect(res.headers.get('X-Tts-Provider')).toBe('edge');
+    expect(res.headers.get('X-Tts-Voice')).toBe('pt-BR-AntonioNeural');
+    expect((await res.arrayBuffer()).byteLength).toBe(128);
   });
 });
