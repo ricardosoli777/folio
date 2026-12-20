@@ -391,7 +391,7 @@ export class PdfEngine {
     this.reflowCache.clear();
     this.visualPageCache.clear();
     if (this.doc) {
-      await this.doc.destroy();
+      await this.doc.loadingTask.destroy();
       this.doc = null;
     }
   }

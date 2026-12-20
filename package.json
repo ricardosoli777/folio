@@ -7,7 +7,8 @@
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
   },
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
@@ -23,11 +24,11 @@
     "mammoth": "^1.9.0",
     "msedge-tts": "^2.1.1",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "^5.2.133",
-    "xlsx": "^0.18.5"
+    "pdfjs-dist": "^6.5.438"
   },
   "devDependencies": {
     "typescript": "^5.8.2",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
   }
 }

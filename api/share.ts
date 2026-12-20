@@ -13,6 +13,7 @@ function jsonResponse(body: Record<string, string>, status: number): Response {
 function inferContentType(name: string, upstreamType: string | null): string {
   const lower = name.toLowerCase();
   if (lower.endsWith('.pdf')) return 'application/pdf';
+  if (lower.endsWith('.epub')) return 'application/epub+zip';
   if (lower.endsWith('.xml')) return 'application/xml; charset=utf-8';
   if (lower.endsWith('.docx')) {
     return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';

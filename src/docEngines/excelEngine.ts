@@ -1,4 +1,4 @@
-import * as XLSX from 'xlsx';
+import JSZip from 'jszip';
 import { t } from '../i18n';
 
 export interface ExcelMetaInfo {
@@ -7,8 +7,9 @@ export interface ExcelMetaInfo {
   excerpt: string;
 }
 
-function readWorkbook(buffer: ArrayBuffer): XLSX.WorkBook {
-  return XLSX.read(new Uint8Array(buffer.slice(0)), { type: 'array' });
+interface ParsedSheet {
+  name: string;
+  rows: string[][];
 }
 
 function colIndexToLetter(index: number): string {
@@ -21,19 +22,219 @@ function colIndexToLetter(index: number): string {
   return s;
 }
 
-export function inspectExcelMetadata(buffer: ArrayBuffer): ExcelMetaInfo {
-  const wb = readWorkbook(buffer);
-  const names = wb.SheetNames;
-  const firstSheet = names[0] ? wb.Sheets[names[0]] : undefined;
+function colRefToIndex(ref: string): number {
+  const letters = ref.match(/^[A-Za-z]+/)?.[0]?.toUpperCase() ?? '';
+  let idx = 0;
+  for (let i = 0; i < letters.length; i++) {
+    idx = idx * 26 + (letters.charCodeAt(i) - 64);
+  }
+  return Math.max(0, idx - 1);
+}
+
+/**
+ * Pure RFC-4180-compatible CSV parser with UTF-8 BOM stripping and `;` vs `,` auto-detection.
+ */
+export function parseCsvRows(raw: string): string[][] {
+  const text = raw.replace(/^\uFEFF/, '');
+  if (!text.trim()) return [];
+
+  const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
+  const semiCount = (firstLine.match(/;/g) ?? []).length;
+  const commaCount = (firstLine.match(/,/g) ?? []).length;
+  const delimiter = semiCount > commaCount ? ';' : ',';
+
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          field += '"';
+          i++;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        field += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(field);
+      field = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i++;
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else if (ch === '\n') {
+      row.push(field);
+      rows.push(row);
+      row = [];
+      field = '';
+    } else {
+      field += ch;
+    }
+  }
+
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows;
+}
+
+function normalizeZipPath(target: string): string {
+  const cleaned = target.replace(/^\/+/, '');
+  if (cleaned.startsWith('xl/')) return cleaned;
+  return `xl/${cleaned.replace(/^\.\//, '')}`;
+}
+
+async function readXlsxSheets(buffer: ArrayBuffer): Promise<ParsedSheet[]> {
+  const zip = await JSZip.loadAsync(buffer);
+  const parser = new DOMParser();
+
+  // 1. Shared strings table (optional)
+  const sharedStrings: string[] = [];
+  const ssFile = zip.file('xl/sharedStrings.xml');
+  if (ssFile) {
+    const ssXml = await ssFile.async('text');
+    const ssDoc = parser.parseFromString(ssXml, 'application/xml');
+    const siNodes = Array.from(ssDoc.getElementsByTagName('si'));
+    for (const si of siNodes) {
+      const tNodes = Array.from(si.getElementsByTagName('t'));
+      sharedStrings.push(tNodes.map((n) => n.textContent ?? '').join(''));
+    }
+  }
+
+  // 2. Relationships map (rId -> target path)
+  const relMap = new Map<string, string>();
+  const relsFile = zip.file('xl/_rels/workbook.xml.rels');
+  if (relsFile) {
+    const relsXml = await relsFile.async('text');
+    const relsDoc = parser.parseFromString(relsXml, 'application/xml');
+    for (const rel of Array.from(relsDoc.getElementsByTagName('Relationship'))) {
+      const id = rel.getAttribute('Id') ?? '';
+      const target = rel.getAttribute('Target') ?? '';
+      if (id && target) {
+        relMap.set(id, normalizeZipPath(target));
+      }
+    }
+  }
+
+  // 3. Workbook sheet list
+  const sheetRefs: Array<{ name: string; path: string }> = [];
+  const wbFile = zip.file('xl/workbook.xml');
+  if (wbFile) {
+    const wbXml = await wbFile.async('text');
+    const wbDoc = parser.parseFromString(wbXml, 'application/xml');
+    const sheetEls = Array.from(wbDoc.getElementsByTagName('sheet'));
+    sheetEls.forEach((el, idx) => {
+      const name = el.getAttribute('name') || `Sheet${idx + 1}`;
+      const rId =
+        el.getAttribute('r:id') ||
+        el.getAttributeNS(
+          'http://schemas.openxmlformats.org/officeDocument/2006/relationships',
+          'id'
+        ) ||
+        '';
+      const path = relMap.get(rId) || `xl/worksheets/sheet${idx + 1}.xml`;
+      sheetRefs.push({ name, path });
+    });
+  }
+
+  if (sheetRefs.length === 0) {
+    const fallbackFiles = Object.keys(zip.files)
+      .filter((p) => /^xl\/worksheets\/sheet\d+\.xml$/i.test(p))
+      .sort();
+    fallbackFiles.forEach((path, idx) => {
+      sheetRefs.push({ name: `Sheet${idx + 1}`, path });
+    });
+  }
+
+  const sheets: ParsedSheet[] = [];
+  for (const ref of sheetRefs) {
+    const wsFile = zip.file(ref.path);
+    if (!wsFile) {
+      sheets.push({ name: ref.name, rows: [] });
+      continue;
+    }
+    const wsXml = await wsFile.async('text');
+    const wsDoc = parser.parseFromString(wsXml, 'application/xml');
+    const rowEls = Array.from(wsDoc.getElementsByTagName('row'));
+    const rows: string[][] = [];
+
+    for (const rowEl of rowEls) {
+      const cellEls = Array.from(rowEl.getElementsByTagName('c'));
+      const rowArr: string[] = [];
+      let fallbackCol = 0;
+
+      for (const cEl of cellEls) {
+        const cellRef = cEl.getAttribute('r') ?? '';
+        const colIdx = cellRef ? colRefToIndex(cellRef) : fallbackCol;
+        fallbackCol = colIdx + 1;
+
+        const cellType = cEl.getAttribute('t') ?? '';
+        let value = '';
+        if (cellType === 's') {
+          const idx = Number(cEl.getElementsByTagName('v')[0]?.textContent ?? '');
+          value = Number.isInteger(idx) && sharedStrings[idx] !== undefined ? sharedStrings[idx] : '';
+        } else if (cellType === 'inlineStr') {
+          const isEl = cEl.getElementsByTagName('is')[0];
+          if (isEl) {
+            value = Array.from(isEl.getElementsByTagName('t'))
+              .map((n) => n.textContent ?? '')
+              .join('');
+          }
+        } else {
+          value = cEl.getElementsByTagName('v')[0]?.textContent ?? '';
+        }
+
+        while (rowArr.length <= colIdx) rowArr.push('');
+        rowArr[colIdx] = value;
+      }
+
+      rows.push(rowArr);
+    }
+
+    sheets.push({ name: ref.name, rows });
+  }
+
+  return sheets;
+}
+
+async function readSheets(buffer: ArrayBuffer): Promise<ParsedSheet[]> {
+  const bytes = new Uint8Array(buffer);
+  const isZip = bytes.length >= 2 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  if (isZip) {
+    try {
+      return await readXlsxSheets(buffer);
+    } catch {
+      return [{ name: 'Sheet1', rows: [] }];
+    }
+  }
+  const text = new TextDecoder('utf-8').decode(bytes);
+  return [{ name: 'Sheet1', rows: parseCsvRows(text) }];
+}
+
+export async function inspectExcelMetadata(buffer: ArrayBuffer): Promise<ExcelMetaInfo> {
+  const sheets = await readSheets(buffer);
+  const names = sheets.map((s) => s.name);
+  const firstSheet = sheets[0];
   let excerpt = '';
 
   if (firstSheet) {
-    const rows = XLSX.utils.sheet_to_json<string[]>(firstSheet, {
-      header: 1,
-      raw: false,
-      defval: ''
-    });
-    const firstNonEmpty = rows.find((r) => r.some((cell) => String(cell).trim().length > 0));
+    const firstNonEmpty = firstSheet.rows.find((r) =>
+      r.some((cell) => String(cell).trim().length > 0)
+    );
     if (firstNonEmpty) {
       excerpt = firstNonEmpty
         .map((c) => String(c).trim())
@@ -47,22 +248,22 @@ export function inspectExcelMetadata(buffer: ArrayBuffer): ExcelMetaInfo {
   return {
     sheetNames: names,
     subtitle:
-      names.length === 1
+      names.length <= 1
         ? t('excelSingleSheet')
         : t('excelSheetCount', { count: names.length }),
     excerpt
   };
 }
 
-export function renderExcelViewer(
+export async function renderExcelViewer(
   container: HTMLElement,
   buffer: ArrayBuffer,
   initialSheetIndex: number,
   onSheetChange: (index: number) => void
-): { cleanup: () => void } {
-  const wb = readWorkbook(buffer);
-  const names = wb.SheetNames;
-  let activeIdx = Math.max(0, Math.min(names.length - 1, initialSheetIndex));
+): Promise<{ cleanup: () => void }> {
+  const sheets = await readSheets(buffer);
+  const names = sheets.map((s) => s.name);
+  let activeIdx = Math.max(0, Math.min(Math.max(0, names.length - 1), initialSheetIndex));
   let filterText = '';
 
   const shell = document.createElement('div');
@@ -97,21 +298,14 @@ export function renderExcelViewer(
     });
 
     tableWrap.innerHTML = '';
-    const sheetName = names[activeIdx];
-    const sheet = sheetName ? wb.Sheets[sheetName] : undefined;
+    const sheet = sheets[activeIdx];
     if (!sheet) {
       tableWrap.innerHTML = `<p class="empty-note">${t('excelEmptySheet')}</p>`;
       countBadge.textContent = '';
       return;
     }
 
-    const allRows = XLSX.utils.sheet_to_json<string[]>(sheet, {
-      header: 1,
-      raw: false,
-      defval: ''
-    });
-
-    const trimmedRows = allRows.filter((row) =>
+    const trimmedRows = sheet.rows.filter((row) =>
       row.some((cell) => String(cell ?? '').trim() !== '')
     );
 
@@ -121,15 +315,12 @@ export function renderExcelViewer(
       return;
     }
 
-    const maxCols = Math.max(
-      1,
-      ...trimmedRows.map((r) => r.length)
-    );
+    const maxCols = Math.max(1, ...trimmedRows.map((r) => r.length));
 
     const q = filterText.trim().toLowerCase();
     const visibleRows = q
-      ? trimmedRows.filter((row, idx) =>
-          idx === 0 || row.some((c) => String(c ?? '').toLowerCase().includes(q))
+      ? trimmedRows.filter(
+          (row, idx) => idx === 0 || row.some((c) => String(c ?? '').toLowerCase().includes(q))
         )
       : trimmedRows;
 

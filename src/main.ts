@@ -2100,7 +2100,7 @@ class FolioApp {
       numPages = meta.estimatedPages;
     } else if (format === 'excel') {
       const { inspectExcelMetadata } = await import('./docEngines/excelEngine');
-      const meta = inspectExcelMetadata(buffer);
+      const meta = await inspectExcelMetadata(buffer);
       subtitle = meta.subtitle;
       excerpt = meta.excerpt;
       numPages = Math.max(1, meta.sheetNames.length);
@@ -2323,7 +2323,7 @@ class FolioApp {
 
         const startSheetIdx = Math.max(0, (resumePage || 1) - 1);
         const { renderExcelViewer } = await import('./docEngines/excelEngine');
-        const viewer = renderExcelViewer(
+        const viewer = await renderExcelViewer(
           this.docViewerHost,
           record.data,
           startSheetIdx,

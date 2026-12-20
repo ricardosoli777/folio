@@ -27,13 +27,14 @@ const DICT_CACHE_KEY = 'folio.dict.cache.v2';
 const MAX_CACHE_ENTRIES = 200;
 
 export function cleanDictWord(raw: string): string {
-  return (
+  const firstToken =
     raw
       .trim()
-      .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
-      .split(/\s+/)[0]
-      ?.toLowerCase() ?? ''
-  );
+      .split(/\s+/)
+      .find((part) => /[\p{L}\p{N}]/u.test(part)) ?? '';
+  return firstToken
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '')
+    .toLowerCase();
 }
 
 function buildWordCandidates(word: string): string[] {
