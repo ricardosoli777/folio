@@ -10,7 +10,12 @@ const GEMINI_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 const GEMINI_KEY_IDB_KEY = 'gemini_api_key';
 
 export const GEMINI_CHAT_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite'] as const;
-export const GEMINI_TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
+export const GEMINI_TTS_MODELS = [
+  'gemini-3.8-flash-lite-tts',
+  'gemini-3.8-flash-tts',
+  'gemini-3.1-flash-tts-preview'
+] as const;
+export const GEMINI_GENERATE_CONTENT_TTS_MODEL = 'gemini-2.5-flash-preview-tts';
 
 export const GEMINI_KEY_URL = 'https://aistudio.google.com/apikey';
 
@@ -25,11 +30,13 @@ export type GeminiErrorCode =
 export class GeminiApiError extends Error {
   readonly code: GeminiErrorCode;
   readonly status: number;
+  readonly detail?: string;
 
-  constructor(code: GeminiErrorCode, status = 0) {
-    super(code);
+  constructor(code: GeminiErrorCode, status = 0, detail?: string) {
+    super(detail ? `${code}: ${detail}` : code);
     this.code = code;
     this.status = status;
+    this.detail = detail;
   }
 }
 
@@ -59,23 +66,59 @@ export function looksLikeGeminiKey(key: string): boolean {
   return /^[0-9A-Za-z._\-+/=]+$/.test(clean);
 }
 
+export function extractGoogleErrorMessage(bodyText: string): string {
+  const sanitize = (msg: string): string =>
+    msg
+      .replace(/AIza[0-9A-Za-z_\-]{10,}/g, '[redacted]')
+      .replace(/sk-[0-9A-Za-z_\-]{10,}/g, '[redacted]')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 180);
+
+  const trimmed = bodyText.trim();
+  if (!trimmed) return '';
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    const node = Array.isArray(parsed) ? parsed[0] : parsed;
+    if (node && typeof node === 'object') {
+      const errObj = (node as { error?: unknown }).error;
+      if (errObj && typeof errObj === 'object') {
+        const msg = (errObj as { message?: unknown }).message;
+        if (typeof msg === 'string' && msg.trim()) {
+          return sanitize(msg);
+        }
+      }
+      const msg = (node as { message?: unknown }).message;
+      if (typeof msg === 'string' && msg.trim()) {
+        return sanitize(msg);
+      }
+    }
+  } catch {
+    // not JSON, fall back to plain snippet
+  }
+  return sanitize(trimmed);
+}
+
 function throwForStatus(status: number, bodyText: string): never {
   const lower = bodyText.toLowerCase();
+  const detail = extractGoogleErrorMessage(bodyText) || undefined;
   if (
     status === 401 ||
-    status === 403 ||
     lower.includes('api_key_invalid') ||
     lower.includes('api key not valid') ||
     lower.includes('invalid api key') ||
     lower.includes('unauthenticated') ||
     lower.includes('api key expired')
   ) {
-    throw new GeminiApiError('INVALID_API_KEY', status);
+    throw new GeminiApiError('INVALID_API_KEY', status, detail);
+  }
+  if (status === 403 && !lower.includes('permission_denied') && !lower.includes('billing') && !lower.includes('not enabled')) {
+    throw new GeminiApiError('INVALID_API_KEY', status, detail);
   }
   if (status === 429 || lower.includes('resource_exhausted') || lower.includes('quota')) {
-    throw new GeminiApiError('RATE_LIMITED', status);
+    throw new GeminiApiError('RATE_LIMITED', status, detail);
   }
-  throw new GeminiApiError('REQUEST_FAILED', status);
+  throw new GeminiApiError('REQUEST_FAILED', status, detail);
 }
 
 async function postInteraction(
@@ -112,6 +155,102 @@ function isModelUnavailable(err: unknown): boolean {
     err instanceof GeminiApiError &&
     (err.status === 404 || err.status === 429 || err.status === 500 || err.status === 503)
   );
+}
+
+function isTtsFallbackRetryable(err: unknown): boolean {
+  if (!(err instanceof GeminiApiError)) return false;
+  if (err.code === 'INVALID_API_KEY' || err.code === 'MISSING_API_KEY') return false;
+  if (err.code === 'EMPTY_RESPONSE') return true;
+  return (
+    err.status === 400 ||
+    err.status === 403 ||
+    err.status === 404 ||
+    err.status === 429 ||
+    err.status === 500 ||
+    err.status === 503
+  );
+}
+
+function extractGenerateContentAudio(data: unknown): { base64: string; mime: string } | null {
+  if (!data || typeof data !== 'object') return null;
+  const candidates = (data as { candidates?: unknown }).candidates;
+  if (!Array.isArray(candidates)) return null;
+  for (const cand of candidates) {
+    if (!cand || typeof cand !== 'object') continue;
+    const content = (cand as { content?: unknown }).content;
+    if (!content || typeof content !== 'object') continue;
+    const parts = (content as { parts?: unknown }).parts;
+    if (!Array.isArray(parts)) continue;
+    for (const part of parts) {
+      if (!part || typeof part !== 'object') continue;
+      const inlineData = (part as { inlineData?: unknown; inline_data?: unknown }).inlineData ??
+        (part as { inline_data?: unknown }).inline_data;
+      if (!inlineData || typeof inlineData !== 'object') continue;
+      const rec = inlineData as { data?: unknown; mimeType?: unknown; mime_type?: unknown };
+      if (typeof rec.data === 'string' && rec.data.length > 64) {
+        const mime =
+          typeof rec.mimeType === 'string'
+            ? rec.mimeType
+            : typeof rec.mime_type === 'string'
+              ? rec.mime_type
+              : 'audio/l16;rate=24000';
+        return { base64: rec.data, mime };
+      }
+    }
+  }
+  return null;
+}
+
+async function postGenerateContentTts(params: {
+  apiKey: string;
+  text: string;
+  voice: string;
+  signal?: AbortSignal;
+}): Promise<Blob> {
+  let res: Response;
+  try {
+    res = await fetch(
+      `${GEMINI_BASE}/models/${GEMINI_GENERATE_CONTENT_TTS_MODEL}:generateContent`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'x-goog-api-key': params.apiKey
+        },
+        signal: params.signal,
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: params.text }] }],
+          generationConfig: {
+            responseModalities: ['AUDIO'],
+            speechConfig: {
+              voiceConfig: {
+                prebuiltVoiceConfig: { voiceName: params.voice }
+              }
+            }
+          }
+        })
+      }
+    );
+  } catch (err) {
+    if ((err as { name?: string })?.name === 'AbortError') throw err;
+    throw new GeminiApiError('NETWORK_ERROR');
+  }
+
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    throwForStatus(res.status, text);
+  }
+
+  const data = await res.json().catch(() => null);
+  const audio = extractGenerateContentAudio(data) ?? extractGeminiAudio(data);
+  if (!audio) {
+    throw new GeminiApiError('EMPTY_RESPONSE');
+  }
+  const blob = base64ToBlob(audio.base64, audio.mime || 'audio/l16;rate=24000');
+  if (blob.size < 64) {
+    throw new GeminiApiError('EMPTY_RESPONSE');
+  }
+  return blob;
 }
 
 /** Collects text from either the current `steps` schema or the legacy `outputs` schema. */
@@ -346,8 +485,7 @@ export async function geminiSpeech(params: {
             }
           ],
           response_format: { type: 'audio' },
-          generation_config: { speech_config: [{ voice: params.voice }] },
-          store: false
+          generation_config: { speech_config: [{ voice: params.voice }] }
         },
         params.signal
       );
@@ -365,10 +503,30 @@ export async function geminiSpeech(params: {
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') throw err;
       lastErr = err;
-      if (!isModelUnavailable(err) && !(err instanceof GeminiApiError && err.code === 'EMPTY_RESPONSE')) {
+      if (!isTtsFallbackRetryable(err)) {
         throw err;
       }
     }
   }
+
+  if (isTtsFallbackRetryable(lastErr)) {
+    try {
+      return await postGenerateContentTts({
+        apiKey,
+        text: params.text,
+        voice: params.voice,
+        signal: params.signal
+      });
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') throw err;
+      if (err instanceof GeminiApiError && err.code === 'INVALID_API_KEY') {
+        throw err;
+      }
+      if (err instanceof GeminiApiError && err.detail) {
+        lastErr = err;
+      }
+    }
+  }
+
   throw lastErr instanceof Error ? lastErr : new GeminiApiError('REQUEST_FAILED');
 }

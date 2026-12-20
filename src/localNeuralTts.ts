@@ -8,6 +8,8 @@ export interface LocalNeuralVoiceInfo {
   sizeLabel: string;
 }
 
+export const BROKEN_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set(['pt_BR-edresson-low']);
+
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
   {
     id: 'pt_BR-faber-medium',
@@ -15,13 +17,6 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     name: 'Faber (PT-BR · Neural Offline)',
     lang: 'pt-BR',
     sizeLabel: '~63 MB'
-  },
-  {
-    id: 'pt_BR-edresson-low',
-    voiceURI: 'local:pt_BR-edresson-low',
-    name: 'Edresson (PT-BR · Leve Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~16 MB'
   },
   {
     id: 'en_US-hfc_female-medium',
@@ -94,7 +89,9 @@ function loadVitsModule() {
 
 function saveStoredMirror(ids: string[]): void {
   try {
-    const clean = Array.from(new Set(ids.filter(Boolean)));
+    const clean = Array.from(
+      new Set(ids.filter((id) => Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id)))
+    );
     localStorage.setItem(STORED_MIRROR_KEY, JSON.stringify(clean));
   } catch {
     // ignore storage errors
@@ -107,7 +104,9 @@ export function getCachedStoredLocalVoiceIdsSync(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string' && Boolean(id))
+      ? parsed.filter(
+          (id): id is string => typeof id === 'string' && Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id)
+        )
       : [];
   } catch {
     return [];
@@ -127,7 +126,7 @@ export async function getStoredLocalVoiceIds(): Promise<string[]> {
   try {
     const vits = await loadVitsModule();
     const ids = await vits.stored();
-    const list = Array.isArray(ids) ? [...ids] : [];
+    const list = (Array.isArray(ids) ? [...ids] : []).filter((id) => !BROKEN_LOCAL_VOICE_IDS.has(id));
     saveStoredMirror(list);
     return list;
   } catch {
@@ -142,6 +141,9 @@ export async function downloadLocalVoice(
   if (!isLocalNeuralTtsSupported()) {
     throw new Error('OPFS_UNSUPPORTED');
   }
+  if (BROKEN_LOCAL_VOICE_IDS.has(voiceId)) {
+    throw new Error('UNSUPPORTED_LOCAL_VOICE');
+  }
   const vits = await loadVitsModule();
   await vits.download(voiceId, (progress) => {
     if (progress.total > 0) {
@@ -149,8 +151,16 @@ export async function downloadLocalVoice(
       onProgress?.(pct);
     }
   });
-  const storedIds = await vits.stored().catch(() => []);
-  const next = new Set<string>(Array.isArray(storedIds) ? storedIds : []);
+  // vits-web initiates OPFS writes without awaiting them inside download();
+  // poll briefly so both .onnx and .json files finish flushing before returning.
+  let storedIds: string[] = [];
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const ids = await vits.stored().catch(() => []);
+    storedIds = Array.isArray(ids) ? ids : [];
+    if (storedIds.includes(voiceId)) break;
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }
+  const next = new Set<string>(storedIds.filter((id) => !BROKEN_LOCAL_VOICE_IDS.has(id)));
   next.add(voiceId);
   saveStoredMirror(Array.from(next));
 }
@@ -169,6 +179,9 @@ export function synthesizeLocalNeuralWav(
   text: string,
   signal?: AbortSignal
 ): Promise<Blob> {
+  if (BROKEN_LOCAL_VOICE_IDS.has(voiceId)) {
+    return Promise.reject(new Error('UNSUPPORTED_LOCAL_VOICE'));
+  }
   const job = synthChain
     .catch(() => undefined)
     .then(async () => {

@@ -3305,6 +3305,12 @@ html[data-dark='true'] .tts-speaking {
   color: var(--ui-muted);
 }
 
+.tts-test-voice-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: -2px;
+}
+
 .tts-voice-select {
   width: 100%;
   height: 36px;
@@ -5148,6 +5154,7 @@ html[data-dark='true'] .pdf-hl-rect {
 }
 
 #tts-section.is-pro-locked .tts-voice-row,
+#tts-section.is-pro-locked .tts-test-voice-row,
 #tts-section.is-pro-locked .tts-speed-row,
 #tts-section.is-pro-locked .local-voices-block,
 #tts-section.is-pro-locked .tts-bilingual-block,

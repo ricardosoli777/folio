@@ -520,11 +520,22 @@ class FolioApp {
         this.translateTextForBilingualAudio(text, direction, signal),
       onSleepTimerChange: (remainingSec) => this.syncTtsSleepUi(remainingSec),
       onSleepTimerDone: () => this.showToast(t('ttsSleepDoneToast')),
-      onNotice: (code: TtsNoticeCode) => {
+      onNotice: (code: TtsNoticeCode, detail?: string) => {
+        const cleanDetail = detail?.trim() || (getLocale() === 'en' ? 'check connection or settings' : 'verifique a conexão ou configurações');
         if (code === 'fallback_offline') {
           this.showToast(t('ttsFallbackOfflineToast'));
+        } else if (code === 'local_failed') {
+          this.showToast(t('ttsLocalFailedToast', { detail: cleanDetail }));
         } else if (code === 'gemini_key_invalid') {
-          this.showToast(t('ttsGeminiKeyInvalidToast'));
+          this.showToast(
+            detail
+              ? `${t('ttsGeminiKeyInvalidToast')} (${detail})`
+              : t('ttsGeminiKeyInvalidToast')
+          );
+        } else if (code === 'gemini_rate_limited') {
+          this.showToast(t('ttsGeminiRateLimitedToast', { detail: cleanDetail }));
+        } else if (code === 'gemini_failed') {
+          this.showToast(t('ttsGeminiFailedToast', { detail: cleanDetail }));
         } else if (code === 'gemini_fallback_offline') {
           this.showToast(t('ttsGeminiFallbackToast'));
         }
@@ -687,6 +698,16 @@ class FolioApp {
     };
     this.btnTtsToggle.addEventListener('click', toggleTtsPlayback);
     this.btnTtsBarPlay.addEventListener('click', toggleTtsPlayback);
+    document.getElementById('btn-tts-test-voice')?.addEventListener('click', () => {
+      if (!this.requirePro('tts')) return;
+      this.tts.prepareAudioGesture();
+      void (async () => {
+        const ready = await this.ensureNeuralVoiceBeforePlay();
+        if (!ready) return;
+        this.syncTtsMediaMetadata();
+        await this.tts.speakStandaloneText(t('ttsTestVoiceSample'));
+      })();
+    });
     this.btnTtsBarAsk.addEventListener('click', () => {
       void this.interruptTtsAndAskAi();
     });
@@ -3895,6 +3916,7 @@ class FolioApp {
     const currentVoice = this.tts.getEffectiveVoiceURI(getLocale());
     const isCurrentAllowed =
       (currentVoice.startsWith('local:') && storedLocal.some((v) => v.voiceURI === currentVoice)) ||
+      currentVoice.startsWith('browser:') ||
       (currentVoice.startsWith('gemini:') && this.proAccess.isPro && isGeminiKey);
     if (!isCurrentAllowed) {
       if (this.proAccess.isPro && isGeminiKey) {

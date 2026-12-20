@@ -1,5 +1,19 @@
-import { describe, expect, it, vi } from 'vitest';
-import { extractGeminiAudio, wrapPcm16AsWav } from '../geminiApi';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  extractGeminiAudio,
+  extractGoogleErrorMessage,
+  GeminiApiError,
+  GEMINI_GENERATE_CONTENT_TTS_MODEL,
+  GEMINI_TTS_MODELS,
+  geminiSpeech,
+  wrapPcm16AsWav
+} from '../geminiApi';
+import {
+  BROKEN_LOCAL_VOICE_IDS,
+  LOCAL_NEURAL_VOICES,
+  synthesizeLocalNeuralWav
+} from '../localNeuralTts';
+import { TtsReaderController, type TtsNoticeCode } from '../ttsReader';
 import { VoiceInputController } from '../voiceInput';
 
 describe('geminiApi audio extraction and PCM-to-WAV wrapping', () => {
@@ -101,5 +115,248 @@ describe('VoiceInputController autoStopSilenceMs', () => {
       (globalThis as unknown as { window: unknown }).window = origWindow;
       vi.useRealTimers();
     }
+  });
+});
+
+describe('localNeuralTts broken model removal', () => {
+  it('excludes pt_BR-edresson-low and keeps pt_BR-faber-medium', () => {
+    const ids = LOCAL_NEURAL_VOICES.map((v) => v.id);
+    expect(ids).not.toContain('pt_BR-edresson-low');
+    expect(ids).toContain('pt_BR-faber-medium');
+    expect(BROKEN_LOCAL_VOICE_IDS.has('pt_BR-edresson-low')).toBe(true);
+  });
+
+  it('rejects synthesizing pt_BR-edresson-low with a clear error', async () => {
+    await expect(synthesizeLocalNeuralWav('pt_BR-edresson-low', 'Olá mundo')).rejects.toThrow(
+      'UNSUPPORTED_LOCAL_VOICE'
+    );
+  });
+});
+
+describe('geminiApi error details and TTS fallback', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  it('extracts Google error messages and redacts API keys', () => {
+    const raw = JSON.stringify([
+      {
+        error: {
+          code: 400,
+          message: 'Model unavailable for key AIzaSySecretKey1234567890abcd on this tier.'
+        }
+      }
+    ]);
+    const detail = extractGoogleErrorMessage(raw);
+    expect(detail).toContain('Model unavailable for key [redacted]');
+    expect(detail).not.toContain('AIzaSySecretKey');
+  });
+
+  it('preserves detail in GeminiApiError on HTTP 400/401/429 without leaking keys', async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          error: {
+            code: 401,
+            message: 'API key not valid: AIzaSyLeakedTestKey0000000000'
+          }
+        }),
+        { status: 401, headers: { 'Content-Type': 'application/json' } }
+      )
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      await geminiSpeech({ apiKey: 'test-key', text: 'Olá', voice: 'Sulafat' });
+      expect.fail('Expected geminiSpeech to throw');
+    } catch (err) {
+      expect(err).toBeInstanceOf(GeminiApiError);
+      const apiErr = err as GeminiApiError;
+      expect(apiErr.code).toBe('INVALID_API_KEY');
+      expect(apiErr.status).toBe(401);
+      expect(apiErr.detail).toContain('API key not valid');
+      expect(apiErr.detail).not.toContain('AIzaSyLeakedTestKey');
+    }
+    // Should not retry INVALID_API_KEY across other models
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back from interactions TTS models to generateContent and returns a valid WAV Blob', async () => {
+    const pcmBytes = new Uint8Array(128).fill(7);
+    const base64Pcm = btoa(String.fromCharCode(...pcmBytes));
+    const calledUrls: string[] = [];
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        const url = String(input);
+        calledUrls.push(url);
+        if (url.endsWith('/interactions')) {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { store?: unknown };
+          expect(body.store).toBeUndefined();
+          const status = calledUrls.length === 1 ? 400 : calledUrls.length === 2 ? 404 : 429;
+          return new Response(
+            JSON.stringify({ error: { message: `Failed with ${status}` } }),
+            { status, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    {
+                      inlineData: {
+                        mimeType: 'audio/l16;rate=24000',
+                        data: base64Pcm
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+
+    const blob = await geminiSpeech({ apiKey: 'valid-key', text: 'Olá mundo', voice: 'Sulafat' });
+    expect(calledUrls.filter((u) => u.endsWith('/interactions'))).toHaveLength(
+      GEMINI_TTS_MODELS.length
+    );
+    expect(calledUrls[calledUrls.length - 1]).toContain(
+      `/models/${GEMINI_GENERATE_CONTENT_TTS_MODEL}:generateContent`
+    );
+    expect(blob.type).toBe('audio/wav');
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    expect(String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3])).toBe('RIFF');
+    expect(bytes.length).toBe(44 + pcmBytes.length);
+  });
+});
+
+describe('TtsReaderController stops instead of falling back to robotic speechSynthesis', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function setupDomMocks() {
+    const speak = vi.fn();
+    const cancel = vi.fn();
+    const storage = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storage.get(k) ?? null,
+      setItem: (k: string, v: string) => storage.set(k, v),
+      removeItem: (k: string) => storage.delete(k)
+    });
+    vi.stubGlobal('document', {
+      documentElement: { lang: 'pt-BR' }
+    });
+    vi.stubGlobal('window', {
+      speechSynthesis: {
+        speaking: false,
+        pending: false,
+        getVoices: () => [{ voiceURI: 'maria', name: 'Microsoft Maria', lang: 'pt-BR', localService: true }],
+        speak,
+        cancel,
+        addEventListener: () => undefined
+      },
+      setInterval: globalThis.setInterval.bind(globalThis),
+      clearInterval: globalThis.clearInterval.bind(globalThis)
+    });
+    vi.stubGlobal('SpeechSynthesisUtterance', class {
+      text: string;
+      constructor(text: string) {
+        this.text = text;
+      }
+    });
+    vi.stubGlobal('Audio', class {
+      src = '';
+      preload = 'auto';
+      paused = true;
+      ended = false;
+      muted = false;
+      volume = 1;
+      loop = false;
+      playbackRate = 1;
+      duration = 1;
+      currentTime = 0;
+      onended: (() => void) | null = null;
+      onerror: (() => void) | null = null;
+      addEventListener() {}
+      getAttribute(name: string) {
+        return name === 'src' ? this.src || null : null;
+      }
+      removeAttribute(name: string) {
+        if (name === 'src') this.src = '';
+      }
+      load() {}
+      pause() {
+        this.paused = true;
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+    });
+    return { speak, cancel };
+  }
+
+  it('calls onNotice(gemini_key_invalid) and stops without invoking speechSynthesis', async () => {
+    const { speak } = setupDomMocks();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        new Response(
+          JSON.stringify({ error: { code: 401, message: 'API key not valid' } }),
+          { status: 401, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const notices: Array<{ code: TtsNoticeCode; detail?: string }> = [];
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined,
+      getGeminiApiKey: async () => 'AIzaSyFakeKeyForUnitTest123456',
+      onNotice: (code, detail) => notices.push({ code, detail })
+    });
+    controller.setVoice('gemini:Sulafat');
+
+    await controller.speakStandaloneText('Teste de leitura neural.');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+    expect(controller.currentState).toBe('idle');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].code).toBe('gemini_key_invalid');
+    expect(notices[0].detail).toContain('API key not valid');
+  });
+
+  it('calls onNotice(local_failed) and stops without invoking speechSynthesis when Piper fails', async () => {
+    const { speak } = setupDomMocks();
+    const consoleErrorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const notices: Array<{ code: TtsNoticeCode; detail?: string }> = [];
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined,
+      onNotice: (code, detail) => notices.push({ code, detail })
+    });
+    controller.setVoice('local:pt_BR-edresson-low');
+
+    await controller.speakStandaloneText('Teste de leitura offline.');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    expect(speak).not.toHaveBeenCalled();
+    expect(controller.currentState).toBe('idle');
+    expect(notices).toHaveLength(1);
+    expect(notices[0].code).toBe('local_failed');
   });
 });

@@ -3,7 +3,13 @@
 export type TtsState = 'idle' | 'loading' | 'playing' | 'paused';
 export type TtsProvider = 'local' | 'gemini' | 'browser';
 export type TtsBilingualMode = 'off' | 'en-to-pt' | 'pt-to-en';
-export type TtsNoticeCode = 'fallback_offline' | 'gemini_key_invalid' | 'gemini_fallback_offline';
+export type TtsNoticeCode =
+  | 'fallback_offline'
+  | 'local_failed'
+  | 'gemini_key_invalid'
+  | 'gemini_rate_limited'
+  | 'gemini_failed'
+  | 'gemini_fallback_offline';
 
 export interface TtsVoiceOption {
   voiceURI: string;
@@ -90,11 +96,13 @@ export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
 class TtsApiError extends Error {
   readonly status: number;
   readonly code: string;
+  readonly detail?: string;
 
-  constructor(status: number, code: string) {
-    super(code);
+  constructor(status: number, code: string, detail?: string) {
+    super(detail ? `${code}: ${detail}` : code);
     this.status = status;
     this.code = code;
+    this.detail = detail;
   }
 }
 
@@ -268,7 +276,8 @@ function loadTtsPrefs(): TtsPrefs {
         ? parsed.rate
         : 1.0;
     const rawVoice = typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '';
-    const voiceURI = isPrefixedVoiceUri(rawVoice) ? rawVoice : '';
+    const migratedVoice = rawVoice === 'local:pt_BR-edresson-low' ? '' : rawVoice;
+    const voiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
     const geminiEnabled = Boolean(parsed.geminiEnabled) && voiceURI.startsWith('gemini:');
     const lastGeminiVoiceURI =
       typeof parsed.lastGeminiVoiceURI === 'string' &&
@@ -313,7 +322,7 @@ export interface TtsReaderCallbacks {
   onEndOfBook?: () => void;
   onError?: () => void;
   getGeminiApiKey?: () => Promise<string>;
-  onNotice?: (code: TtsNoticeCode) => void;
+  onNotice?: (code: TtsNoticeCode, detail?: string) => void;
   onSleepTimerChange?: (remainingSec: number | null) => void;
   onSleepTimerDone?: () => void;
   translateSpeechText?: (
@@ -688,10 +697,10 @@ export class TtsReaderController {
     }
   }
 
-  private notifyOnce(code: TtsNoticeCode): void {
+  private notifyOnce(code: TtsNoticeCode, detail?: string): void {
     if (this.noticedCodes.has(code)) return;
     this.noticedCodes.add(code);
-    this.callbacks.onNotice?.(code);
+    this.callbacks.onNotice?.(code, detail);
   }
 
   private ensureAudioEl(): HTMLAudioElement | null {
@@ -1021,12 +1030,12 @@ export class TtsReaderController {
       if ((err as { name?: string })?.name === 'AbortError') throw err;
       if (err instanceof GeminiApiError) {
         if (err.code === 'INVALID_API_KEY' || err.code === 'MISSING_API_KEY') {
-          throw new TtsApiError(401, 'INVALID_API_KEY');
+          throw new TtsApiError(401, 'INVALID_API_KEY', err.detail);
         }
         if (err.code === 'RATE_LIMITED') {
-          throw new TtsApiError(429, 'RATE_LIMITED');
+          throw new TtsApiError(429, 'RATE_LIMITED', err.detail);
         }
-        throw new TtsApiError(502, 'GEMINI_TTS_FAILED');
+        throw new TtsApiError(err.status || 502, 'GEMINI_TTS_FAILED', err.detail);
       }
       throw new TtsApiError(502, 'GEMINI_TTS_FAILED');
     }
@@ -1353,37 +1362,40 @@ export class TtsReaderController {
       if (gen !== this.generation) return;
       if ((err as { name?: string })?.name === 'AbortError') return;
 
+      console.error('[Folio TTS]', provider, err);
+      const detail =
+        err instanceof TtsApiError
+          ? err.detail
+          : err instanceof Error && err.message && err.message !== 'UNSUPPORTED_LOCAL_VOICE'
+            ? err.message.slice(0, 160)
+            : undefined;
+
       if (provider === 'local') {
-        if (this.isBrowserSpeechSupported()) {
-          this.notifyOnce('fallback_offline');
-          this.sessionForcedProvider = 'browser';
-          void this.speakChunkViaBrowser(gen, item, '');
-          return;
-        }
+        this.stop();
+        this.callbacks.onNotice?.('local_failed', detail);
+        return;
       }
 
       if (provider === 'gemini') {
         const isKeyIssue =
           err instanceof TtsApiError &&
           (err.status === 401 || err.code === 'MISSING_API_KEY' || err.code === 'INVALID_API_KEY');
-        this.notifyOnce(isKeyIssue ? 'gemini_key_invalid' : 'gemini_fallback_offline');
-        if (this.isBrowserSpeechSupported()) {
-          this.sessionForcedProvider = 'browser';
-          void this.speakChunkViaBrowser(gen, item, '');
-          return;
+        const isRateLimit =
+          err instanceof TtsApiError && (err.status === 429 || err.code === 'RATE_LIMITED');
+        this.stop();
+        if (isKeyIssue) {
+          this.callbacks.onNotice?.('gemini_key_invalid', detail);
+        } else if (isRateLimit) {
+          this.callbacks.onNotice?.('gemini_rate_limited', detail);
+        } else {
+          this.callbacks.onNotice?.('gemini_failed', detail);
         }
+        return;
       }
 
       if (err instanceof TtsApiError && err.code === 'EMPTY_AUDIO') {
         this.cursor++;
         void this.speakCurrentCursor(gen);
-        return;
-      }
-
-      const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
-      if (isOffline && this.isBrowserSpeechSupported()) {
-        this.notifyOnce('fallback_offline');
-        void this.speakChunkViaBrowser(gen, item, '');
         return;
       }
 
