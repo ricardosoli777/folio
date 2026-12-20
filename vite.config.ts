@@ -217,6 +217,9 @@ export default defineConfig({
   optimizeDeps: {
     exclude: ['@diffusionstudio/vits-web']
   },
+  worker: {
+    format: 'es'
+  },
   build: {
     target: 'esnext'
   },

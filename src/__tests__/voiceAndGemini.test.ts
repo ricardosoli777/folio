@@ -15,7 +15,8 @@ import {
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
   mapIpaToVocabIds,
-  synthesizeLocalNeuralWav
+  synthesizeLocalNeuralWav,
+  validateWaveformSamples
 } from '../localNeuralTts';
 import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
 import { VoiceInputController } from '../voiceInput';
@@ -457,7 +458,26 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(notices[0].detail).toBe('HTTP 502 upstream');
   });
 
-  it('splits Kokoro text into <= 220 char chunks and prefetches 2 chunks ahead', async () => {
+  it('validates Kokoro waveform samples and rejects NaN, silence, or exploded amplitudes', () => {
+    const good = new Float32Array(64).fill(0.25);
+    expect(validateWaveformSamples(good)).toBe(true);
+
+    const tooShort = new Float32Array(10).fill(0.25);
+    expect(validateWaveformSamples(tooShort)).toBe(false);
+
+    const withNaN = new Float32Array(64).fill(0.25);
+    withNaN[12] = Number.NaN;
+    expect(validateWaveformSamples(withNaN)).toBe(false);
+
+    const silent = new Float32Array(64).fill(0);
+    expect(validateWaveformSamples(silent)).toBe(false);
+
+    const exploded = new Float32Array(64).fill(0.25);
+    exploded[3] = 818822784;
+    expect(validateWaveformSamples(exploded)).toBe(false);
+  });
+
+  it('splits Kokoro text into <= 135 char chunks (first <= 100) and eagerly prefetches 2 chunks ahead', async () => {
     setupDomMocks();
     const calls: string[] = [];
     vi.spyOn(localNeuralTts, 'synthesizeLocalNeuralWav').mockImplementation(
@@ -468,9 +488,9 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     );
 
     const longText = [
-      'A leitura silenciosa abre portas para mundos novos e ajuda a acalmar a mente depois de um dia longo.',
+      'A leitura silenciosa abre portas para mundos novos e acalma a mente após um dia longo.',
       'Com o Folio Paper você acompanha cada página com conforto visual de papel real em qualquer dispositivo.',
-      'A narração com Kokoro usa aceleração por placa de vídeo para fluir continuamente sem pausas ou engasgos.',
+      'A narração com Kokoro roda em paralelo fora da tela para fluir continuamente sem pausas ou engasgos.',
       'Enquanto um parágrafo toca nos fones, os dois próximos trechos já ficam prontos na fila de reprodução.'
     ].join(' ');
 
@@ -483,11 +503,11 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     await controller.speakStandaloneText(longText);
     await new Promise((resolve) => setTimeout(resolve, 40));
 
-    // Chunk 0 played + chunks 1 and 2 prefetched immediately = 3 calls
+    // Chunk 0 + eagerly prefetched chunks 1 and 2 = >= 3 calls
     expect(calls.length).toBeGreaterThanOrEqual(3);
-    expect(calls[0].length).toBeLessThanOrEqual(110);
+    expect(calls[0].length).toBeLessThanOrEqual(100);
     for (const chunk of calls) {
-      expect(chunk.length).toBeLessThanOrEqual(220);
+      expect(chunk.length).toBeLessThanOrEqual(135);
     }
   });
 });

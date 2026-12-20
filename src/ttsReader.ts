@@ -857,7 +857,7 @@ export class TtsReaderController {
 
   private getChunkLimits(provider: TtsProvider, voiceId: string): { firstMax: number; restMax: number } {
     if (provider === 'local' && voiceId.startsWith('kokoro:')) {
-      return { firstMax: 110, restMax: 220 };
+      return { firstMax: 100, restMax: 135 };
     }
     return { firstMax: 160, restMax: 520 };
   }
@@ -1233,9 +1233,15 @@ export class TtsReaderController {
     }
 
     const currentIdx = this.cursor;
+    const isKokoroLocal = provider === 'local' && baseNeuralVoiceId.startsWith('kokoro:');
+    const currentJob = this.fetchNeuralAudioUrl(gen, currentIdx, provider, neuralVoiceId);
+    if (isKokoroLocal) {
+      // Immediately start upcoming chunks on parallel Kokoro workers after Chunk 0 is queued first.
+      this.prefetchNextChunk(gen, currentIdx + 1, provider, baseNeuralVoiceId, lang);
+    }
     let url: string;
     try {
-      url = await this.fetchNeuralAudioUrl(gen, currentIdx, provider, neuralVoiceId);
+      url = await currentJob;
     } catch (err) {
       if (gen !== this.generation) return;
       if ((err as { name?: string })?.name === 'AbortError') return;
