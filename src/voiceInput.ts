@@ -82,7 +82,12 @@ export class VoiceInputController {
     }
   }
 
-  start(lang: string, initialText: string, callbacks: VoiceInputCallbacks): void {
+  start(
+    lang: string,
+    initialText: string,
+    callbacks: VoiceInputCallbacks,
+    options?: { autoStopSilenceMs?: number }
+  ): void {
     const Ctor = getSpeechRecognitionCtor();
     if (!Ctor) {
       callbacks.onError?.('unsupported');
@@ -93,12 +98,36 @@ export class VoiceInputController {
 
     const gen = ++this.generation;
     const prefix = initialText.replace(/\s+/g, ' ').trim();
+    const autoStopMs =
+      options?.autoStopSilenceMs && options.autoStopSilenceMs > 0
+        ? options.autoStopSilenceMs
+        : 0;
     let committed = '';
     let manualStop = false;
     let aborted = false;
     let fatalError = false;
     let restartCount = 0;
     let startedOnce = false;
+    let hasSpokenContent = false;
+    let silenceTimer: number | null = null;
+
+    const clearSilenceTimer = (): void => {
+      if (silenceTimer !== null) {
+        window.clearTimeout(silenceTimer);
+        silenceTimer = null;
+      }
+    };
+
+    const armSilenceTimer = (): void => {
+      if (autoStopMs <= 0) return;
+      clearSilenceTimer();
+      silenceTimer = window.setTimeout(() => {
+        silenceTimer = null;
+        if (gen === this.generation && !manualStop && !aborted && !fatalError) {
+          this.stop();
+        }
+      }, autoStopMs);
+    };
 
     const buildFullText = (finalPart: string, interimPart: string): string => {
       return [prefix, committed, finalPart, interimPart]
@@ -110,6 +139,7 @@ export class VoiceInputController {
 
     const finishSession = (emitEnd: boolean): void => {
       if (gen !== this.generation) return;
+      clearSilenceTimer();
       this.clearRestartTimer();
       this.recognition = null;
       this.listening = false;
@@ -123,6 +153,7 @@ export class VoiceInputController {
     this.stopActiveSessionFn = () => {
       if (gen !== this.generation) return;
       manualStop = true;
+      clearSilenceTimer();
       this.clearRestartTimer();
       const active = this.recognition;
       if (active) {
@@ -138,6 +169,7 @@ export class VoiceInputController {
 
     this.abortActiveSessionFn = () => {
       aborted = true;
+      clearSilenceTimer();
       this.clearRestartTimer();
       const active = this.recognition;
       this.recognition = null;
@@ -194,7 +226,12 @@ export class VoiceInputController {
         }
         sessionFinal = finalAccum.trim();
         sessionInterim = interimAccum.trim();
-        callbacks.onTranscript?.(buildFullText(sessionFinal, sessionInterim));
+        const full = buildFullText(sessionFinal, sessionInterim);
+        if (full && full !== prefix) {
+          hasSpokenContent = true;
+          armSilenceTimer();
+        }
+        callbacks.onTranscript?.(full);
       };
 
       recognition.onerror = (ev) => {
@@ -231,6 +268,11 @@ export class VoiceInputController {
         if (segment) {
           committed = [committed, segment].filter(Boolean).join(' ').replace(/\s+/g, ' ').trim();
           callbacks.onTranscript?.(buildFullText('', ''));
+        }
+
+        if (autoStopMs > 0 && hasSpokenContent && !fatalError && !aborted) {
+          finishSession(true);
+          return;
         }
 
         if (!manualStop && !aborted && !fatalError && restartCount < 20) {

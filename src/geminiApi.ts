@@ -155,6 +155,22 @@ export function extractGeminiText(data: unknown): string {
 
 /** Finds the first base64 audio payload anywhere in an Interactions response. */
 export function extractGeminiAudio(data: unknown): { base64: string; mime: string } | null {
+  if (data && typeof data === 'object') {
+    const top = data as {
+      output_audio?: { data?: unknown; mime_type?: unknown; mimeType?: unknown };
+    };
+    const oa = top.output_audio;
+    if (oa && typeof oa.data === 'string' && oa.data.length > 64) {
+      const mime =
+        typeof oa.mime_type === 'string'
+          ? oa.mime_type
+          : typeof oa.mimeType === 'string'
+            ? oa.mimeType
+            : '';
+      return { base64: oa.data, mime: mime || 'audio/wav' };
+    }
+  }
+
   const seen = new Set<unknown>();
   const walk = (node: unknown): { base64: string; mime: string } | null => {
     if (!node || typeof node !== 'object' || seen.has(node)) return null;
@@ -241,11 +257,59 @@ export async function geminiChat(params: {
   throw lastErr instanceof Error ? lastErr : new GeminiApiError('REQUEST_FAILED');
 }
 
+export function wrapPcm16AsWav(pcmBytes: Uint8Array, sampleRate = 24000): Blob {
+  const header = new ArrayBuffer(44);
+  const view = new DataView(header);
+  const writeStr = (offset: number, str: string) => {
+    for (let i = 0; i < str.length; i++) {
+      view.setUint8(offset + i, str.charCodeAt(i));
+    }
+  };
+  writeStr(0, 'RIFF');
+  view.setUint32(4, 36 + pcmBytes.byteLength, true);
+  writeStr(8, 'WAVE');
+  writeStr(12, 'fmt ');
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, sampleRate, true);
+  view.setUint32(28, sampleRate * 2, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, 'data');
+  view.setUint32(40, pcmBytes.byteLength, true);
+  const out = new Uint8Array(44 + pcmBytes.byteLength);
+  out.set(new Uint8Array(header), 0);
+  out.set(pcmBytes, 44);
+  return new Blob([out], { type: 'audio/wav' });
+}
+
+function hasAudioContainerHeader(bytes: Uint8Array): boolean {
+  if (bytes.length < 4) return false;
+  // RIFF (WAV), OggS, fLaC, ID3 (MP3), or MPEG frame sync (0xFF 0xFB/F3/F2)
+  if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46) return true;
+  if (bytes[0] === 0x4f && bytes[1] === 0x67 && bytes[2] === 0x67 && bytes[3] === 0x53) return true;
+  if (bytes[0] === 0x66 && bytes[1] === 0x4c && bytes[2] === 0x61 && bytes[3] === 0x43) return true;
+  if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;
+  if (bytes[0] === 0xff && (bytes[1] & 0xe0) === 0xe0) return true;
+  return false;
+}
+
 function base64ToBlob(base64: string, mime: string): Blob {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);
   for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-  return new Blob([bytes], { type: mime });
+  const lower = mime.toLowerCase();
+  const isRawPcm =
+    lower.includes('l16') ||
+    lower.includes('pcm') ||
+    (!hasAudioContainerHeader(bytes) && (!lower || lower === 'audio/wav'));
+  if (isRawPcm) {
+    const rateMatch = lower.match(/rate=(\d{4,6})/);
+    const rate = rateMatch ? Number(rateMatch[1]) : 24000;
+    return wrapPcm16AsWav(bytes, rate);
+  }
+  return new Blob([bytes], { type: mime.startsWith('audio/') ? mime : 'audio/wav' });
 }
 
 export async function geminiSpeech(params: {

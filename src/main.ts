@@ -750,6 +750,10 @@ class FolioApp {
     this.ttsVoiceSelect.addEventListener('change', () => {
       void (async () => {
         const selected = this.ttsVoiceSelect.value;
+        const selectedLabel =
+          this.ttsVoiceSelect.selectedOptions?.[0]?.textContent?.trim() || selected;
+        if (!selected) return;
+
         if (selected.startsWith('gemini:')) {
           if (!this.requirePro('tts')) {
             this.populateTtsVoices();
@@ -759,22 +763,29 @@ class FolioApp {
           if (!key) {
             this.showToast(t('ttsGeminiNeedKeyToast'));
             this.populateTtsVoices();
+            this.aiKeySettingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
             this.inputSheetAiKey.focus();
             return;
           }
           if (!looksLikeGeminiKey(key)) {
             this.showToast(t('ttsGeminiNeedOpenAiKeyToast'));
             this.populateTtsVoices();
+            this.aiKeySettingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            this.inputSheetAiKey.focus();
             return;
           }
           this.tts.setVoice(selected);
           this.toggleGeminiTts.checked = true;
+          this.populateTtsVoices();
           this.renderLocalVoicesManager();
+          this.showToast(t('ttsVoiceChangedToast', { name: selectedLabel }));
           return;
         }
         this.tts.setVoice(selected);
         this.toggleGeminiTts.checked = this.proAccess.isPro && this.tts.isGeminiEnabled;
+        this.populateTtsVoices();
         this.renderLocalVoicesManager();
+        this.showToast(t('ttsVoiceChangedToast', { name: selectedLabel }));
       })();
     });
 
@@ -1030,7 +1041,7 @@ class FolioApp {
           return;
         }
         await saveGeminiKey(val);
-        if (val && this.proAccess.isPro && !this.tts.getEffectiveVoiceURI(getLocale()).startsWith('local:')) {
+        if (val && this.proAccess.isPro) {
           this.tts.setGeminiEnabled(true);
         }
         await this.syncAiKeyUi();
@@ -1050,7 +1061,7 @@ class FolioApp {
           return;
         }
         await saveGeminiKey(val);
-        if (val && this.proAccess.isPro && !this.tts.getEffectiveVoiceURI(getLocale()).startsWith('local:')) {
+        if (val && this.proAccess.isPro) {
           this.tts.setGeminiEnabled(true);
         }
         await this.syncAiKeyUi();
@@ -3212,12 +3223,12 @@ class FolioApp {
     if (!this.ttsVoiceSelect) return;
     const locale = getLocale();
     const storedLocal = LOCAL_NEURAL_VOICES.filter((v) => this.storedLocalVoiceIds.has(v.id));
-    let effective = this.tts.getEffectiveVoiceURI(locale);
-
-    // Only keep downloaded offline voices and Gemini 3.8 Flash voices in the selector.
+    const deviceVoices = this.tts.listBrowserVoices(locale).slice(0, 12);
+    const effective = this.tts.getEffectiveVoiceURI(locale);
     const isAllowed =
-      (effective.startsWith('local:') && storedLocal.some((v) => v.voiceURI === effective)) ||
-      (effective.startsWith('gemini:') && this.tts.isGeminiEnabled);
+      (effective.startsWith('gemini:') && this.tts.isGeminiEnabled) ||
+      (effective.startsWith('browser:') && deviceVoices.some((v) => v.voiceURI === effective)) ||
+      (effective.startsWith('local:') && storedLocal.some((v) => v.voiceURI === effective));
 
     this.ttsVoiceSelect.innerHTML = '';
 
@@ -3246,11 +3257,11 @@ class FolioApp {
       this.ttsVoiceSelect.appendChild(group);
     };
 
+    appendGroup(t('ttsGroupGemini'), GEMINI_NEURAL_VOICES);
+    appendGroup(t('ttsGroupDevice'), deviceVoices);
     if (storedLocal.length > 0) {
       appendGroup(t('ttsGroupLocalNeural'), storedLocal);
     }
-
-    appendGroup(t('ttsGroupGemini'), GEMINI_NEURAL_VOICES);
   }
 
   private async ensureNeuralVoiceBeforePlay(): Promise<boolean> {
@@ -3261,6 +3272,15 @@ class FolioApp {
 
     const locale = getLocale();
     const effective = this.tts.getEffectiveVoiceURI(locale);
+    if (effective.startsWith('gemini:') && this.tts.isGeminiEnabled) {
+      const key = await getSavedGeminiKey();
+      if (key && looksLikeGeminiKey(key)) {
+        return true;
+      }
+    }
+    if (effective.startsWith('browser:')) {
+      return true;
+    }
     if (
       effective.startsWith('local:') &&
       this.storedLocalVoiceIds.has(effective.slice('local:'.length))
@@ -3268,71 +3288,50 @@ class FolioApp {
       return true;
     }
 
-    if (effective.startsWith('gemini:') && this.tts.isGeminiEnabled) {
-      const key = await getSavedGeminiKey();
-      if (key && looksLikeGeminiKey(key)) {
-        return true;
-      }
+    // 1. Prefer Google Gemini studio voice whenever a valid key is saved
+    const savedKey = await getSavedGeminiKey();
+    if (savedKey && looksLikeGeminiKey(savedKey) && this.proAccess.isPro) {
+      this.tts.setGeminiEnabled(true);
+      this.toggleGeminiTts.checked = true;
+      this.populateTtsVoices();
+      this.renderLocalVoicesManager();
+      return true;
     }
 
+    // 2. Next prefer a Natural / Online / Google device voice matching the locale
+    const preferredPrefix = locale === 'en' ? 'en' : 'pt';
+    const browserVoices = this.tts.listBrowserVoices(locale);
+    const bestNatural = browserVoices.find(
+      (v) =>
+        v.lang.toLowerCase().startsWith(preferredPrefix) &&
+        /natural|online|google/i.test(v.name)
+    );
+    if (bestNatural) {
+      this.tts.setVoice(bestNatural.voiceURI);
+      this.toggleGeminiTts.checked = false;
+      this.populateTtsVoices();
+      this.renderLocalVoicesManager();
+      return true;
+    }
+
+    // 3. Fallback to any already-downloaded local Piper voice (never force-download)
     const storedLocal = LOCAL_NEURAL_VOICES.filter((v) => this.storedLocalVoiceIds.has(v.id));
     if (storedLocal.length > 0) {
-      const preferredPrefix = locale === 'en' ? 'en-' : 'pt-';
-      const best =
+      const bestLocal =
         storedLocal.find((v) => v.lang.toLowerCase().startsWith(preferredPrefix)) ??
         storedLocal[0];
-      this.tts.setVoice(best.voiceURI);
+      this.tts.setVoice(bestLocal.voiceURI);
+      this.toggleGeminiTts.checked = false;
       this.populateTtsVoices();
       this.renderLocalVoicesManager();
       return true;
     }
 
-    const defaultId = locale === 'en' ? 'en_US-hfc_female-medium' : 'pt_BR-faber-medium';
-    const target = LOCAL_NEURAL_VOICES.find((v) => v.id === defaultId) ?? LOCAL_NEURAL_VOICES[0];
-
-    if (
-      !isLocalNeuralTtsSupported() ||
-      (typeof navigator !== 'undefined' && navigator.onLine === false)
-    ) {
-      this.showToast(t('ttsNeedVoiceOfflineToast'));
-      this.appearance.open();
-      this.localVoicesBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
-    }
-
-    if (this.downloadingLocalVoices.has(target.id)) {
-      this.appearance.open();
-      this.localVoicesBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return false;
-    }
-
+    // 4. No high-quality voice configured yet -> guide user to Gemini key or voice picker
     this.appearance.open();
-    this.localVoicesBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    this.showToast(t('ttsAutoDownloadToast', { name: target.name }));
-    this.downloadingLocalVoices.set(target.id, 1);
-    this.renderLocalVoicesManager();
-
-    try {
-      await downloadLocalVoice(target.id, (p) => {
-        this.downloadingLocalVoices.set(target.id, p);
-        this.renderLocalVoicesManager();
-      });
-      const updated = await getStoredLocalVoiceIds();
-      this.storedLocalVoiceIds = new Set(updated);
-      this.storedLocalVoiceIds.add(target.id);
-      this.downloadingLocalVoices.delete(target.id);
-      this.tts.setVoice(target.voiceURI);
-      this.populateTtsVoices();
-      this.renderLocalVoicesManager();
-      this.appearance.close();
-      this.showToast(t('ttsLocalDownloadedToast', { name: target.name }));
-      return true;
-    } catch {
-      this.downloadingLocalVoices.delete(target.id);
-      this.renderLocalVoicesManager();
-      this.showToast(t('ttsLocalErrorToast'));
-      return false;
-    }
+    this.aiKeySettingsSection.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    this.showToast(t('ttsPreferGeminiHint'));
+    return false;
   }
 
   private renderLocalVoicesManager(): void {
@@ -3392,8 +3391,10 @@ class FolioApp {
             e.stopPropagation();
             if (!this.requirePro('tts')) return;
             this.tts.setVoice(voice.voiceURI);
+            this.toggleGeminiTts.checked = false;
             this.populateTtsVoices();
             this.renderLocalVoicesManager();
+            this.showToast(t('ttsVoiceChangedToast', { name: voice.name }));
           });
           actions.appendChild(useBtn);
         }
@@ -3620,45 +3621,56 @@ class FolioApp {
     this.tts.prepareAudioGesture();
     const lang = getLocale() === 'en' ? 'en-US' : 'pt-BR';
 
-    this.voiceInput.start(lang, autoSubmitOnEnd ? '' : this.inputAiQuestion.value, {
-      onStart: () => {
-        this.btnAiMic.classList.add('is-listening');
-        this.btnAiMic.setAttribute('aria-pressed', 'true');
-        this.aiMicStatus.hidden = false;
-      },
-      onTranscript: (text) => {
-        this.inputAiQuestion.value = text;
-        this.aiQuestionWasDictated = Boolean(text.trim());
-        this.inputAiQuestion.scrollLeft = this.inputAiQuestion.scrollWidth;
-      },
-      onEnd: () => {
-        this.resetAiMicUi();
-        if (autoSubmitOnEnd && !this.aiPanel.hidden) {
-          const q = this.inputAiQuestion.value.trim();
-          if (q && this.aiCurrentPassage) {
-            this.inputAiQuestion.value = '';
-            this.aiQuestionWasDictated = false;
-            this.tts.prepareAudioGesture();
-            this.setActiveAiModeChip('explain');
-            void this.runAiExplanation('ask', q, true);
+    this.voiceInput.start(
+      lang,
+      autoSubmitOnEnd ? '' : this.inputAiQuestion.value,
+      {
+        onStart: () => {
+          this.btnAiMic.classList.add('is-listening');
+          this.btnAiMic.setAttribute('aria-pressed', 'true');
+          const labelSpan = this.aiMicStatus.querySelector<HTMLElement>('span:last-child');
+          if (labelSpan) {
+            labelSpan.textContent = autoSubmitOnEnd
+              ? t('ttsMicAutoSendStatus')
+              : t('aiMicListeningText');
+          }
+          this.aiMicStatus.hidden = false;
+        },
+        onTranscript: (text) => {
+          this.inputAiQuestion.value = text;
+          this.aiQuestionWasDictated = Boolean(text.trim());
+          this.inputAiQuestion.scrollLeft = this.inputAiQuestion.scrollWidth;
+        },
+        onEnd: () => {
+          this.resetAiMicUi();
+          if (autoSubmitOnEnd && !this.aiPanel.hidden) {
+            const q = this.inputAiQuestion.value.trim();
+            if (q && this.aiCurrentPassage) {
+              this.inputAiQuestion.value = '';
+              this.aiQuestionWasDictated = false;
+              this.tts.prepareAudioGesture();
+              this.setActiveAiModeChip('explain');
+              void this.runAiExplanation('ask', q, true);
+            }
+          }
+        },
+        onError: (code) => {
+          this.resetAiMicUi();
+          if (code === 'permission_denied') {
+            this.showToast(t('aiMicDeniedToast'));
+          } else if (code === 'no_speech') {
+            this.showToast(t('aiMicNoSpeechToast'));
+          } else if (code === 'no_mic') {
+            this.showToast(t('aiMicNoMicToast'));
+          } else if (code === 'unsupported') {
+            this.showToast(t('aiMicUnsupportedToast'));
+          } else {
+            this.showToast(t('aiMicErrorToast'));
           }
         }
       },
-      onError: (code) => {
-        this.resetAiMicUi();
-        if (code === 'permission_denied') {
-          this.showToast(t('aiMicDeniedToast'));
-        } else if (code === 'no_speech') {
-          this.showToast(t('aiMicNoSpeechToast'));
-        } else if (code === 'no_mic') {
-          this.showToast(t('aiMicNoMicToast'));
-        } else if (code === 'unsupported') {
-          this.showToast(t('aiMicUnsupportedToast'));
-        } else {
-          this.showToast(t('aiMicErrorToast'));
-        }
-      }
-    });
+      autoSubmitOnEnd ? { autoStopSilenceMs: 1600 } : undefined
+    );
   }
 
   private async interruptTtsAndAskAi(): Promise<void> {
@@ -3686,6 +3698,16 @@ class FolioApp {
     this.pendingResumeBookTts = snapshot;
     await this.openAiExplainPanel(passage, false);
     this.syncAiResumeBanner();
+
+    const key = await getSavedGeminiKey();
+    if (!key || !looksLikeGeminiKey(key)) {
+      this.aiKeyBox.hidden = false;
+      this.inputAiKey.value = key;
+      this.inputAiKey.focus();
+      this.showToast(t('aiNeedAuthToSendToast'));
+      return;
+    }
+
     if (isVoiceInputSupported()) {
       this.startAiVoiceDictation(true);
     } else {

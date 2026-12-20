@@ -3257,7 +3257,7 @@ html[data-dark='false'] .reflow-leaf-body {
   left: 50%;
   top: calc(var(--topbar-height) + env(safe-area-inset-top) + 12px);
   transform: translateX(-50%);
-  z-index: 120;
+  z-index: 220;
   max-width: calc(100vw - 28px);
   padding: 9px 16px;
   border-radius: 999px;
