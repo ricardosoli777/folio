@@ -144,8 +144,8 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
 ## Funcionalidades
 
 - **Conforto de Papel de Livro Físico & Estilo Kindle Fosco**
-  - **6 temas de papel:** *Papel Pólen*, *E-Ink / Kindle Fosco*, *Marfim Editorial*, *Sépia Antigo*, *Noturno Quente* e *Branco Original*.
-  - **4 fontes offline integradas** (*Literata*, *EB Garamond*, *Inter*, *Atkinson Hyperlegible*), ajustes finos de **Calor**, **Brilho**, **Contraste da Tinta**, **Véu Anti-reflexo** e **Textura de Fibra**.
+  - **10 temas de papel:** *Papel Pólen*, *E-Ink / Kindle Fosco*, *Sépia Antigo*, *Marfim Editorial*, *Verde Sálvia*, *Kraft*, *Branco Original*, *Noturno Quente*, *Azul Noite* e *OLED Preto*.
+  - **8 fontes offline integradas** (*Literata*, *EB Garamond*, *Inter*, *Atkinson Hyperlegible*, *Lora*, *Merriweather*, *Crimson Pro* e *Lexend*) e **Conforto Fino** com presets de 1 toque (*Dia / Sol*, *Noite*, *Estudo*), **Margens Laterais** (*Estreita / Normal / Larga*), **Alinhamento** (*Justificado / Esquerda*), **Espaço entre Parágrafos**, **Espaçamento entre Linhas**, **Calor**, **Brilho**, **Contraste da Tinta**, **Véu Anti-reflexo** e **Textura de Fibra**.
   - **Abertura instantânea (Cache-First):** carrega direto do cache local com cor de papel inline desde o primeiro quadro (sem tela preta no celular) e atualiza em segundo plano.
   - **Paginação realista estilo livro:** cálculo automático para caber na tela (`BookPaginator`), animação de virada de página e navegação por toque nas laterais (30% esquerda/direita), deslize ou setas do teclado.
 - **Suporte Multi-Formato (5 Formatos)**
@@ -153,10 +153,10 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
   - **EPUB (`.epub`, sem DRM)** — extrai capa, título, autor, sumário de capítulos e texto fluido via `jszip` sob demanda.
   - **XML e Notas Fiscais (`.xml`)** — visualizador dedicado para **NF-e / NFC-e** com resumo, emitente/destinatário, itens, árvore XML e código formatado.
   - **Word (`.docx`)** — conversão limpa em capítulos estilo livro via `mammoth`.
-  - **Excel e CSV (`.xlsx`, `.xls`, `.csv`)** — abas por planilha, filtro e visualização confortável via SheetJS (`xlsx`).
-- **Marca-texto (3 Cores), Notas Pessoais & Exportar Resumo (`.md`)**
-  - Barra flutuante ao selecionar texto com **Amarelo**, **Verde**, **Rosa**, **Nota** e **Explicar**.
-  - **Modo Marca-texto** dedicado (4 cores de tinta de papel: **Amarelo, Verde, Rosa e Azul**) com destaque em 1 toque na frase, arrastar para grifar, camada visual alinhada tanto no Texto Fluido quanto no **PDF Original**, menu rápido para trocar cor/nota/IA/apagar, aba dedicada **Grifos** na barra lateral, sincronização automática no Google Drive e exportação em **Markdown (`.md`)**.
+  - **Excel e CSV (`.xlsx`, `.xls`, `.csv`)** — abas por planilha, filtro e visualização confortável via parser leve sem dependências externas (`JSZip` + `DOMParser` para `.xlsx` e CSV RFC-4180 com detecção automática de `,` / `;`).
+- **Marca-texto (4 Cores), Notas Pessoais & Exportar Resumo (`.md`)**
+  - Barra flutuante ao selecionar texto com **Amarelo**, **Verde**, **Rosa**, **Azul**, **Nota**, **Dicionário** e **Explicar**.
+  - **Modo Marca-texto** dedicado (4 cores de tinta de papel: **Amarelo, Verde, Rosa e Azul**) com destaque em 1 toque na frase, arrastar para grifar, camada visual alinhada tanto no Texto Fluido quanto no **PDF Original**, menu rápido para trocar cor/nota/IA/apagar, aba dedicada **Grifos** na barra lateral, sincronização automática no Google Drive com tombstones de exclusão (grifos apagados não voltam em outros aparelhos) e exportação em **Markdown (`.md`)**.
 - **Assinar e Preencher PDF (`pdf-lib`)**
   - **Bloco de assinatura reutilizável** (dedo ou mouse, tinta preta ou azul) salvo localmente no IndexedDB.
   - Insira, arraste e redimensione **Assinatura**, **+ Texto** e **+ Data** em qualquer página do PDF, salvando via **Salvar PDF como...** ou **Salvar no Folio**.
@@ -165,6 +165,11 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
   - **Recortar página (Crop):** selecione qualquer região do PDF e copie ou salve como PNG ou PDF recortado.
 - **Pastas / Coleções na Biblioteca (Subpastas Reais no Drive)**
   - Organize livros, estudos e documentos em pastas que viram **subpastas reais dentro de `Folio/`** no seu Google Drive e sincronizam entre PC e celular.
+  - Cada card de livro traz um **seletor global de pastas** (com opção `+ Pasta...` para criar nova pasta visível imediatamente em todos os livros) e a **busca da biblioteca também encontra livros pelo nome da pasta**.
+- **Estatísticas de Leitura (`📊 Estatísticas`)**
+  - Aba dedicada na biblioteca mostrando quantos livros estão **Lidos**, **Iniciados** e **Não lidos**, tempo total de leitura, média diária e gráfico dos últimos 7 dias, sequência de dias lidos, total de grifos e lista rápida **Em andamento**.
+- **Dicionário Multilíngue (`Dicionário`)**
+  - Consulta em 1 toque pela barra de seleção de texto (ou busca manual) com suporte a **Auto, PT, EN, ES, FR, DE e IT**, definições reais em português (*Dicionário Aberto*), definições em inglês com áudio de pronúncia, redução simples de plural, sinônimos clicáveis, **cache offline de até 200 palavras** e fallback opcional com Gemini IA.
 - **Narração em Áudio Neural Offline (Piper WASM) + Bilíngue + Timer de Dormir**
   - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), além da **voz neural do Gemini 3.8 Flash** com a sua chave gratuita do Google e guia passo a passo integrado.
   - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
@@ -172,7 +177,7 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
   - **Timer de dormir** (`10m`, `15m`, `30m`, `45m`) com redução suave de volume nos últimos 4 segundos e parada imediata ao fechar o app ou trocar de livro.
 - **Folio Grátis vs. Folio Pro (Pagamento Único Vitalício)**
-  - **Grátis para sempre:** leitura ilimitada offline (PDF, EPUB, Word, Excel, NF-e), 6 temas de papel, 4 fontes, zoom, marca-texto com 4 cores, notas, pastas e sincronização com o Google Drive.
+  - **Grátis para sempre:** leitura ilimitada offline (PDF, EPUB, Word, Excel, NF-e), 10 temas de papel, 8 fontes offline, controles de Conforto Fino, zoom, marca-texto com 4 cores, notas, pastas, estatísticas de leitura, dicionário multilíngue e sincronização com o Google Drive.
   - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** desbloqueia vozes neurais offline, modo bilíngue, assistente de estudo com IA (com a própria chave gratuita do Google Gemini e guia passo a passo), microfone, histórico por livro e links de compartilhamento no Google Drive.
 - **Assistente IA (Google Gemini) + "Relembrar onde parei" + Histórico por Livro**
   - Modos **Explicar**, **Simplificar**, **Resumir**, **Relembrar** (estilo NotebookLM com as últimas páginas lidas), **histórico de conversa salvo por livro** no IndexedDB e **microfone**.
@@ -224,6 +229,9 @@ npm run dev
 # Checagem de tipos TypeScript
 npm run typecheck
 
+# Testes unitários (Vitest)
+npm test
+
 # Build de produção + geração do Service Worker offline (dist/sw.js)
 npm run build
 
@@ -256,9 +264,11 @@ folio/
 │   ├── privacy.html             # Política de Privacidade bilíngue (Google Play)
 │   └── sw.js                    # Stub de Service Worker em dev (produção gerada pelo Vite)
 ├── src/
+│   ├── __tests__/
+│   │   └── core.test.ts         # Testes unitários Vitest (chave Gemini, filtro TTS, CSV, dict, stats)
 │   ├── docEngines/
 │   │   ├── epubEngine.ts        # Leitor .epub sob demanda (jszip) com capa e sumário
-│   │   ├── excelEngine.ts       # Leitor multi-abas para .xlsx / .xls / .csv
+│   │   ├── excelEngine.ts       # Leitor multi-abas .xlsx / .csv via JSZip + DOMParser
 │   │   ├── wordEngine.ts        # Conversor .docx via mammoth -> ReflowBlock[]
 │   │   └── xmlEngine.ts         # Leitor XML + inspetor fiscal NF-e / NFC-e
 │   ├── styles/
@@ -271,17 +281,20 @@ folio/
 │   │   ├── reader.ts            # Virada de página, zoom, toque lateral e grifos inline
 │   │   ├── search.ts            # Busca textual em PDF
 │   │   └── sidebar.ts           # Sumário, miniaturas, marcadores e grifos (.md)
-│   ├── aiExplain.ts             # Cliente da IA/recap + chave local no IndexedDB
-│   ├── driveSync.ts             # Auto-sync Google Drive v3 (subpastas + metadados + refresh token)
+│   ├── aiExplain.ts             # Cliente da IA/recap + auxiliar de sessão do dono
+│   ├── dictionary.ts            # Dicionário multilíngue (Dicionário Aberto, Free Dict, Gemini fallback, cache)
+│   ├── driveSync.ts             # Auto-sync Google Drive v3 (subpastas + metadados + tombstones)
+│   ├── geminiApi.ts             # Cliente direto Google Gemini no aparelho (chat + TTS 3.8 Flash)
 │   ├── i18n.ts                  # Dicionários Português (pt-BR) e Inglês (en)
 │   ├── localNeuralTts.ts        # Vozes neurais offline sob demanda (Piper WASM/OPFS)
-│   ├── main.ts                  # Biblioteca, pastas, Salvar como e ponte Android
+│   ├── main.ts                  # Biblioteca, pastas, stats, dicionário, Salvar como e ponte Android
 │   ├── pdfBuilder.ts            # Construtor de PDF traduzido multi-página
 │   ├── pdfEngine.ts             # Wrapper pdf.js + extração de texto e capas
 │   ├── proAccess.ts             # Controle Folio Grátis vs. Pro e Google Play Billing
+│   ├── readingStats.ts          # Telemetria local de tempo, páginas, sequência e gráfico 7 dias
 │   ├── samplePdf.ts             # Auxiliar de PDF de exemplo
-│   ├── storage.ts               # IndexedDB (folio-reader-db), pastas, grifos e assinatura
-│   ├── themes.ts                # 6 temas de papel e 4 fontes offline
+│   ├── storage.ts               # IndexedDB (folio-reader-db), pastas, grifos e tombstones
+│   ├── themes.ts                # 10 temas de papel e 8 fontes offline
 │   ├── translator.ts            # Tradução local EN -> PT-BR sem chave de API
 │   ├── translatorWorker.ts      # Web Worker auxiliar de tradução local
 │   ├── ttsReader.ts             # Narração neural + Media Session API + Timer de dormir
@@ -296,7 +309,7 @@ folio/
 ├── README.md                    # Documentação em Inglês
 ├── README.pt-BR.md              # Documentação em Português (BR)
 ├── tsconfig.json
-├── vercel.json                  # Cabeçalhos PWA, cache e rotas SPA na Vercel
+├── vercel.json                  # Cabeçalhos de segurança HTTP, cache PWA e rotas SPA na Vercel
 └── vite.config.ts               # Configuração Vite + geração do SW Cache-First
 ```
 

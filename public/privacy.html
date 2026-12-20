@@ -123,8 +123,17 @@
       <h2>3. Recursos Folio Pro (Narração, IA e Compartilhamento)</h2>
       <ul>
         <li>
-          <strong>Narração em áudio neural (TTS):</strong> apenas o trecho de texto sendo narrado no
-          momento é enviado ao serviço de síntese de voz para gerar o áudio de reprodução.
+          <strong>Narração em áudio neural (TTS):</strong> as vozes neurais baixadas no aparelho
+          (Piper) funcionam <strong>100% offline</strong>, sem envio de texto pela rede. Quando você
+          ativa a voz neural do Google Gemini, apenas o trecho sendo narrado é enviado diretamente
+          do seu aparelho à API do Google Gemini usando a sua própria chave (nenhum servidor do
+          Folio recebe esse conteúdo).
+        </li>
+        <li>
+          <strong>Dicionário Multilíngue:</strong> palavras consultadas ficam salvas em cache
+          local no aparelho. Em consultas inéditas, apenas a palavra selecionada é enviada a APIs
+          públicas de dicionário (ou diretamente ao Google Gemini caso usado como fallback com a
+          sua chave).
         </li>
         <li>
           <strong>Assistente de estudo com IA:</strong> apenas o trecho selecionado/página atual e a
@@ -195,8 +204,15 @@
       <h2>3. Folio Pro Features (TTS, AI &amp; Sharing)</h2>
       <ul>
         <li>
-          <strong>Neural Voice Narration:</strong> only the current text chunk being read aloud is
-          sent to the TTS service to return audio.
+          <strong>Neural Voice Narration:</strong> downloaded on-device neural voices (Piper) run
+          <strong>100% offline</strong> with zero network transfer. When you enable Gemini Neural
+          TTS, only the current text chunk is sent directly from your device to the Google Gemini
+          API using your own key (no Folio server receives this content).
+        </li>
+        <li>
+          <strong>Multilingual Dictionary:</strong> looked-up words are cached locally on your
+          device. For uncached lookups, only the single selected word is sent to public dictionary
+          APIs (or directly to Google Gemini if used as fallback with your own key).
         </li>
         <li>
           <strong>AI Study Assistant:</strong> only the selected excerpt/page and your prompt are

@@ -144,8 +144,8 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
 ## Features
 
 - **Physical Book-Paper & Kindle-Style Anti-Glare Reading**
-  - **6 curated paper themes:** *Pollen Paper*, *E-Ink / Kindle Matte*, *Editorial Ivory*, *Antique Sepia*, *Warm Night*, and *Original White*.
-  - **4 bundled offline fonts** (*Literata*, *EB Garamond*, *Inter*, *Atkinson Hyperlegible*) plus fine controls for **Paper Warmth**, **Paper Brightness**, **Ink Contrast**, **Anti-Glare Veil**, and subtle **Paper Fiber Texture**.
+  - **10 curated paper themes:** *Pollen Paper*, *E-Ink / Kindle Matte*, *Antique Sepia*, *Editorial Ivory*, *Sage Green*, *Kraft*, *Original White*, *Warm Night*, *Night Blue*, and *OLED Black*.
+  - **8 bundled offline fonts** (*Literata*, *EB Garamond*, *Inter*, *Atkinson Hyperlegible*, *Lora*, *Merriweather*, *Crimson Pro*, *Lexend*) plus **Fine Comfort** controls: 1-tap presets (*Day / Sun*, *Night*, *Study*), **Side Margins** (*Narrow / Normal / Wide*), **Text Alignment** (*Justified / Left*), **Paragraph Spacing**, **Line Spacing**, **Paper Warmth**, **Paper Brightness**, **Ink Contrast**, **Anti-Glare Veil**, and subtle **Paper Fiber Texture**.
   - **Instant Cache-First Startup:** opens directly from local cache with inline first-paint theme color (no black-screen delay on mobile), updating silently in the background.
   - **Realistic Book Pagination:** screen-fitted leaves (`BookPaginator`) with paper-curl page turns and navigation via side taps (30% left/right), swipes, or arrow keys.
 - **Multi-Format Support (5 Formats)**
@@ -153,10 +153,10 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
   - **EPUB (`.epub`, DRM-free)** — extracts cover image, title, author, chapter Table of Contents, and reflowable book layout via lazy-loaded `jszip`.
   - **XML & Brazilian Invoices (`.xml`)** — specialized **NF-e / NFC-e** viewer with summary cards, itemized tables, collapsible XML tree, and source code view.
   - **Word (`.docx`)** — converted into book-paper chapters via `mammoth`.
-  - **Excel & CSV (`.xlsx`, `.xls`, `.csv`)** — multi-sheet tabs, sorting/filtering, and warm paper styling via SheetJS (`xlsx`).
-- **Highlighter (3 Colors), Personal Notes & Markdown Export**
-  - Floating selection toolbar with **Yellow**, **Green**, **Pink** highlight dots, **Note**, and **Explain**.
-  - Dedicated **Highlighter Mode** button (4 paper-ink colors: **Yellow, Green, Pink, Blue**) with 1-tap sentence highlighting, drag-to-highlight, full visual overlays on both Reflow and **Original PDF** pages, quick popover to change color/note/ask AI/delete, dedicated **Highlights** sidebar tab, automatic Google Drive metadata sync, and **Export Notes (`.md`)**.
+  - **Excel & CSV (`.xlsx`, `.xls`, `.csv`)** — multi-sheet tabs, sorting/filtering, and warm paper styling via a lightweight zero-dependency `JSZip` + `DOMParser` `.xlsx` & RFC-4180 CSV parser (auto-detects `,` / `;`).
+- **Highlighter (4 Colors), Personal Notes & Markdown Export**
+  - Floating selection toolbar with **Yellow**, **Green**, **Pink**, and **Blue** highlight dots, **Note**, **Dictionary**, and **Explain**.
+  - Dedicated **Highlighter Mode** button (4 paper-ink colors: **Yellow, Green, Pink, Blue**) with 1-tap sentence highlighting, drag-to-highlight, full visual overlays on both Reflow and **Original PDF** pages, quick popover to change color/note/ask AI/delete, dedicated **Highlights** sidebar tab, automatic Google Drive metadata sync with deletion tombstones (deleted highlights stay deleted across devices), and **Export Notes (`.md`)**.
 - **Sign & Fill PDF (`pdf-lib`)**
   - Built-in reusable **Signature Pad** (mouse or touch, black/blue ink) saved locally in IndexedDB.
   - Place, drag, and resize **Signatures**, **+ Text**, and **+ Date** stamps on any PDF page, then **Save PDF As...** or **Save to Folio**.
@@ -165,6 +165,11 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
   - **PDF Page Crop Tool (`Crop`)**: select any area of a PDF page and copy or save it as PNG or cropped PDF.
 - **Library Folders / Collections (Mirrored to Google Drive)**
   - Organize books, study notes, and work documents into custom folders that automatically mirror as real subfolders inside `Folio/` on your Google Drive.
+  - Every book card includes a **global folder selector** (with instant `+ Folder...` creation immediately visible across all books) and **library search matches folder names** too.
+- **Reading Statistics (`📊 Statistics`)**
+  - Dedicated library tab showing **Finished**, **In Progress**, and **Unread** book counts, total reading time, 7-day daily average & bar chart, reading streak, total highlights, and a quick-resume list.
+- **Multilingual Dictionary (`Dictionary`)**
+  - 1-tap lookup from the text selection toolbar (or manual search) supporting **Auto, PT, EN, ES, FR, DE, IT** with real Portuguese definitions (*Dicionário Aberto*), English definitions + pronunciation audio, simple plural stemming, clickable synonyms, a **200-word offline cache**, and optional Gemini AI fallback for rare or technical terms.
 - **Downloadable Offline Neural Read Aloud (Piper WASM) + Bilingual Audio + Sleep Timer**
   - **100% offline downloadable neural voices** stored directly on the user's device via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), plus optional **Gemini 3.8 Flash Neural TTS** with your own free Google Gemini key and a built-in step-by-step API key guide bubble.
   - **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
@@ -172,7 +177,7 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
   - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
   - **Sleep Timer** (`10m`, `15m`, `30m`, `45m`) with smooth 4-second fade-out, plus immediate stop on app close or book switch.
 - **Folio Free vs. Folio Pro (One-Time Lifetime Unlock)**
-  - **Free forever:** unlimited offline reading (PDF, EPUB, Word, Excel, XML), 6 book-paper themes, 4 fonts, zoom, 4-color highlighter, notes, folders, and Google Drive sync.
+  - **Free forever:** unlimited offline reading (PDF, EPUB, Word, Excel, XML), 10 book-paper themes, 8 offline fonts, Fine Comfort controls, zoom, 4-color highlighter, notes, folders, reading statistics, multilingual dictionary, and Google Drive sync.
   - **Folio Pro (`folio_pro_lifetime` via Google Play Digital Goods API):** unlocks offline neural voices, bilingual audio, AI Study Assistant (with user's own free Google Gemini key & step-by-step setup guide), voice microphone, per-book AI chat history, and Google Drive share links.
 - **AI Reading Companion (Google Gemini) + NotebookLM-Style Recap**
   - **Explain**, **Simplify**, **Summarize**, **Recap where I left off**, **persistent per-book chat history** saved in IndexedDB, and **continuous Voice Microphone** dictation.
@@ -224,6 +229,9 @@ npm run dev
 # TypeScript verification
 npm run typecheck
 
+# Unit tests (Vitest)
+npm test
+
 # Production build + offline Service Worker generation (dist/sw.js)
 npm run build
 
@@ -256,9 +264,11 @@ folio/
 │   ├── privacy.html             # Bilingual Privacy Policy (Google Play compliant)
 │   └── sw.js                    # Dev Service Worker stub (production sw.js generated by Vite)
 ├── src/
+│   ├── __tests__/
+│   │   └── core.test.ts         # Vitest unit tests (Gemini key, TTS filter, CSV, dict, stats)
 │   ├── docEngines/
 │   │   ├── epubEngine.ts        # Lazy-loaded .epub parser (jszip) with cover & TOC
-│   │   ├── excelEngine.ts       # .xlsx / .xls / .csv multi-sheet reader
+│   │   ├── excelEngine.ts       # .xlsx / .csv multi-sheet reader via JSZip + DOMParser
 │   │   ├── wordEngine.ts        # .docx parser via mammoth -> ReflowBlock[]
 │   │   └── xmlEngine.ts         # Generic XML + Brazilian NF-e/NFC-e inspector
 │   ├── styles/
@@ -271,17 +281,20 @@ folio/
 │   │   ├── reader.ts            # Page-turn curl, side taps, zoom, inline highlights & reflow
 │   │   ├── search.ts            # Full-text PDF search
 │   │   └── sidebar.ts           # Outline, thumbnails, bookmarks & highlights (Markdown export)
-│   ├── aiExplain.ts             # AI explanation / recap client + IndexedDB API key storage
-│   ├── driveSync.ts             # Google Drive API v3 auto-sync (subfolders + metadata + refresh token)
+│   ├── aiExplain.ts             # AI explanation / recap client + owner-session helper
+│   ├── dictionary.ts            # Multilingual dictionary (Dicionário Aberto, Free Dict, Gemini fallback, cache)
+│   ├── driveSync.ts             # Google Drive API v3 auto-sync (subfolders + metadata + tombstones)
+│   ├── geminiApi.ts             # On-device Google Gemini API client (chat + 3.8 Flash TTS)
 │   ├── i18n.ts                  # English (en) & Brazilian Portuguese (pt-BR) dictionaries
 │   ├── localNeuralTts.ts        # Lazy-loaded Piper WASM/OPFS offline neural voices
-│   ├── main.ts                  # Application shell, library folders, Save As & Android bridge
+│   ├── main.ts                  # Application shell, library folders, stats, dict, Save As & Android bridge
 │   ├── pdfBuilder.ts            # Multi-page PDF builder for translated books
 │   ├── pdfEngine.ts             # pdf.js wrapper + text extraction & cover thumbnails
 │   ├── proAccess.ts             # Folio Free vs. Pro entitlement & Google Play Billing wrapper
+│   ├── readingStats.ts          # Local reading time, page turns, streak & 7-day chart telemetry
 │   ├── samplePdf.ts             # Offline sample PDF helper
-│   ├── storage.ts               # IndexedDB (folio-reader-db), folders, highlights & signature KV
-│   ├── themes.ts                # 6 book-paper themes & 4 bundled fonts
+│   ├── storage.ts               # IndexedDB (folio-reader-db), folders, highlights & tombstones
+│   ├── themes.ts                # 10 book-paper themes & 8 bundled offline fonts
 │   ├── translator.ts            # Local zero-API Chrome Translator + fallback engine
 │   ├── translatorWorker.ts      # Web Worker fallback for local translation
 │   ├── ttsReader.ts             # Neural TTS controller + Media Session API + Sleep Timer
@@ -296,7 +309,7 @@ folio/
 ├── README.md                    # English documentation
 ├── README.pt-BR.md              # Portuguese (BR) documentation
 ├── tsconfig.json
-├── vercel.json                  # Vercel headers, PWA cache rules & SPA rewrites
+├── vercel.json                  # Security headers, PWA cache rules & SPA rewrites
 └── vite.config.ts               # Vite config + instant Cache-First SW generator plugin
 ```
 
