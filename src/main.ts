@@ -64,6 +64,7 @@ import { ProAccessController, type ProFeature } from './proAccess';
 import {
   GEMINI_NEURAL_VOICES,
   TtsReaderController,
+  type BookTtsSnapshot,
   type TtsBilingualMode,
   type TtsNoticeCode,
   type TtsState
@@ -294,6 +295,16 @@ class FolioApp {
   private aiAbort: AbortController | null = null;
   private voiceInput = new VoiceInputController();
   private aiQuestionWasDictated = false;
+  private ttsBarCollapsed = (() => {
+    try {
+      return localStorage.getItem('folio.tts.barCollapsed.v1') === '1';
+    } catch {
+      return false;
+    }
+  })();
+  private pendingResumeBookTts: BookTtsSnapshot | null = null;
+  private aiAutoResumeTimer: number | null = null;
+  private aiAutoResumeSec = 0;
   private selectionDebounceTimer: number | null = null;
   private pendingSelectionText = '';
 
@@ -386,9 +397,11 @@ class FolioApp {
   private btnTtsToggle = document.getElementById('btn-tts-toggle') as HTMLButtonElement;
   private ttsMiniBar = document.getElementById('tts-mini-bar')!;
   private btnTtsBarPlay = document.getElementById('btn-tts-bar-play')!;
+  private btnTtsBarAsk = document.getElementById('btn-tts-bar-ask') as HTMLButtonElement;
   private ttsBarPlayLabel = document.getElementById('tts-bar-play-label')!;
   private btnTtsBarRate = document.getElementById('btn-tts-bar-rate')!;
   private btnTtsBarStop = document.getElementById('btn-tts-bar-stop')!;
+  private btnTtsBarCollapse = document.getElementById('btn-tts-bar-collapse') as HTMLButtonElement;
   private ttsVoiceSelect = document.getElementById('tts-voice-select') as HTMLSelectElement;
   private localVoicesBlock = document.getElementById('local-voices-block')!;
   private localVoicesList = document.getElementById('local-voices-list')!;
@@ -413,6 +426,10 @@ class FolioApp {
   private aiKeyBox = document.getElementById('ai-key-box')!;
   private inputAiKey = document.getElementById('input-ai-key') as HTMLInputElement;
   private aiAnswerBox = document.getElementById('ai-answer-box')!;
+  private aiResumeBanner = document.getElementById('ai-resume-banner')!;
+  private aiResumeText = document.getElementById('ai-resume-text')!;
+  private btnAiAskAgain = document.getElementById('btn-ai-ask-again') as HTMLButtonElement;
+  private btnAiResumeBook = document.getElementById('btn-ai-resume-book') as HTMLButtonElement;
   private aiAnswerActions = document.getElementById('ai-answer-actions')!;
   private aiQuestionForm = document.getElementById('ai-question-form') as HTMLFormElement;
   private inputAiQuestion = document.getElementById('input-ai-question') as HTMLInputElement;
@@ -663,6 +680,18 @@ class FolioApp {
     };
     this.btnTtsToggle.addEventListener('click', toggleTtsPlayback);
     this.btnTtsBarPlay.addEventListener('click', toggleTtsPlayback);
+    this.btnTtsBarAsk.addEventListener('click', () => {
+      void this.interruptTtsAndAskAi();
+    });
+    this.btnTtsBarCollapse.addEventListener('click', () => {
+      this.ttsBarCollapsed = !this.ttsBarCollapsed;
+      try {
+        localStorage.setItem('folio.tts.barCollapsed.v1', this.ttsBarCollapsed ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      this.syncTtsUi(this.tts.currentState);
+    });
     this.btnTtsBarStop.addEventListener('click', () => this.tts.stop());
     this.ttsSection.addEventListener('click', (e) => {
       if (!this.proAccess.isPro) {
@@ -1034,6 +1063,7 @@ class FolioApp {
       btn.addEventListener('click', () => {
         const mode = btn.dataset.aiMode as ExplainMode;
         if (!mode || !this.aiCurrentPassage) return;
+        this.cancelAiAutoResumeCountdown();
         this.voiceInput.abort();
         this.resetAiMicUi();
         this.setActiveAiModeChip(mode);
@@ -1046,48 +1076,26 @@ class FolioApp {
         this.voiceInput.stop();
         return;
       }
-      if (!isVoiceInputSupported()) {
-        this.showToast(t('aiMicUnsupportedToast'));
-        return;
-      }
       if (!this.aiCurrentPassage) return;
+      this.startAiVoiceDictation(false);
+    });
 
-      this.tts.stop();
-      this.tts.prepareAudioGesture();
-      const lang = getLocale() === 'en' ? 'en-US' : 'pt-BR';
+    this.btnAiAskAgain.addEventListener('click', () => {
+      this.cancelAiAutoResumeCountdown();
+      this.inputAiQuestion.value = '';
+      if (isVoiceInputSupported()) {
+        this.startAiVoiceDictation(true);
+      } else {
+        this.inputAiQuestion.focus();
+      }
+    });
 
-      this.voiceInput.start(lang, this.inputAiQuestion.value, {
-        onStart: () => {
-          this.btnAiMic.classList.add('is-listening');
-          this.btnAiMic.setAttribute('aria-pressed', 'true');
-          this.aiMicStatus.hidden = false;
-        },
-        onTranscript: (text) => {
-          this.inputAiQuestion.value = text;
-          this.aiQuestionWasDictated = Boolean(text.trim());
-          this.inputAiQuestion.scrollLeft = this.inputAiQuestion.scrollWidth;
-        },
-        onEnd: () => {
-          this.resetAiMicUi();
-        },
-        onError: (code) => {
-          this.resetAiMicUi();
-          if (code === 'permission_denied') {
-            this.showToast(t('aiMicDeniedToast'));
-          } else if (code === 'no_speech') {
-            this.showToast(t('aiMicNoSpeechToast'));
-          } else if (code === 'no_mic') {
-            this.showToast(t('aiMicNoMicToast'));
-          } else if (code === 'unsupported') {
-            this.showToast(t('aiMicUnsupportedToast'));
-          } else {
-            this.showToast(t('aiMicErrorToast'));
-          }
-        }
-      });
+    this.btnAiResumeBook.addEventListener('click', () => {
+      this.resumeBookFromAiOverlay();
     });
 
     this.inputAiQuestion.addEventListener('input', () => {
+      this.cancelAiAutoResumeCountdown();
       if (!this.inputAiQuestion.value.trim()) {
         this.aiQuestionWasDictated = false;
       }
@@ -1095,13 +1103,14 @@ class FolioApp {
 
     this.aiQuestionForm.addEventListener('submit', (e) => {
       e.preventDefault();
+      this.cancelAiAutoResumeCountdown();
       if (this.voiceInput.isListening) {
         this.voiceInput.abort();
         this.resetAiMicUi();
       }
       const q = this.inputAiQuestion.value.trim();
       if (!q || !this.aiCurrentPassage) return;
-      const speakReply = this.aiQuestionWasDictated;
+      const speakReply = this.aiQuestionWasDictated || Boolean(this.pendingResumeBookTts);
       this.aiQuestionWasDictated = false;
       this.inputAiQuestion.value = '';
       if (speakReply) {
@@ -3061,6 +3070,8 @@ class FolioApp {
   private closeBookToLibrary(): void {
     this.translateAbort?.abort();
     this.cancelLivePrefetch();
+    this.cancelAiAutoResumeCountdown();
+    this.pendingResumeBookTts = null;
     this.tts.stop();
     this.closeAiExplainPanel();
     this.hideSelectionExplainPill();
@@ -3087,7 +3098,13 @@ class FolioApp {
     this.sharedRecord = null;
     this.quickLocalMode = false;
     this.quickLocalRecord = null;
-    document.body.classList.remove('reading-mode', 'immersive', 'shared-book-mode', 'quick-local-mode');
+    document.body.classList.remove(
+      'reading-mode',
+      'immersive',
+      'shared-book-mode',
+      'quick-local-mode',
+      'tts-bar-docked'
+    );
     this.syncShareUi();
     this.libraryView.hidden = false;
     this.readerScroll.hidden = true;
@@ -3109,6 +3126,12 @@ class FolioApp {
     this.btnTtsToggle.classList.toggle('is-playing', isPlaying);
     this.btnTtsToggle.setAttribute('aria-pressed', String(isPlaying));
     this.ttsMiniBar.hidden = !isActive;
+    this.ttsMiniBar.classList.toggle('is-collapsed', this.ttsBarCollapsed);
+    document.body.classList.toggle('tts-bar-docked', isActive && !this.ttsBarCollapsed);
+    const collapseLabel = this.ttsBarCollapsed ? t('ttsExpandTitle') : t('ttsCollapseTitle');
+    this.btnTtsBarCollapse.setAttribute('aria-expanded', String(!this.ttsBarCollapsed));
+    this.btnTtsBarCollapse.title = collapseLabel;
+    this.btnTtsBarCollapse.setAttribute('aria-label', collapseLabel);
     this.ttsBarPlayLabel.textContent =
       state === 'loading'
         ? t('ttsLoadingBtn')
@@ -3449,6 +3472,135 @@ class FolioApp {
     this.aiMicStatus.hidden = true;
   }
 
+  private cancelAiAutoResumeCountdown(): void {
+    if (this.aiAutoResumeTimer !== null) {
+      window.clearInterval(this.aiAutoResumeTimer);
+      this.aiAutoResumeTimer = null;
+    }
+    this.aiAutoResumeSec = 0;
+    this.syncAiResumeBanner();
+  }
+
+  private syncAiResumeBanner(): void {
+    if (!this.pendingResumeBookTts) {
+      this.aiResumeBanner.hidden = true;
+      return;
+    }
+    this.aiResumeBanner.hidden = false;
+    this.aiResumeText.textContent =
+      this.aiAutoResumeSec > 0
+        ? t('aiResumeCountdownLabel', { sec: this.aiAutoResumeSec })
+        : t('aiResumePausedLabel');
+  }
+
+  private startAiAutoResumeCountdown(): void {
+    this.cancelAiAutoResumeCountdown();
+    if (!this.pendingResumeBookTts || this.aiPanel.hidden) return;
+    this.aiAutoResumeSec = 3;
+    this.syncAiResumeBanner();
+    this.aiAutoResumeTimer = window.setInterval(() => {
+      this.aiAutoResumeSec -= 1;
+      if (this.aiAutoResumeSec <= 0) {
+        this.resumeBookFromAiOverlay();
+        return;
+      }
+      this.syncAiResumeBanner();
+    }, 1000);
+  }
+
+  private resumeBookFromAiOverlay(): void {
+    const snap = this.pendingResumeBookTts;
+    this.pendingResumeBookTts = null;
+    this.cancelAiAutoResumeCountdown();
+    this.closeAiExplainPanel();
+    if (snap) {
+      this.tts.restoreAndResumeBookSession(snap);
+    }
+  }
+
+  private startAiVoiceDictation(autoSubmitOnEnd: boolean): void {
+    if (!isVoiceInputSupported()) {
+      this.showToast(t('aiMicUnsupportedToast'));
+      return;
+    }
+    this.cancelAiAutoResumeCountdown();
+    this.tts.stop();
+    this.tts.prepareAudioGesture();
+    const lang = getLocale() === 'en' ? 'en-US' : 'pt-BR';
+
+    this.voiceInput.start(lang, autoSubmitOnEnd ? '' : this.inputAiQuestion.value, {
+      onStart: () => {
+        this.btnAiMic.classList.add('is-listening');
+        this.btnAiMic.setAttribute('aria-pressed', 'true');
+        this.aiMicStatus.hidden = false;
+      },
+      onTranscript: (text) => {
+        this.inputAiQuestion.value = text;
+        this.aiQuestionWasDictated = Boolean(text.trim());
+        this.inputAiQuestion.scrollLeft = this.inputAiQuestion.scrollWidth;
+      },
+      onEnd: () => {
+        this.resetAiMicUi();
+        if (autoSubmitOnEnd && !this.aiPanel.hidden) {
+          const q = this.inputAiQuestion.value.trim();
+          if (q && this.aiCurrentPassage) {
+            this.inputAiQuestion.value = '';
+            this.aiQuestionWasDictated = false;
+            this.tts.prepareAudioGesture();
+            this.setActiveAiModeChip('explain');
+            void this.runAiExplanation('ask', q, true);
+          }
+        }
+      },
+      onError: (code) => {
+        this.resetAiMicUi();
+        if (code === 'permission_denied') {
+          this.showToast(t('aiMicDeniedToast'));
+        } else if (code === 'no_speech') {
+          this.showToast(t('aiMicNoSpeechToast'));
+        } else if (code === 'no_mic') {
+          this.showToast(t('aiMicNoMicToast'));
+        } else if (code === 'unsupported') {
+          this.showToast(t('aiMicUnsupportedToast'));
+        } else {
+          this.showToast(t('aiMicErrorToast'));
+        }
+      }
+    });
+  }
+
+  private async interruptTtsAndAskAi(): Promise<void> {
+    if (!this.requirePro('ai')) return;
+    if (
+      this.activeBookFormat !== 'pdf' &&
+      this.activeBookFormat !== 'word' &&
+      this.activeBookFormat !== 'epub'
+    ) {
+      return;
+    }
+
+    const snapshot = this.tts.captureBookSession();
+    const ctx = this.tts.getCurrentContext();
+    this.tts.prepareAudioGesture();
+    this.tts.pause();
+
+    const passage =
+      ctx?.surroundingContext || (await this.reader.getCurrentPagePlainText()).trim();
+    if (!passage) {
+      this.showToast(t('aiEmptySelectionToast'));
+      return;
+    }
+
+    this.pendingResumeBookTts = snapshot;
+    await this.openAiExplainPanel(passage, false);
+    this.syncAiResumeBanner();
+    if (isVoiceInputSupported()) {
+      this.startAiVoiceDictation(true);
+    } else {
+      this.inputAiQuestion.focus();
+    }
+  }
+
   private async openAiExplainPanel(passage: string, forceExplain = true): Promise<void> {
     if (!this.requirePro('ai')) return;
     this.voiceInput.abort();
@@ -3473,6 +3625,7 @@ class FolioApp {
 
     this.aiBackdrop.hidden = false;
     this.aiPanel.hidden = false;
+    this.syncAiResumeBanner();
 
     if (!forceExplain && saved.length > 0) {
       this.aiCurrentAnswer =
@@ -3486,6 +3639,7 @@ class FolioApp {
   }
 
   private closeAiExplainPanel(): void {
+    this.cancelAiAutoResumeCountdown();
     this.voiceInput.abort();
     this.resetAiMicUi();
     this.aiQuestionWasDictated = false;
@@ -3493,6 +3647,12 @@ class FolioApp {
     this.aiAbort = null;
     this.aiBackdrop.hidden = true;
     this.aiPanel.hidden = true;
+    const snap = this.pendingResumeBookTts;
+    this.pendingResumeBookTts = null;
+    this.syncAiResumeBanner();
+    if (snap) {
+      this.tts.restoreBookSessionPaused(snap);
+    }
   }
 
   private async runAiExplanation(
@@ -3502,6 +3662,7 @@ class FolioApp {
   ): Promise<void> {
     if (!this.aiCurrentPassage) return;
 
+    this.cancelAiAutoResumeCountdown();
     this.aiAbort?.abort();
     const controller = new AbortController();
     this.aiAbort = controller;
@@ -3563,7 +3724,11 @@ class FolioApp {
       this.aiKeyBox.hidden = true;
 
       if (autoSpeakReply) {
-        void this.tts.speakStandaloneText(result.explanation);
+        void this.tts.speakStandaloneText(result.explanation, () => {
+          if (this.pendingResumeBookTts && !this.aiPanel.hidden && !this.voiceInput.isListening) {
+            this.startAiAutoResumeCountdown();
+          }
+        });
       }
     } catch (err) {
       if ((err as { name?: string })?.name === 'AbortError') return;

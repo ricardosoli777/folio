@@ -1223,14 +1223,39 @@
         <button type="button" class="sel-tb-btn danger" id="btn-hl-action-delete" data-i18n="hlDeleteBtn">Apagar</button>
       </div>
 
-      <!-- Compact Audio Playback Bar -->
+      <!-- Compact Audio Playback Bar (docked so it never covers text; collapsible) -->
       <div class="tts-mini-bar" id="tts-mini-bar" hidden>
         <button type="button" class="tts-bar-btn primary" id="btn-tts-bar-play">
           <span id="tts-bar-play-label" data-i18n="ttsPauseBtn">Pausar</span>
         </button>
-        <button type="button" class="tts-bar-btn" id="btn-tts-bar-rate">1.0x</button>
-        <button type="button" class="tts-bar-btn" id="btn-tts-bar-sleep" data-i18n-title="ttsSleepLabel">Timer</button>
-        <button type="button" class="tts-bar-btn" id="btn-tts-bar-stop" data-i18n="ttsStopBtn">Parar</button>
+        <button
+          type="button"
+          class="tts-bar-btn tts-bar-ask"
+          id="btn-tts-bar-ask"
+          data-i18n-title="ttsAskTitle"
+          data-i18n-aria="ttsAskTitle"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <rect x="9" y="3" width="6" height="11" rx="3" fill="none" stroke="currentColor" stroke-width="1.9" />
+            <path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3m-3.5 0h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+          </svg>
+          <span data-i18n="ttsAskBtn">Perguntar</span>
+        </button>
+        <button type="button" class="tts-bar-btn tts-bar-collapsible" id="btn-tts-bar-rate">1.0x</button>
+        <button type="button" class="tts-bar-btn tts-bar-collapsible" id="btn-tts-bar-sleep" data-i18n-title="ttsSleepLabel">Timer</button>
+        <button type="button" class="tts-bar-btn tts-bar-collapsible" id="btn-tts-bar-stop" data-i18n="ttsStopBtn">Parar</button>
+        <button
+          type="button"
+          class="tts-bar-btn tts-bar-collapse-btn"
+          id="btn-tts-bar-collapse"
+          aria-expanded="true"
+          data-i18n-title="ttsCollapseTitle"
+          data-i18n-aria="ttsCollapseTitle"
+        >
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 9l6 6 6-6" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </button>
       </div>
 
       <!-- AI Passage Explainer Sheet / Popover -->
@@ -1313,6 +1338,14 @@
         </div>
 
         <div class="ai-answer-box" id="ai-answer-box"></div>
+
+        <div class="ai-resume-banner" id="ai-resume-banner" hidden>
+          <span class="ai-resume-text" id="ai-resume-text" data-i18n="aiResumePausedLabel">Narração pausada nesta frase</span>
+          <div class="ai-resume-actions">
+            <button type="button" class="secondary-btn small" id="btn-ai-ask-again" data-i18n="aiAskAgainBtn">Outra pergunta</button>
+            <button type="button" class="cta-btn small" id="btn-ai-resume-book" data-i18n="aiResumeNowBtn">Continuar livro</button>
+          </div>
+        </div>
 
         <div class="ai-answer-actions" id="ai-answer-actions" hidden>
           <button type="button" class="secondary-btn small" id="btn-ai-listen" data-i18n="aiListenBtn">Ouvir</button>

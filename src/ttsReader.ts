@@ -17,6 +17,15 @@ export interface SpeakableBlock {
   text: string;
 }
 
+export interface BookTtsSnapshot {
+  queue: SpeechChunkItem[];
+  cursor: number;
+  getBlocksFn: (() => Promise<SpeakableBlock[]>) | null;
+  advancePageFn: (() => Promise<boolean>) | null;
+  retreatPageFn: (() => Promise<boolean>) | null;
+  peekNextBlocksFn: (() => Promise<SpeakableBlock[]>) | null;
+}
+
 export interface TtsMediaMetadata {
   title: string;
   artist?: string;
@@ -314,7 +323,7 @@ export interface TtsReaderCallbacks {
   ) => Promise<string>;
 }
 
-interface SpeechChunkItem {
+export interface SpeechChunkItem {
   blockIdx: number;
   text: string;
 }
@@ -336,6 +345,7 @@ export class TtsReaderController {
   private advancePageFn: (() => Promise<boolean>) | null = null;
   private retreatPageFn: (() => Promise<boolean>) | null = null;
   private peekNextBlocksFn: (() => Promise<SpeakableBlock[]>) | null = null;
+  private standaloneOnDone: (() => void) | null = null;
 
   private activeUtterance: SpeechSynthesisUtterance | null = null;
   private audioEl: HTMLAudioElement | null = null;
@@ -878,6 +888,7 @@ export class TtsReaderController {
     this.advancePageFn = advancePage;
     this.retreatPageFn = retreatPage ?? null;
     this.peekNextBlocksFn = peekNextBlocks ?? null;
+    this.standaloneOnDone = null;
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;
@@ -1274,7 +1285,10 @@ export class TtsReaderController {
     if (this.cursor >= this.queue.length) {
       this.callbacks.onHighlight(null);
       if (!this.advancePageFn) {
+        const done = this.standaloneOnDone;
+        this.standaloneOnDone = null;
         this.stop();
+        done?.();
         return;
       }
       this.setState('loading');
@@ -1449,7 +1463,74 @@ export class TtsReaderController {
     }
   }
 
-  async speakStandaloneText(text: string): Promise<void> {
+  getCurrentContext(
+    maxChars = 1400
+  ): { currentSentence: string; surroundingContext: string } | null {
+    if (this.queue.length === 0 || !this.getBlocksFn) return null;
+    const idx = Math.max(0, Math.min(this.cursor, this.queue.length - 1));
+    const currentSentence = this.queue[idx]?.text?.trim() || '';
+    const surroundingContext = this.queue
+      .slice(Math.max(0, idx - 2), Math.min(this.queue.length, idx + 2))
+      .map((item) => item.text.trim())
+      .filter(Boolean)
+      .join(' ')
+      .slice(0, maxChars);
+    return { currentSentence, surroundingContext };
+  }
+
+  captureBookSession(): BookTtsSnapshot | null {
+    if (this.queue.length === 0 || !this.getBlocksFn) return null;
+    return {
+      queue: this.queue.map((item) => ({ ...item })),
+      cursor: Math.max(0, Math.min(this.cursor, this.queue.length - 1)),
+      getBlocksFn: this.getBlocksFn,
+      advancePageFn: this.advancePageFn,
+      retreatPageFn: this.retreatPageFn,
+      peekNextBlocksFn: this.peekNextBlocksFn
+    };
+  }
+
+  restoreBookSessionPaused(snapshot: BookTtsSnapshot): void {
+    this.generation++;
+    this.standaloneOnDone = null;
+    this.stopKeepAlive();
+    this.clearActiveSpeechAndAudio();
+    this.queue = snapshot.queue.map((item) => ({ ...item }));
+    this.cursor = Math.max(
+      0,
+      Math.min(snapshot.cursor, Math.max(0, this.queue.length - 1))
+    );
+    this.getBlocksFn = snapshot.getBlocksFn;
+    this.advancePageFn = snapshot.advancePageFn;
+    this.retreatPageFn = snapshot.retreatPageFn;
+    this.peekNextBlocksFn = snapshot.peekNextBlocksFn;
+    const blockIdx = this.queue[this.cursor]?.blockIdx;
+    this.callbacks.onHighlight(typeof blockIdx === 'number' && blockIdx >= 0 ? blockIdx : null);
+    this.setState('paused');
+  }
+
+  restoreAndResumeBookSession(snapshot: BookTtsSnapshot): void {
+    const gen = ++this.generation;
+    this.standaloneOnDone = null;
+    this.sessionForcedProvider = null;
+    this.consecutiveNeuralErrors = 0;
+    this.clearActiveSpeechAndAudio();
+    this.unlockAudioElement();
+    this.queue = snapshot.queue.map((item) => ({ ...item }));
+    this.cursor = Math.max(
+      0,
+      Math.min(snapshot.cursor, Math.max(0, this.queue.length - 1))
+    );
+    this.getBlocksFn = snapshot.getBlocksFn;
+    this.advancePageFn = snapshot.advancePageFn;
+    this.retreatPageFn = snapshot.retreatPageFn;
+    this.peekNextBlocksFn = snapshot.peekNextBlocksFn;
+    this.registerMediaSessionHandlers();
+    this.syncMediaSessionMetadata();
+    void this.speakCurrentCursor(gen);
+  }
+
+  async speakStandaloneText(text: string, onComplete?: () => void): Promise<void> {
     if (!this.isSupported()) {
       this.callbacks.onError?.();
       return;
@@ -1458,6 +1539,7 @@ export class TtsReaderController {
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
     this.consecutiveNeuralErrors = 0;
+    this.standaloneOnDone = onComplete ?? null;
 
     const isNeural = this.getActiveProvider() !== 'browser';
     const pieces = (
@@ -1535,6 +1617,7 @@ export class TtsReaderController {
   pause(): void {
     if (this.state !== 'playing' && this.state !== 'loading') return;
     this.generation++;
+    this.standaloneOnDone = null;
     this.stopKeepAlive();
 
     if (this.audioEl && this.audioEl.getAttribute('src') && !this.audioEl.paused) {
@@ -1656,6 +1739,7 @@ export class TtsReaderController {
 
   stop(): void {
     this.generation++;
+    this.standaloneOnDone = null;
     this.clearSleepTimer();
     this.sessionForcedProvider = null;
     this.noticedCodes.clear();
