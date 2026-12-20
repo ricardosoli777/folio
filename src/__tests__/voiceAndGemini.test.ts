@@ -11,6 +11,7 @@ import {
 import {
   BROKEN_LOCAL_VOICE_IDS,
   encodeFloat32PcmToWavBlob,
+  getPiperCustomUrls,
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
   synthesizeLocalNeuralWav
@@ -120,15 +121,47 @@ describe('VoiceInputController autoStopSilenceMs', () => {
   });
 });
 
-describe('localNeuralTts Piper PT-BR voices (Kokoro removed)', () => {
-  it('excludes Kokoro and pt_BR-edresson-low while keeping Piper Faber, Cadu, and Jeff', () => {
+describe('localNeuralTts commercial-safe Piper voices (Kokoro removed)', () => {
+  it('excludes Kokoro, pt_BR-edresson-low, and non-commercial voices while keeping all 17 commercial-safe Piper voices', () => {
     const ids = LOCAL_NEURAL_VOICES.map((v) => v.id);
+    expect(LOCAL_NEURAL_VOICES).toHaveLength(17);
     expect(ids.some((id) => id.startsWith('kokoro:'))).toBe(false);
     expect(ids).not.toContain('pt_BR-edresson-low');
+    expect(ids).not.toContain('en_US-hfc_female-medium');
+    expect(ids).not.toContain('en_US-lessac-medium');
+    expect(ids).toContain('pt_BR-helena-medium');
     expect(ids).toContain('pt_BR-faber-medium');
     expect(ids).toContain('pt_BR-cadu-medium');
     expect(ids).toContain('pt_BR-jeff-medium');
+    expect(ids).toContain('pt_PT-tugao-medium');
+    expect(ids).toContain('en_US-kristin-medium');
+    expect(ids).toContain('en_US-joe-medium');
+    expect(ids).toContain('en_US-bryce-medium');
+    expect(ids).toContain('en_GB-cori-medium');
+    expect(ids).toContain('es_MX-claude-high');
+    expect(ids).toContain('it_IT-paola-medium');
     expect(BROKEN_LOCAL_VOICE_IDS.has('pt_BR-edresson-low')).toBe(true);
+  });
+
+  it('resolves custom Hugging Face repo URLs cleanly for Helena, Tugão, and vits-web voices', () => {
+    const helena = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-helena-medium')!;
+    expect(getPiperCustomUrls(helena)).toEqual({
+      onnxUrl:
+        'https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/main/pt_BR-helena-medium.onnx',
+      configUrl:
+        'https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/main/pt_BR-helena-medium.onnx.json'
+    });
+
+    const tugao = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_PT-tugao-medium')!;
+    expect(getPiperCustomUrls(tugao)).toEqual({
+      onnxUrl:
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx',
+      configUrl:
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx.json'
+    });
+
+    const faber = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-faber-medium')!;
+    expect(getPiperCustomUrls(faber)).toBeNull();
   });
 
   it('encodes Float32 PCM samples into valid RIFF/WAVE blobs at 24000 Hz and 22050 Hz', async () => {

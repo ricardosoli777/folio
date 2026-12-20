@@ -6,25 +6,59 @@ export interface LocalNeuralVoiceInfo {
   id: string;
   voiceURI: string;
   name: string;
-  lang: 'pt-BR' | 'en-US' | 'en-GB' | 'es-MX' | 'es-ES' | 'de-DE' | 'fr-FR' | 'it-IT';
+  lang:
+    | 'pt-BR'
+    | 'pt-PT'
+    | 'en-US'
+    | 'en-GB'
+    | 'es-MX'
+    | 'es-ES'
+    | 'de-DE'
+    | 'fr-FR'
+    | 'it-IT';
   sizeLabel: string;
   engine: LocalNeuralEngine;
   espeakLang: string;
-  /** Relative path inside rhasspy/piper-voices when engine === 'piper-custom' */
+  /** Hugging Face repo hosting the model when engine === 'piper-custom' (default: rhasspy/piper-voices) */
+  hfRepo?: string;
+  /** Relative path inside hfRepo (default: rhasspy/piper-voices) when engine === 'piper-custom' */
   piperPath?: string;
 }
 
 export const BROKEN_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set(['pt_BR-edresson-low']);
 
-const PIPER_CUSTOM_HF_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
+const DEFAULT_PIPER_HF_REPO = 'rhasspy/piper-voices';
 const PIPER_CUSTOM_OPFS_DIR = 'piper-custom';
+
+export function getPiperCustomUrls(
+  info: LocalNeuralVoiceInfo
+): { onnxUrl: string; configUrl: string } | null {
+  if (info.engine !== 'piper-custom' || !info.piperPath) return null;
+  const repo = info.hfRepo || DEFAULT_PIPER_HF_REPO;
+  const onnxUrl = `https://huggingface.co/${repo}/resolve/main/${info.piperPath}`;
+  return {
+    onnxUrl,
+    configUrl: `${onnxUrl}.json`
+  };
+}
 
 const ORT_WASM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/';
 const PIPER_WASM_BASE =
   'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
 
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
-  // --- Piper Offline PT-BR (~60 MB each · ultra fast on CPU) ---
+  // --- Piper Offline PT-BR (MIT / CC0 · ~60 MB each · ultra fast on CPU) ---
+  {
+    id: 'pt_BR-helena-medium',
+    voiceURI: 'local:pt_BR-helena-medium',
+    name: 'Helena (PT-BR · Feminina · Piper Offline)',
+    lang: 'pt-BR',
+    sizeLabel: '~61 MB',
+    engine: 'piper-custom',
+    espeakLang: 'pt-br',
+    hfRepo: 'brunodbarros/piper-tts-pt_BR-helena-medium',
+    piperPath: 'pt_BR-helena-medium.onnx'
+  },
   {
     id: 'pt_BR-faber-medium',
     voiceURI: 'local:pt_BR-faber-medium',
@@ -54,24 +88,45 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     espeakLang: 'pt-br',
     piperPath: 'pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx'
   },
-  // --- Piper Offline (other languages) ---
+  // --- Piper Offline PT-PT (CC0) ---
   {
-    id: 'en_US-hfc_female-medium',
-    voiceURI: 'local:en_US-hfc_female-medium',
-    name: 'Hannah (EN-US · Piper Offline)',
+    id: 'pt_PT-tugao-medium',
+    voiceURI: 'local:pt_PT-tugao-medium',
+    name: 'Tugão (PT-PT · Piper Offline)',
+    lang: 'pt-PT',
+    sizeLabel: '~60 MB',
+    engine: 'piper-custom',
+    espeakLang: 'pt',
+    piperPath: 'pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx'
+  },
+  // --- Piper Offline EN-US / EN-GB (Public Domain / CC0 / CC BY 4.0) ---
+  {
+    id: 'en_US-kristin-medium',
+    voiceURI: 'local:en_US-kristin-medium',
+    name: 'Kristin (EN-US · Feminina · Piper Offline)',
     lang: 'en-US',
-    sizeLabel: '~63 MB',
+    sizeLabel: '~60 MB',
+    engine: 'piper-vits',
+    espeakLang: 'en'
+  },
+  {
+    id: 'en_US-joe-medium',
+    voiceURI: 'local:en_US-joe-medium',
+    name: 'Joe (EN-US · Masculina · Piper Offline)',
+    lang: 'en-US',
+    sizeLabel: '~60 MB',
     engine: 'piper-vits',
     espeakLang: 'en-us'
   },
   {
-    id: 'en_US-lessac-medium',
-    voiceURI: 'local:en_US-lessac-medium',
-    name: 'Lessac (EN-US · Piper Offline)',
+    id: 'en_US-bryce-medium',
+    voiceURI: 'local:en_US-bryce-medium',
+    name: 'Bryce (EN-US · Masculina · Piper Offline)',
     lang: 'en-US',
-    sizeLabel: '~63 MB',
-    engine: 'piper-vits',
-    espeakLang: 'en-us'
+    sizeLabel: '~61 MB',
+    engine: 'piper-custom',
+    espeakLang: 'en',
+    piperPath: 'en/en_US/bryce/medium/en_US-bryce-medium.onnx'
   },
   {
     id: 'en_GB-alba-medium',
@@ -81,6 +136,25 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     sizeLabel: '~63 MB',
     engine: 'piper-vits',
     espeakLang: 'en-gb'
+  },
+  {
+    id: 'en_GB-cori-medium',
+    voiceURI: 'local:en_GB-cori-medium',
+    name: 'Cori (EN-GB · Feminina · Piper Offline)',
+    lang: 'en-GB',
+    sizeLabel: '~60 MB',
+    engine: 'piper-vits',
+    espeakLang: 'en-gb-x-rp'
+  },
+  // --- Piper Offline ES-MX / ES-ES (Apache 2.0 / Unlicense / CC0) ---
+  {
+    id: 'es_MX-claude-high',
+    voiceURI: 'local:es_MX-claude-high',
+    name: 'Claude (ES-MX · Alta · Piper Offline)',
+    lang: 'es-MX',
+    sizeLabel: '~60 MB',
+    engine: 'piper-vits',
+    espeakLang: 'es-419'
   },
   {
     id: 'es_MX-ald-medium',
@@ -100,6 +174,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     engine: 'piper-vits',
     espeakLang: 'es'
   },
+  // --- Piper Offline DE / FR / IT (CC0 / CC BY 4.0) ---
   {
     id: 'de_DE-thorsten-medium',
     voiceURI: 'local:de_DE-thorsten-medium',
@@ -117,6 +192,16 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     sizeLabel: '~63 MB',
     engine: 'piper-vits',
     espeakLang: 'fr-fr'
+  },
+  {
+    id: 'it_IT-paola-medium',
+    voiceURI: 'local:it_IT-paola-medium',
+    name: 'Paola (IT-IT · Feminina · Piper Offline)',
+    lang: 'it-IT',
+    sizeLabel: '~60 MB',
+    engine: 'piper-custom',
+    espeakLang: 'it',
+    piperPath: 'it/it_IT/paola/medium/it_IT-paola-medium.onnx'
   },
   {
     id: 'it_IT-riccardo-x_low',
@@ -549,17 +634,18 @@ export async function downloadLocalVoice(
   }
 
   const info = findVoiceInfo(voiceId);
-  if (info?.engine === 'piper-custom' && info.piperPath) {
+  const customUrls = info ? getPiperCustomUrls(info) : null;
+  if (info && customUrls) {
     onProgress?.(2);
     await downloadToOpfsWithProgress(
       PIPER_CUSTOM_OPFS_DIR,
       `${info.id}.onnx.json`,
-      `${PIPER_CUSTOM_HF_BASE}/${info.piperPath}.json`
+      customUrls.configUrl
     );
     await downloadToOpfsWithProgress(
       PIPER_CUSTOM_OPFS_DIR,
       `${info.id}.onnx`,
-      `${PIPER_CUSTOM_HF_BASE}/${info.piperPath}`,
+      customUrls.onnxUrl,
       (pct) => onProgress?.(Math.max(3, pct))
     );
     cachedPiperCfgMap.delete(info.id);
