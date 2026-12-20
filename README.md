@@ -166,7 +166,7 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
 - **Library Folders / Collections (Mirrored to Google Drive)**
   - Organize books, study notes, and work documents into custom folders that automatically mirror as real subfolders inside `Folio/` on your Google Drive.
 - **Downloadable Offline Neural Read Aloud (Piper WASM) + Bilingual Audio + Sleep Timer**
-  - **100% offline downloadable neural voices** stored directly on the user's device via OPFS (`@diffusionstudio/vits-web` — *Faber* & *Edresson* in `pt-BR`, *Hannah* & *Lessac* in `en-US`), plus shared neural voices (Edge TTS) and optional **Gemini Neural TTS** with your own free Google Gemini key and a built-in step-by-step API key guide bubble.
+  - **100% offline downloadable neural voices** stored directly on the user's device via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), plus optional **Gemini 3.8 Flash Neural TTS** with your own free Google Gemini key and a built-in step-by-step API key guide bubble.
   - **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
   - **Clean speech sanitization** automatically skips decorative symbols, asterisks, dashes, bullets, and repeated dots while preserving `@` (emails), `©` (copyright), hyphenated words, numbers, and dates — across both book narration and AI Study Assistant voice replies.
   - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
@@ -243,8 +243,7 @@ folio/
 ├── api/
 │   ├── drive-auth.ts            # Permanent Google Drive OAuth refresh-token exchange (AES-256-GCM)
 │   ├── explain.ts               # Serverless owner-session endpoint (AI chat now runs on-device via Gemini)
-│   ├── share.ts                 # Shared Google Drive file proxy endpoint
-│   └── tts.ts                   # Serverless Edge TTS neural audio endpoint
+│   └── share.ts                 # Shared Google Drive file proxy endpoint
 ├── docs/
 │   └── banner.png               # Repository hero banner
 ├── public/

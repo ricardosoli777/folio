@@ -166,7 +166,7 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
 - **Pastas / Coleções na Biblioteca (Subpastas Reais no Drive)**
   - Organize livros, estudos e documentos em pastas que viram **subpastas reais dentro de `Folio/`** no seu Google Drive e sincronizam entre PC e celular.
 - **Narração em Áudio Neural Offline (Piper WASM) + Bilíngue + Timer de Dormir**
-  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — *Faber* e *Edresson* em `pt-BR`, *Hannah* e *Lessac* em `en-US`), além de vozes neurais compartilhadas (Edge TTS) e **voz neural do Gemini** com a sua chave gratuita do Google e guia passo a passo integrado.
+  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), além da **voz neural do Gemini 3.8 Flash** com a sua chave gratuita do Google e guia passo a passo integrado.
   - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
   - **Filtro inteligente de fala** ignora símbolos decorativos, asteriscos, traços soltos, marcadores e pontilhados repetidos, mantendo `@` (e-mails), `©` (copyright), palavras com hífen, números e datas — tanto na narração do livro quanto no assistente de estudo.
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
@@ -243,8 +243,7 @@ folio/
 ├── api/
 │   ├── drive-auth.ts            # Troca/renovação permanente de refresh token (AES-256-GCM)
 │   ├── explain.ts               # Função serverless de sessão do dono (o chat com IA roda no aparelho via Gemini)
-│   ├── share.ts                 # Proxy para links compartilhados do Google Drive
-│   └── tts.ts                   # Função serverless para Edge TTS neural
+│   └── share.ts                 # Proxy para links compartilhados do Google Drive
 ├── docs/
 │   └── banner.png               # Banner principal do repositório
 ├── public/

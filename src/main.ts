@@ -508,7 +508,7 @@ class FolioApp {
           this.showToast(t('ttsFallbackOfflineToast'));
         } else if (code === 'gemini_key_invalid') {
           this.showToast(t('ttsGeminiKeyInvalidToast'));
-        } else if (code === 'gemini_fallback_edge') {
+        } else if (code === 'gemini_fallback_offline') {
           this.showToast(t('ttsGeminiFallbackToast'));
         }
       }

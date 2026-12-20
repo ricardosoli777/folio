@@ -45,7 +45,7 @@
             android:name="androidx.browser.customtabs.PostMessageService"
             android:exported="true" />
 
-        <!-- Main Folio app (Library, Google Drive, Gemini AI & voice, Edge TTS via Chrome TWA) -->
+        <!-- Main Folio app (Library, Google Drive, Gemini AI & offline neural voices via Chrome TWA) -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
