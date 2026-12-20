@@ -104,14 +104,14 @@ export function getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
 
 export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
   { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Achird', name: 'Achird · amigável (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Vindemiatrix', name: 'Vindemiatrix · suave (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
   { voiceURI: 'gemini:Aoede', name: 'Aoede · leve (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
   { voiceURI: 'gemini:Charon', name: 'Charon · informativo (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Kore', name: 'Kore · firme (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Gacrux', name: 'Gacrux · maduro (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
-  { voiceURI: 'gemini:Puck', name: 'Puck · animado (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' }
+  { voiceURI: 'gemini:Achird', name: 'Achird · amigável (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' }
 ];
+
+const ALLOWED_GEMINI_VOICE_URIS: ReadonlySet<string> = new Set(
+  GEMINI_NEURAL_VOICES.map((v) => v.voiceURI)
+);
 
 class TtsApiError extends Error {
   readonly status: number;
@@ -307,11 +307,15 @@ function loadTtsPrefs(): TtsPrefs {
       rawVoice.startsWith('local:kokoro:')
         ? ''
         : rawVoice;
-    const voiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
+    const rawVoiceURI = isPrefixedVoiceUri(migratedVoice) ? migratedVoice : '';
+    const voiceURI =
+      rawVoiceURI.startsWith('gemini:') && !ALLOWED_GEMINI_VOICE_URIS.has(rawVoiceURI)
+        ? 'gemini:Sulafat'
+        : rawVoiceURI;
     const geminiEnabled = Boolean(parsed.geminiEnabled) && voiceURI.startsWith('gemini:');
     const lastGeminiVoiceURI =
       typeof parsed.lastGeminiVoiceURI === 'string' &&
-      parsed.lastGeminiVoiceURI.startsWith('gemini:')
+      ALLOWED_GEMINI_VOICE_URIS.has(parsed.lastGeminiVoiceURI)
         ? parsed.lastGeminiVoiceURI
         : 'gemini:Sulafat';
     const bilingualMode: TtsBilingualMode =

@@ -26,7 +26,12 @@ import {
   splitPiperSentences,
   synthesizeLocalNeuralWav
 } from '../localNeuralTts';
-import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
+import {
+  EDGE_NEURAL_VOICES,
+  GEMINI_NEURAL_VOICES,
+  TtsReaderController,
+  type TtsNoticeCode
+} from '../ttsReader';
 import { VoiceInputController } from '../voiceInput';
 
 describe('geminiApi audio extraction and PCM-to-WAV wrapping', () => {
@@ -577,6 +582,32 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(controller.currentState).toBe('idle');
     expect(notices).toHaveLength(1);
     expect(notices[0].code).toBe('local_failed');
+  });
+
+  it('keeps only Sulafat, Aoede, Charon, and Achird in GEMINI_NEURAL_VOICES and migrates removed ones', () => {
+    setupDomMocks();
+    expect(GEMINI_NEURAL_VOICES.map((v) => v.voiceURI)).toEqual([
+      'gemini:Sulafat',
+      'gemini:Aoede',
+      'gemini:Charon',
+      'gemini:Achird'
+    ]);
+
+    localStorage.setItem(
+      'folio.tts.v1',
+      JSON.stringify({
+        rate: 1.0,
+        voiceURI: 'gemini:Puck',
+        geminiEnabled: true,
+        lastGeminiVoiceURI: 'gemini:Kore',
+        bilingualMode: 'off'
+      })
+    );
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined
+    });
+    expect(controller.getEffectiveVoiceURI('pt-BR')).toBe('gemini:Sulafat');
   });
 
   it('includes Francisca, Antônio, and Thalita in EDGE_NEURAL_VOICES', () => {
