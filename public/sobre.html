@@ -469,6 +469,77 @@
         color: var(--muted);
       }
 
+      /* Screens Gallery */
+      .screens-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 22px;
+      }
+
+      .screen-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        overflow: hidden;
+        box-shadow: 0 10px 28px rgba(44, 37, 30, 0.08);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .screen-card img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .screen-meta {
+        padding: 18px 20px 20px;
+      }
+
+      .screen-meta-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 6px;
+      }
+
+      .screen-meta h3 {
+        margin: 0;
+        font-size: 16.5px;
+        letter-spacing: -0.01em;
+      }
+
+      .tier-tag {
+        padding: 3px 9px;
+        border-radius: 999px;
+        font-size: 10.5px;
+        font-weight: 800;
+        letter-spacing: 0.04em;
+        white-space: nowrap;
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .tier-tag.is-free {
+        background: rgba(62, 99, 71, 0.14);
+        color: #3e6347;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        .tier-tag.is-free {
+          background: rgba(124, 212, 155, 0.16);
+          color: #8ee0aa;
+        }
+      }
+
+      .screen-meta p {
+        margin: 0;
+        font-size: 13.8px;
+        color: var(--muted);
+      }
+
       /* Pricing */
       .pricing-grid {
         display: grid;
@@ -643,7 +714,8 @@
           padding: 40px 0;
         }
         .features-grid,
-        .pricing-grid {
+        .pricing-grid,
+        .screens-grid {
           grid-template-columns: 1fr;
         }
         .header-inner {
@@ -661,6 +733,7 @@
         </a>
 
         <nav class="nav-links" aria-label="Navegação principal">
+          <a href="#telas" data-pt="Telas" data-en="Screens">Telas</a>
           <a href="#recursos" data-pt="Recursos" data-en="Features">Recursos</a>
           <a href="#planos" data-pt="Planos" data-en="Pricing">Planos</a>
           <a href="#faq" data-pt="FAQ" data-en="FAQ">FAQ</a>
@@ -740,7 +813,89 @@
         </div>
       </section>
 
-      <section class="section section-soft" id="recursos">
+      <section class="section section-soft" id="telas">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-pt="Veja o Folio Paper por dentro" data-en="See Folio Paper in action">Veja o Folio Paper por dentro</h2>
+            <p
+              data-pt="Interface desenhada para conforto real de papel, produtividade e recursos premium sem mensalidade."
+              data-en="Crafted for real paper comfort, productivity, and premium tools with no recurring subscription."
+            >
+              Interface desenhada para conforto real de papel, produtividade e recursos premium sem mensalidade.
+            </p>
+          </div>
+
+          <div class="screens-grid">
+            <article class="screen-card">
+              <img src="./screenshots/screen-reader-themes.svg" loading="lazy" alt="10 temas de papel e 8 fontes embutidas" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Papel de Livro Real" data-en="Real Book Paper">Papel de Livro Real</h3>
+                  <span class="tier-tag is-free" data-pt="GRÁTIS" data-en="FREE">GRÁTIS</span>
+                </div>
+                <p data-pt="10 temas de papel, 8 fontes embutidas, modo texto fluido e presets Dia, Noite e Estudo." data-en="10 paper themes, 8 built-in fonts, reflow reading mode, and Day, Night & Study presets.">10 temas de papel, 8 fontes embutidas, modo texto fluido e presets Dia, Noite e Estudo.</p>
+              </div>
+            </article>
+
+            <article class="screen-card">
+              <img src="./screenshots/screen-neural-tts.svg" loading="lazy" alt="Narração neural offline e Google Gemini" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Narração Neural Offline + Gemini" data-en="Offline Neural Voice + Gemini">Narração Neural Offline + Gemini</h3>
+                  <span class="tier-tag" data-pt="FOLIO PRO" data-en="FOLIO PRO">FOLIO PRO</span>
+                </div>
+                <p data-pt="10 vozes neurais Piper em 6 idiomas sem internet, modo bilíngue, timer de dormir e áudio contínuo." data-en="10 offline Piper neural voices in 6 languages, bilingual mode, sleep timer, and background audio.">10 vozes neurais Piper em 6 idiomas sem internet, modo bilíngue, timer de dormir e áudio contínuo.</p>
+              </div>
+            </article>
+
+            <article class="screen-card">
+              <img src="./screenshots/screen-ai-study.svg" loading="lazy" alt="Assistente de Estudo com IA e microfone" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Assistente de Estudo IA + Microfone" data-en="AI Study Assistant + Mic">Assistente de Estudo IA + Microfone</h3>
+                  <span class="tier-tag" data-pt="FOLIO PRO" data-en="FOLIO PRO">FOLIO PRO</span>
+                </div>
+                <p data-pt="Explicar, simplificar, resumir e relembrar onde parou direto do aparelho com sua chave gratuita do Google Gemini." data-en="Explain, simplify, summarize, and recap on-device using your own free Google Gemini key.">Explicar, simplificar, resumir e relembrar onde parou direto do aparelho com sua chave gratuita do Google Gemini.</p>
+              </div>
+            </article>
+
+            <article class="screen-card">
+              <img src="./screenshots/screen-dictionary-highlights.svg" loading="lazy" alt="Dicionário multilíngue e marca-texto" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Marca-texto & Dicionário Multilíngue" data-en="Highlights & Multilingual Dictionary">Marca-texto & Dicionário Multilíngue</h3>
+                  <span class="tier-tag is-free" data-pt="GRÁTIS" data-en="FREE">GRÁTIS</span>
+                </div>
+                <p data-pt="4 cores de grifo sincronizadas com o Drive e dicionário em 6 idiomas com cache offline de até 200 palavras." data-en="4-color highlights synced with Drive and 6-language dictionary with 200-word offline cache.">4 cores de grifo sincronizadas com o Drive e dicionário em 6 idiomas com cache offline de até 200 palavras.</p>
+              </div>
+            </article>
+
+            <article class="screen-card">
+              <img src="./screenshots/screen-stats-folders.svg" loading="lazy" alt="Biblioteca, pastas no Google Drive e estatísticas" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Biblioteca, Pastas no Drive & Estatísticas" data-en="Library, Drive Folders & Stats">Biblioteca, Pastas no Drive & Estatísticas</h3>
+                  <span class="tier-tag is-free" data-pt="GRÁTIS" data-en="FREE">GRÁTIS</span>
+                </div>
+                <p data-pt="Subpastas sincronizadas automaticamente na pasta Folio/ do seu Drive e painel de metas e ritmo de leitura." data-en="Subfolders synced automatically inside your Folio/ Drive folder plus reading pace and completion stats.">Subpastas sincronizadas automaticamente na pasta Folio/ do seu Drive e painel de metas e ritmo de leitura.</p>
+              </div>
+            </article>
+
+            <article class="screen-card">
+              <img src="./screenshots/screen-pdf-sign-docs.svg" loading="lazy" alt="PDF, EPUB, Word, Excel, XML e Assinar PDF" />
+              <div class="screen-meta">
+                <div class="screen-meta-head">
+                  <h3 data-pt="Todos os Formatos & Assinar PDF" data-en="All Formats & Sign PDF">Todos os Formatos & Assinar PDF</h3>
+                  <span class="tier-tag is-free" data-pt="GRÁTIS" data-en="FREE">GRÁTIS</span>
+                </div>
+                <p data-pt="PDF, EPUB, Word, Excel, XML/NF-e, recorte de páginas, assinatura reutilizável e Salvar como offline." data-en="PDF, EPUB, Word, Excel, XML, page cropper, reusable signature pad, and offline Save As.">PDF, EPUB, Word, Excel, XML/NF-e, recorte de páginas, assinatura reutilizável e Salvar como offline.</p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="recursos">
         <div class="container">
           <div class="section-head">
             <h2 data-pt="Tudo o que um leitor sério precisa" data-en="Everything a serious reader needs">Tudo o que um leitor sério precisa</h2>
@@ -846,7 +1001,7 @@
         </div>
       </section>
 
-      <section class="section" id="planos">
+      <section class="section section-soft" id="planos">
         <div class="container">
           <div class="section-head">
             <h2 data-pt="Simples e honesto: sem mensalidade" data-en="Simple & honest: no subscription">Simples e honesto: sem mensalidade</h2>
@@ -897,7 +1052,7 @@
         </div>
       </section>
 
-      <section class="section section-soft" id="faq">
+      <section class="section" id="faq">
         <div class="container">
           <div class="section-head">
             <h2 data-pt="Perguntas frequentes" data-en="Frequently asked questions">Perguntas frequentes</h2>

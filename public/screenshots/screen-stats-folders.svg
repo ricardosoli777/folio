@@ -1,0 +1,112 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 620" role="img" aria-label="Biblioteca, Pastas no Drive e Estatísticas de Leitura">
+  <defs>
+    <linearGradient id="bg5" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#DFCCB2"/>
+      <stop offset="100%" stop-color="#CCB494"/>
+    </linearGradient>
+    <filter id="sh5" x="-10%" y="-10%" width="120%" height="125%">
+      <feDropShadow dx="0" dy="18" stdDeviation="20" flood-color="#2D2014" flood-opacity="0.16"/>
+    </filter>
+  </defs>
+
+  <rect width="900" height="620" fill="url(#bg5)"/>
+
+  <g filter="url(#sh5)">
+    <rect x="64" y="54" width="772" height="512" rx="24" fill="#FBF6EC" stroke="#2D2014" stroke-opacity="0.12"/>
+
+    <!-- Topbar -->
+    <path d="M88 54 H812 Q836 54 836 78 V116 H64 V78 Q64 54 88 54 Z" fill="#EFE7D6"/>
+    <rect x="92" y="72" width="26" height="26" rx="7" fill="#824623"/>
+    <text x="105" y="90" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="15" font-weight="700" fill="#FAF4EA">F</text>
+    <text x="128" y="91" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="16" font-weight="800" fill="#2C251E">Folio</text>
+
+    <rect x="574" y="70" width="136" height="30" rx="15" fill="#DCE5DA"/>
+    <circle cx="592" cy="85" r="4.5" fill="#3E6347"/>
+    <text x="650" y="89" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#212D24">Drive conectado</text>
+
+    <rect x="720" y="70" width="90" height="30" rx="15" fill="#824623"/>
+    <text x="765" y="89" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" font-weight="700" fill="#FAF4EA">+ Adicionar</text>
+
+    <!-- Format Tabs -->
+    <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700">
+      <rect x="92" y="136" width="66" height="32" rx="16" fill="#EBE2CF"/>
+      <text x="125" y="156" text-anchor="middle" fill="#665848">Todos</text>
+      <rect x="166" y="136" width="56" height="32" rx="16" fill="#EBE2CF"/>
+      <text x="194" y="156" text-anchor="middle" fill="#665848">PDF</text>
+      <rect x="230" y="136" width="62" height="32" rx="16" fill="#EBE2CF"/>
+      <text x="261" y="156" text-anchor="middle" fill="#665848">EPUB</text>
+      <rect x="300" y="136" width="128" height="32" rx="16" fill="#824623"/>
+      <text x="364" y="156" text-anchor="middle" fill="#FAF4EA">📊 Estatísticas</text>
+    </g>
+
+    <!-- Folders Row -->
+    <g font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" font-weight="700">
+      <rect x="520" y="136" width="88" height="32" rx="10" fill="#F3ECDD" stroke="#824623" stroke-opacity="0.25"/>
+      <text x="564" y="156" text-anchor="middle" fill="#2C251E">📁 Estudos</text>
+      <rect x="616" y="136" width="82" height="32" rx="10" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.12"/>
+      <text x="657" y="156" text-anchor="middle" fill="#665848">📁 Livros</text>
+      <rect x="706" y="136" width="104" height="32" rx="10" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.12"/>
+      <text x="758" y="156" text-anchor="middle" fill="#665848">📁 Trabalho</text>
+    </g>
+
+    <!-- Stat Cards Grid -->
+    <g>
+      <rect x="92" y="192" width="168" height="106" rx="16" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.08"/>
+      <text x="114" y="222" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#665848">Livros concluídos</text>
+      <text x="114" y="268" font-family="Georgia, Times New Roman, serif" font-size="40" font-weight="700" fill="#824623">14</text>
+
+      <rect x="276" y="192" width="168" height="106" rx="16" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.08"/>
+      <text x="298" y="222" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#665848">Em andamento</text>
+      <text x="298" y="268" font-family="Georgia, Times New Roman, serif" font-size="40" font-weight="700" fill="#2C251E">5</text>
+
+      <rect x="460" y="192" width="168" height="106" rx="16" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.08"/>
+      <text x="482" y="222" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#665848">Ritmo médio</text>
+      <text x="482" y="268" font-family="Georgia, Times New Roman, serif" font-size="36" font-weight="700" fill="#3E6347">32</text>
+      <text x="530" y="266" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#665848">pág./dia</text>
+
+      <rect x="644" y="192" width="166" height="106" rx="16" fill="#F3ECDD" stroke="#2C251E" stroke-opacity="0.08"/>
+      <text x="666" y="222" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#665848">Sequência ativa</text>
+      <text x="666" y="268" font-family="Georgia, Times New Roman, serif" font-size="36" font-weight="700" fill="#824623">12</text>
+      <text x="714" y="266" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="13" font-weight="700" fill="#665848">dias 🔥</text>
+    </g>
+
+    <!-- Progress Bars / Library Shelf Preview -->
+    <text x="92" y="338" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="13" font-weight="800" fill="#2C251E">Continuar leitura (pastas sincronizadas com o seu Drive)</text>
+
+    <!-- Book Card 1 -->
+    <rect x="92" y="356" width="228" height="178" rx="16" fill="#FFFFFF" stroke="#2C251E" stroke-opacity="0.1"/>
+    <rect x="110" y="374" width="66" height="92" rx="8" fill="#824623"/>
+    <text x="143" y="424" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="12" font-weight="700" fill="#FAF4EA">EPUB</text>
+    <text x="190" y="394" font-family="Georgia, Times New Roman, serif" font-size="14" font-weight="700" fill="#2C251E">Meditações</text>
+    <text x="190" y="414" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" fill="#665848">📁 Livros</text>
+    <rect x="190" y="432" width="110" height="7" rx="3.5" fill="#EBE2CF"/>
+    <rect x="190" y="432" width="84" height="7" rx="3.5" fill="#824623"/>
+    <text x="190" y="456" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#824623">76% · pág. 142</text>
+    <rect x="110" y="484" width="192" height="32" rx="10" fill="#EFE7D6"/>
+    <text x="206" y="505" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#2C251E">Continuar leitura</text>
+
+    <!-- Book Card 2 -->
+    <rect x="336" y="356" width="228" height="178" rx="16" fill="#FFFFFF" stroke="#2C251E" stroke-opacity="0.1"/>
+    <rect x="354" y="374" width="66" height="92" rx="8" fill="#3E6347"/>
+    <text x="387" y="424" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="12" font-weight="700" fill="#F4F8F4">PDF</text>
+    <text x="434" y="394" font-family="Georgia, Times New Roman, serif" font-size="14" font-weight="700" fill="#2C251E">Arquitetura</text>
+    <text x="434" y="414" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" fill="#665848">📁 Estudos</text>
+    <rect x="434" y="432" width="110" height="7" rx="3.5" fill="#EBE2CF"/>
+    <rect x="434" y="432" width="52" height="7" rx="3.5" fill="#3E6347"/>
+    <text x="434" y="456" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#3E6347">47% · pág. 88</text>
+    <rect x="354" y="484" width="192" height="32" rx="10" fill="#EFE7D6"/>
+    <text x="450" y="505" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#2C251E">Continuar leitura</text>
+
+    <!-- Book Card 3 -->
+    <rect x="580" y="356" width="230" height="178" rx="16" fill="#FFFFFF" stroke="#2C251E" stroke-opacity="0.1"/>
+    <rect x="598" y="374" width="66" height="92" rx="8" fill="#121B28"/>
+    <text x="631" y="424" text-anchor="middle" font-family="Georgia, Times New Roman, serif" font-size="12" font-weight="700" fill="#D2DCE8">XML</text>
+    <text x="678" y="394" font-family="Georgia, Times New Roman, serif" font-size="14" font-weight="700" fill="#2C251E">NF-e 2026</text>
+    <text x="678" y="414" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11.5" fill="#665848">📁 Trabalho</text>
+    <rect x="678" y="432" width="110" height="7" rx="3.5" fill="#EBE2CF"/>
+    <rect x="678" y="432" width="110" height="7" rx="3.5" fill="#121B28"/>
+    <text x="678" y="456" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="11" font-weight="700" fill="#121B28">100% · conferida</text>
+    <rect x="598" y="484" width="194" height="32" rx="10" fill="#EFE7D6"/>
+    <text x="695" y="505" text-anchor="middle" font-family="-apple-system, BlinkMacSystemFont, Segoe UI, sans-serif" font-size="12" font-weight="700" fill="#2C251E">Abrir documento</text>
+  </g>
+</svg>

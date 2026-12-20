@@ -31,6 +31,45 @@ O **Folio** é um Progressive Web App (PWA) instalável criado para ler document
 
 Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do **IndexedDB** (`folio-reader-db`) com geração automática de capas, funcionam **100% offline**, salvam exatamente a página onde você parou e contam com sincronização opcional para o **Google Drive** individual de cada pessoa (pasta privada `Folio`).
 
+**Site Oficial:** [https://foliopaper.app](https://foliopaper.app) · [Landing de Recursos e Planos](https://foliopaper.app/sobre) · [Política de Privacidade](https://foliopaper.app/privacy) · [Termos de Uso](https://foliopaper.app/terms) · *Feito por Ricardo Soares*
+
+---
+
+## Telas do App e Recursos Premium
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-reader-themes.svg" alt="Papel de Livro Real — 10 Temas e 8 Fontes" width="100%" />
+      <br /><strong>Papel de Livro Real (Grátis)</strong><br />10 temas, 8 fontes embutidas e modo texto fluido
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-neural-tts.svg" alt="Narração Neural Offline e Google Gemini" width="100%" />
+      <br /><strong>Narração Neural Offline + Gemini (Folio Pro)</strong><br />10 vozes Piper offline (6 idiomas) + Gemini TTS
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-ai-study.svg" alt="Assistente de Estudo IA + Microfone" width="100%" />
+      <br /><strong>Assistente de Estudo IA + Microfone (Folio Pro)</strong><br />Google Gemini direto do aparelho com chave própria gratuita
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-dictionary-highlights.svg" alt="Marca-texto e Dicionário Multilíngue" width="100%" />
+      <br /><strong>Marca-texto &amp; Dicionário (Grátis)</strong><br />4 cores de grifo e cache offline em 6 idiomas
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-stats-folders.svg" alt="Biblioteca, Pastas no Drive e Estatísticas" width="100%" />
+      <br /><strong>Biblioteca, Pastas &amp; Estatísticas (Grátis)</strong><br />Pasta privada <code>Folio/</code> no seu Drive e ritmo de leitura
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-pdf-sign-docs.svg" alt="Todos os Formatos e Assinar PDF" width="100%" />
+      <br /><strong>Todos os Formatos &amp; Assinar PDF (Grátis)</strong><br />PDF, EPUB, Word, Excel, XML/NF-e e assinatura local
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Guia de Instalação Passo a Passo (Suba o Seu Próprio Folio na Vercel)

@@ -11,7 +11,18 @@ function collectFiles(dir: string, baseDir: string, out: string[]): void {
     } else if (entry.isFile()) {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/');
       const baseName = path.basename(rel);
-      if (rel !== 'sw.js' && !rel.endsWith('.wasm') && !baseName.startsWith('_')) {
+      const isStandaloneHtml =
+        rel === 'index.html' ||
+        rel === 'sobre.html' ||
+        rel === 'privacy.html' ||
+        rel === 'terms.html';
+      if (
+        rel !== 'sw.js' &&
+        !rel.endsWith('.wasm') &&
+        !baseName.startsWith('_') &&
+        !rel.startsWith('screenshots/') &&
+        !isStandaloneHtml
+      ) {
         out.push(`./${rel}`);
       }
     }
@@ -36,11 +47,29 @@ function folioOfflinePrecachePlugin(): Plugin {
 const SHARE_INBOX_CACHE = 'folio-shared-inbox';
 const PRECACHE_URLS = ${JSON.stringify(uniqueFiles, null, 2)};
 
+async function stripRedirect(res) {
+  if (!res || !res.redirected) return res;
+  const body = await res.clone().arrayBuffer();
+  return new Response(body, {
+    status: res.status,
+    statusText: res.statusText,
+    headers: res.headers
+  });
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_URLS))
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_URLS.map((url) =>
+            fetch(url, { cache: 'reload' })
+              .then((res) => (res && res.ok ? stripRedirect(res).then((clean) => cache.put(url, clean)) : null))
+              .catch(() => null)
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -112,19 +141,29 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
-    const staticMatch = url.pathname.match(/^\/(sobre|privacy|terms)(?:\.html)?\/?$/);
-    if (staticMatch) {
-      const fallbackPath = './' + staticMatch[1] + '.html';
+    const cleanPath =
+      url.pathname.length > 1 && url.pathname.endsWith('/')
+        ? url.pathname.slice(0, -1)
+        : url.pathname;
+    const isStaticPage =
+      cleanPath === '/sobre' ||
+      cleanPath === '/sobre.html' ||
+      cleanPath === '/privacy' ||
+      cleanPath === '/privacy.html' ||
+      cleanPath === '/terms' ||
+      cleanPath === '/terms.html';
+    if (isStaticPage) {
       event.respondWith(
         fetch(request)
-          .then((res) => {
-            if (res && res.ok) {
-              const clone = res.clone();
+          .then(async (res) => {
+            const clean = await stripRedirect(res);
+            if (clean && clean.ok) {
+              const clone = clean.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
             }
-            return res;
+            return clean;
           })
-          .catch(() => caches.match(request).then((c) => c || caches.match(fallbackPath)))
+          .catch(() => caches.match(request).then((c) => stripRedirect(c)))
       );
       return;
     }
@@ -132,18 +171,19 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache
-          .match('./index.html')
-          .then((cached) => cached || cache.match('./'))
+          .match('./')
+          .then((cached) => (cached ? stripRedirect(cached) : null))
           .then((cached) => {
             if (cached) return cached;
-            return fetch(request)
-              .then((res) => {
-                if (res && res.ok) {
-                  cache.put('./index.html', res.clone());
+            return fetch('./')
+              .then(async (res) => {
+                const clean = await stripRedirect(res);
+                if (clean && clean.ok) {
+                  cache.put('./', clean.clone());
                 }
-                return res;
+                return clean;
               })
-              .catch(() => caches.match('./index.html').then((c) => c || caches.match('./')));
+              .catch(() => cache.match('./').then((c) => stripRedirect(c)));
           })
       )
     );
@@ -161,7 +201,7 @@ self.addEventListener('fetch', (event) => {
           }
           return response;
         })
-        .catch(() => caches.match('./index.html'));
+        .catch(() => caches.match('./'));
     })
   );
 });

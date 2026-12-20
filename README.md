@@ -31,6 +31,45 @@
 
 Every imported file is archived locally on your device inside **IndexedDB** (`folio-reader-db`) with generated covers, works **100% offline**, saves exact reading progress, and optionally syncs to each user's own **Google Drive** (inside a private `Folio` folder).
 
+**Official Live Site:** [https://foliopaper.app](https://foliopaper.app) · [Features & Pricing](https://foliopaper.app/sobre) · [Privacy Policy](https://foliopaper.app/privacy) · [Terms of Use](https://foliopaper.app/terms) · *Made by Ricardo Soares*
+
+---
+
+## App Preview & Premium Features
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-reader-themes.svg" alt="Real Book Paper — 10 Themes & 8 Fonts" width="100%" />
+      <br /><strong>Real Book Paper (Free)</strong><br />10 themes, 8 built-in fonts &amp; reflow mode
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-neural-tts.svg" alt="Offline Neural Voice + Gemini TTS" width="100%" />
+      <br /><strong>Neural Voice Narration (Folio Pro)</strong><br />10 offline Piper voices (6 languages) + Gemini TTS
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-ai-study.svg" alt="AI Study Assistant + Mic" width="100%" />
+      <br /><strong>AI Study Assistant + Mic (Folio Pro)</strong><br />On-device Google Gemini with your own free key
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-dictionary-highlights.svg" alt="Highlights & Multilingual Dictionary" width="100%" />
+      <br /><strong>Highlights &amp; Dictionary (Free)</strong><br />4-color highlights &amp; 6-language offline cache
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-stats-folders.svg" alt="Library, Drive Folders & Reading Stats" width="100%" />
+      <br /><strong>Library, Drive Folders &amp; Stats (Free)</strong><br />Auto-synced private <code>Folio/</code> folder &amp; reading pace
+    </td>
+    <td width="50%" align="center">
+      <img src="./public/screenshots/screen-pdf-sign-docs.svg" alt="All Formats & Sign PDF" width="100%" />
+      <br /><strong>All Formats &amp; Sign PDF (Free)</strong><br />PDF, EPUB, Word, Excel, XML/NF-e &amp; reusable signature
+    </td>
+  </tr>
+</table>
+
 ---
 
 ## Step-by-Step Installation Guide (Your Own Folio on Vercel)
