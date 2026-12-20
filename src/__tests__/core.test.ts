@@ -62,6 +62,15 @@ describe('sanitizeTextForSpeech', () => {
     expect(clean).toContain('19/12/2026');
     expect(clean).toContain('bem-estar');
   });
+
+  it('strips US$, U$, U$S, USD, and bare $ before numbers while preserving R$ and ordinary words', () => {
+    expect(
+      sanitizeTextForSpeech('O plano custa US$ 9,90 ou US$100, U$ 50, U$S 25, USD 12.50 e $40.')
+    ).toBe('O plano custa 9,90 ou 100, 50, 25, 12.50 e 40.');
+    expect(sanitizeTextForSpeech('He told us 5 times that it costs R$ 19,90.')).toBe(
+      'He told us 5 times that it costs R$ 19,90.'
+    );
+  });
 });
 
 describe('cleanDictWord', () => {

@@ -168,6 +168,8 @@ function sanitizeTextForSpeech(raw: string): string {
     .replace(/[–—―]+/g, ', ')
     .replace(/(?:\u2026+|\.(?:\s*\.){1,})(?=\s*$)/g, '.')
     .replace(/(?:\u2026+|\.(?:\s*\.){1,})/g, ', ')
+    // Speak only the numeric value for dollar prefixes (US$, U$, U$S, USD, bare $) without touching "R$" or words like "us 5"
+    .replace(/(?<![\p{L}\p{N}])(?:US\s*\$|U\s*\$\s*S?|USD\s*\$?|\$)\s*(?=\d)/giu, '')
     .replace(/[•·▪▫◦▸▹►◄▲▼●○■□◆◇★☆✦✧✓✔✕✖✗✘→←↑↓↔⇒⇐⇑⇓#~^|§†‡¶\\]+/g, ' ')
     .replace(/(?<!\d)\/+(?!\d)/g, ' ')
     .replace(/([?!,;:])\1+/g, '$1')

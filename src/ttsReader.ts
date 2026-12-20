@@ -167,8 +167,10 @@ export function sanitizeTextForSpeech(raw: string): string {
     // at end of text -> single period; elsewhere -> natural comma pause (single dots in decimals/emails stay intact)
     .replace(/(?:\u2026+|\.(?:\s*\.){1,})(?=\s*$)/g, '.')
     .replace(/(?:\u2026+|\.(?:\s*\.){1,})/g, ', ')
+    // Speak only the numeric value for dollar prefixes (US$, U$, U$S, USD, bare $) without touching "R$" or words like "us 5"
+    .replace(/(?<![\p{L}\p{N}])(?:US\s*\$|U\s*\$\s*S?|USD\s*\$?|\$)\s*(?=\d)/giu, '')
     // Strip remaining bullets, arrows, markdown hashes/tildes/carets/pipes/section symbols
-    // Explicitly PRESERVES @ (emails), © (copyright), $, €, £, %, °, +, =, (), and normal punctuation
+    // Explicitly PRESERVES @ (emails), © (copyright), R$, €, £, %, °, +, =, (), and normal punctuation
     .replace(/[•·▪▫◦▸▹►◄▲▼●○■□◆◇★☆✦✧✓✔✕✖✗✘→←↑↓↔⇒⇐⇑⇓#~^|§†‡¶\\]+/g, ' ')
     // Strip slashes NOT separating digits (keeps dates like 19/12/2026 intact, removes "sim/não" slash readout)
     .replace(/(?<!\d)\/+(?!\d)/g, ' ')
