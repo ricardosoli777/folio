@@ -570,6 +570,8 @@ body.reading-mode .reader-stage {
   width: 100%;
   max-width: 100%;
   min-height: 0;
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   overflow-x: hidden;
   overscroll-behavior-x: none;
@@ -586,6 +588,7 @@ body.reading-mode .reader-stage {
 
 .library-inner {
   width: 100%;
+  flex: 1 0 auto;
   min-height: 100%;
   max-width: 1120px;
   margin: 0 auto;
@@ -5219,8 +5222,10 @@ html[data-dark='true'] .pdf-hl-rect {
 }
 
 .library-credit-footer {
-  margin-top: 32px;
-  padding: 18px 8px 28px;
+  width: 100%;
+  flex-shrink: 0;
+  margin-top: auto;
+  padding: 16px 8px 4px;
   display: flex;
   flex-wrap: wrap;
   justify-content: center;

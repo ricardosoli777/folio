@@ -313,6 +313,8 @@ class FolioApp {
   private activeFilter: ShelfFilter | 'stats' = 'all';
   private activeFolder = 'all';
   private libraryQuery = '';
+  private cachedBooks: BookMeta[] = [];
+  private libraryRefreshSeq = 0;
   private lastTrackedPage = 0;
   private dictAbort: AbortController | null = null;
   private lastDriveSyncAt = 0;
@@ -631,13 +633,13 @@ class FolioApp {
         this.shelfTabs.querySelectorAll('.shelf-tab').forEach((b) => {
           b.classList.toggle('active', b === btn);
         });
-        void this.refreshLibrary();
+        this.renderCurrentLibraryView();
       });
     });
 
     this.librarySearch.addEventListener('input', () => {
       this.libraryQuery = this.librarySearch.value;
-      void this.refreshLibrary();
+      this.renderCurrentLibraryView();
     });
 
     document.getElementById('btn-back-library')!.addEventListener('click', () => {
@@ -1540,22 +1542,26 @@ class FolioApp {
   private async attemptDriveAutoReconnect(): Promise<void> {
     if (!this.driveSync.shouldAutoReconnect()) return;
     this.driveBtnLabel.textContent = t('driveReconnectingLabel');
-    const ok = await this.driveSync.trySilentConnect();
-    if (ok) {
-      const token = this.driveSync.getAccessToken();
-      if (token) {
-        void activateOwnerSession(token).then((status) => {
-          if (status === 'ok') {
-            this.proAccess.setOwnerVerified(true);
-            this.syncProUi();
-          }
-        });
+    try {
+      const ok = await this.driveSync.trySilentConnect();
+      if (ok) {
+        const token = this.driveSync.getAccessToken();
+        if (token) {
+          void activateOwnerSession(token).then((status) => {
+            if (status === 'ok') {
+              this.proAccess.setOwnerVerified(true);
+              this.syncProUi();
+            }
+          });
+        }
+        this.syncDriveUi();
+        await this.runFullDriveSync(true);
       }
+    } catch {
+      // Silent reconnect failed; restore Drive UI in finally
+    } finally {
       this.syncDriveUi();
-      await this.runFullDriveSync(true);
-      return;
     }
-    this.syncDriveUi();
   }
 
   private collectAllLocalHighlights(): Record<string, BookHighlight[]> {
@@ -4498,8 +4504,21 @@ class FolioApp {
     }, 2600);
   }
 
+  private renderCurrentLibraryView(): void {
+    this.updateVisibleTabs(this.cachedBooks);
+    this.renderShelf(this.cachedBooks);
+  }
+
   private async refreshLibrary(): Promise<void> {
-    const books = await listArchivedBooks();
+    const seq = ++this.libraryRefreshSeq;
+    let books: BookMeta[] = this.cachedBooks;
+    try {
+      books = await listArchivedBooks();
+    } catch {
+      // Fall back to cached books if IndexedDB fails unexpectedly
+    }
+    if (seq !== this.libraryRefreshSeq) return;
+    this.cachedBooks = books;
     this.updateVisibleTabs(books);
     this.renderShelf(books);
   }
@@ -4591,7 +4610,7 @@ class FolioApp {
     allBtn.textContent = t('folderAll');
     allBtn.addEventListener('click', () => {
       this.activeFolder = 'all';
-      void this.refreshLibrary();
+      this.renderCurrentLibraryView();
     });
     this.folderBar.appendChild(allBtn);
 
@@ -4620,7 +4639,7 @@ class FolioApp {
 
       chip.addEventListener('click', () => {
         this.activeFolder = folder;
-        void this.refreshLibrary();
+        this.renderCurrentLibraryView();
       });
       this.folderBar.appendChild(chip);
     }
@@ -4958,6 +4977,7 @@ class FolioApp {
     }
 
     this.shelfEmpty.hidden = filtered.length > 0;
+    this.shelfGrid.hidden = filtered.length === 0;
     if (filtered.length === 0) {
       if (q) {
         this.shelfEmptyTitle.textContent = t('shelfEmptySearch', { query: this.libraryQuery.trim() });
@@ -5210,12 +5230,40 @@ class FolioApp {
     }
   }
 
+  private canAutoReloadForUpdate(): boolean {
+    const key = 'folio.autoReloadAt.v1';
+    const cooldownMs = 15_000;
+    try {
+      const now = Date.now();
+      const last = Number(sessionStorage.getItem(key) || '0');
+      if (Number.isFinite(last) && last > 0 && now - last < cooldownMs) {
+        return false;
+      }
+      sessionStorage.setItem(key, String(now));
+      return true;
+    } catch {
+      return true;
+    }
+  }
+
   private registerServiceWorker(): void {
+    window.addEventListener('vite:preloadError', (event) => {
+      event.preventDefault();
+      if (!this.isNativeAndroidReader && this.canAutoReloadForUpdate()) {
+        window.location.reload();
+      }
+    });
+
     if ('serviceWorker' in navigator && import.meta.env.PROD) {
       const hadController = Boolean(navigator.serviceWorker.controller);
       let reloading = false;
       navigator.serviceWorker.addEventListener('controllerchange', () => {
-        if (hadController && !reloading && !this.isNativeAndroidReader) {
+        if (
+          hadController &&
+          !reloading &&
+          !this.isNativeAndroidReader &&
+          this.canAutoReloadForUpdate()
+        ) {
           reloading = true;
           window.location.reload();
         }

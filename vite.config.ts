@@ -61,16 +61,29 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE_NAME)
-      .then((cache) =>
-        Promise.all(
+      .then(async (cache) => {
+        let rootOk = false;
+        await Promise.all(
           PRECACHE_URLS.map((url) =>
             fetch(url, { cache: 'reload' })
-              .then((res) => (res && res.ok ? stripRedirect(res).then((clean) => cache.put(url, clean)) : null))
+              .then(async (res) => {
+                if (!res || !res.ok) return null;
+                const clean = await stripRedirect(res);
+                await cache.put(url, clean);
+                if (url === './') rootOk = true;
+                return null;
+              })
               .catch(() => null)
           )
-        )
-      )
-      .then(() => self.skipWaiting())
+        );
+        if (!rootOk) {
+          const existingRoot = await cache.match('./');
+          rootOk = Boolean(existingRoot);
+        }
+        if (rootOk) {
+          await self.skipWaiting();
+        }
+      })
   );
 });
 
@@ -127,6 +140,14 @@ async function handleShareTarget(request) {
   return Response.redirect(new URL('./?shared=1', self.location.href).href, 303);
 }
 
+function fetchWithTimeout(input, init, timeoutMs) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  return fetch(input, { ...(init || {}), signal: controller.signal }).finally(() =>
+    clearTimeout(timer)
+  );
+}
+
 self.addEventListener('fetch', (event) => {
   const { request } = event;
   const url = new URL(request.url);
@@ -154,10 +175,11 @@ self.addEventListener('fetch', (event) => {
       cleanPath === '/terms.html';
     if (isStaticPage) {
       event.respondWith(
-        fetch(request)
+        fetchWithTimeout(request, { cache: 'no-cache' }, 3500)
           .then(async (res) => {
             const clean = await stripRedirect(res);
-            if (clean && clean.ok) {
+            const contentType = (clean && clean.headers.get('content-type') || '').toLowerCase();
+            if (clean && clean.ok && contentType.includes('text/html')) {
               const clone = clean.clone();
               caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
             }
@@ -169,39 +191,43 @@ self.addEventListener('fetch', (event) => {
     }
 
     event.respondWith(
-      caches.open(CACHE_NAME).then((cache) =>
-        cache
-          .match('./')
-          .then((cached) => (cached ? stripRedirect(cached) : null))
-          .then((cached) => {
-            if (cached) return cached;
-            return fetch('./')
-              .then(async (res) => {
-                const clean = await stripRedirect(res);
-                if (clean && clean.ok) {
-                  cache.put('./', clean.clone());
-                }
-                return clean;
-              })
-              .catch(() => cache.match('./').then((c) => stripRedirect(c)));
-          })
-      )
+      caches.open(CACHE_NAME).then(async (cache) => {
+        try {
+          const res = await fetchWithTimeout('./', { cache: 'no-cache' }, 3500);
+          const contentType = (res && res.headers.get('content-type') || '').toLowerCase();
+          if (res && res.ok && contentType.includes('text/html')) {
+            const clean = await stripRedirect(res);
+            cache.put('./', clean.clone());
+            return clean;
+          }
+        } catch {
+          // Offline or timed out — fall back to cached shell
+        }
+        const cached = await cache.match('./');
+        if (cached) return stripRedirect(cached);
+        return fetch(request);
+      })
     );
     return;
   }
 
+  const isStaticAsset = /\.(?:js|mjs|css|json|wasm|woff2?|png|svg|ico)$/i.test(url.pathname);
   event.respondWith(
     caches.match(request).then((cached) => {
       if (cached) return cached;
       return fetch(request)
         .then((response) => {
+          const contentType = (response && response.headers.get('content-type') || '').toLowerCase();
+          if (isStaticAsset && contentType.includes('text/html')) {
+            return new Response('', { status: 404, statusText: 'Stale Asset' });
+          }
           if (response && response.ok && response.type === 'basic') {
             const clone = response.clone();
             caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
           }
           return response;
         })
-        .catch(() => caches.match('./'));
+        .catch(() => new Response('', { status: 503, statusText: 'Offline' }));
     })
   );
 });

@@ -153,11 +153,41 @@ export function saveBookProgress(
   }
 }
 
+let cachedDbPromise: Promise<IDBDatabase | null> | null = null;
+let cachedIdbRef: IDBFactory | undefined = undefined;
+
+export function resetDbConnectionCache(): void {
+  cachedDbPromise = null;
+  cachedIdbRef = undefined;
+}
+
 function openDb(): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') {
     return Promise.resolve(null);
   }
-  return new Promise((resolve) => {
+  if (cachedIdbRef !== indexedDB) {
+    cachedDbPromise = null;
+    cachedIdbRef = indexedDB;
+  }
+  if (cachedDbPromise) {
+    return cachedDbPromise;
+  }
+
+  cachedDbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (!db) {
+        cachedDbPromise = null;
+      }
+      resolve(db);
+    };
+    const timer = setTimeout(() => {
+      finish(null);
+    }, 5000);
+
     try {
       const request = indexedDB.open(DB_NAME, DB_VERSION);
       request.onupgradeneeded = () => {
@@ -169,12 +199,25 @@ function openDb(): Promise<IDBDatabase | null> {
           db.createObjectStore(KV_STORE_NAME, { keyPath: 'key' });
         }
       };
-      request.onsuccess = () => resolve(request.result);
-      request.onerror = () => resolve(null);
+      request.onsuccess = () => {
+        const db = request.result;
+        db.onversionchange = () => {
+          db.close();
+          cachedDbPromise = null;
+        };
+        db.onclose = () => {
+          cachedDbPromise = null;
+        };
+        finish(db);
+      };
+      request.onerror = () => finish(null);
+      request.onblocked = () => finish(null);
     } catch {
-      resolve(null);
+      finish(null);
     }
   });
+
+  return cachedDbPromise;
 }
 
 async function requestPersistentStorage(): Promise<void> {
@@ -204,6 +247,7 @@ export async function saveArchivedBook(book: StoredBook): Promise<void> {
       tx.objectStore(STORE_NAME).put(safeRecord);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -236,6 +280,7 @@ export async function updateBookProgressInDb(
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -247,13 +292,30 @@ export async function listArchivedBooks(): Promise<BookMeta[]> {
   if (!db) return [];
 
   return new Promise((resolve) => {
+    const items: BookMeta[] = [];
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      items.sort((a, b) => b.lastOpened - a.lastOpened);
+      resolve(items);
+    };
+    const timer = setTimeout(finish, 6000);
+
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
-      const req = store.getAll();
+      const req = store.openCursor();
       req.onsuccess = () => {
-        const items = (req.result as StoredBook[])
-          .map((item) => ({
+        const cursor = req.result;
+        if (!cursor) {
+          finish();
+          return;
+        }
+        const item = cursor.value as StoredBook | undefined;
+        if (item && typeof item.id === 'string') {
+          items.push({
             id: item.id,
             name: item.name,
             size: item.size,
@@ -268,13 +330,15 @@ export async function listArchivedBooks(): Promise<BookMeta[]> {
             isNfe: item.isNfe,
             excerpt: item.excerpt,
             driveFileId: item.driveFileId
-          }))
-          .sort((a, b) => b.lastOpened - a.lastOpened);
-        resolve(items);
+          });
+        }
+        cursor.continue();
       };
-      req.onerror = () => resolve([]);
+      req.onerror = () => finish();
+      tx.onerror = () => finish();
+      tx.onabort = () => finish();
     } catch {
-      resolve([]);
+      finish();
     }
   });
 }
@@ -308,6 +372,8 @@ export async function getArchivedBook(id: string): Promise<StoredBook | null> {
         });
       };
       req.onerror = () => resolve(null);
+      tx.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
     } catch {
       resolve(null);
     }
@@ -335,6 +401,7 @@ export async function setBookDriveFileId(
       };
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -351,6 +418,7 @@ export async function deleteArchivedBook(id: string): Promise<void> {
       tx.objectStore(STORE_NAME).delete(id);
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -416,6 +484,8 @@ export async function getKvValue(key: string): Promise<string> {
         resolve(typeof rec?.value === 'string' ? rec.value : '');
       };
       req.onerror = () => resolve('');
+      tx.onerror = () => resolve('');
+      tx.onabort = () => resolve('');
     } catch {
       resolve('');
     }
@@ -438,6 +508,7 @@ export async function setKvValue(key: string, value: string): Promise<void> {
       }
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
