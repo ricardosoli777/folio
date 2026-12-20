@@ -8,6 +8,7 @@ import {
   geminiSpeech,
   wrapPcm16AsWav
 } from '../geminiApi';
+import * as localNeuralTts from '../localNeuralTts';
 import {
   BROKEN_LOCAL_VOICE_IDS,
   encodeFloat32PcmToWavBlob,
@@ -454,5 +455,39 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(notices).toHaveLength(1);
     expect(notices[0].code).toBe('edge_failed');
     expect(notices[0].detail).toBe('HTTP 502 upstream');
+  });
+
+  it('splits Kokoro text into <= 220 char chunks and prefetches 2 chunks ahead', async () => {
+    setupDomMocks();
+    const calls: string[] = [];
+    vi.spyOn(localNeuralTts, 'synthesizeLocalNeuralWav').mockImplementation(
+      async (_voiceId, text) => {
+        calls.push(text);
+        return new Blob([new Uint8Array(128)], { type: 'audio/wav' });
+      }
+    );
+
+    const longText = [
+      'A leitura silenciosa abre portas para mundos novos e ajuda a acalmar a mente depois de um dia longo.',
+      'Com o Folio Paper você acompanha cada página com conforto visual de papel real em qualquer dispositivo.',
+      'A narração com Kokoro usa aceleração por placa de vídeo para fluir continuamente sem pausas ou engasgos.',
+      'Enquanto um parágrafo toca nos fones, os dois próximos trechos já ficam prontos na fila de reprodução.'
+    ].join(' ');
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined
+    });
+    controller.setVoice('local:kokoro:pf_dora');
+
+    await controller.speakStandaloneText(longText);
+    await new Promise((resolve) => setTimeout(resolve, 40));
+
+    // Chunk 0 played + chunks 1 and 2 prefetched immediately = 3 calls
+    expect(calls.length).toBeGreaterThanOrEqual(3);
+    expect(calls[0].length).toBeLessThanOrEqual(110);
+    for (const chunk of calls) {
+      expect(chunk.length).toBeLessThanOrEqual(220);
+    }
   });
 });

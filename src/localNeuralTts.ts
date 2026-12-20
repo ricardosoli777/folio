@@ -17,7 +17,8 @@ export interface LocalNeuralVoiceInfo {
 export const BROKEN_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set(['pt_BR-edresson-low']);
 
 const KOKORO_HF_BASE = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main';
-const KOKORO_MODEL_FILE = 'model_quantized.onnx';
+const KOKORO_MODEL_FP16_FILE = 'model_fp16.onnx';
+const KOKORO_MODEL_Q8_FILE = 'model_quantized.onnx';
 const KOKORO_TOKENIZER_FILE = 'tokenizer.json';
 const KOKORO_OPFS_DIR = 'kokoro';
 
@@ -25,17 +26,20 @@ const PIPER_CUSTOM_HF_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolv
 const PIPER_CUSTOM_OPFS_DIR = 'piper-custom';
 
 const ORT_WASM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/';
+const ORT_WEBGPU_CDN_URL =
+  'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.webgpu.min.mjs';
+const ORT_WEBGPU_WASM_BASE = 'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/';
 const PIPER_WASM_BASE =
   'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
 
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
-  // --- Kokoro-82M HD Offline (one shared ~88 MB model + ~0.5 MB per voice) ---
+  // --- Kokoro-82M HD Offline (WebGPU fp16 ~155 MB or CPU q8 ~88 MB + ~0.5 MB per voice) ---
   {
     id: 'kokoro:pf_dora',
     voiceURI: 'local:kokoro:pf_dora',
     name: 'Dora (PT-BR · Kokoro HD Offline)',
     lang: 'pt-BR',
-    sizeLabel: '~88 MB (1ª vez) · +0,5 MB',
+    sizeLabel: '~155 MB GPU / ~88 MB CPU',
     engine: 'kokoro',
     espeakLang: 'pt-br'
   },
@@ -44,7 +48,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     voiceURI: 'local:kokoro:pm_alex',
     name: 'Alex (PT-BR · Kokoro HD Offline)',
     lang: 'pt-BR',
-    sizeLabel: '~0,5 MB (+modelo 88 MB)',
+    sizeLabel: '~0,5 MB (+modelo)',
     engine: 'kokoro',
     espeakLang: 'pt-br'
   },
@@ -53,7 +57,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     voiceURI: 'local:kokoro:pm_santa',
     name: 'Santa (PT-BR · Kokoro HD Offline)',
     lang: 'pt-BR',
-    sizeLabel: '~0,5 MB (+modelo 88 MB)',
+    sizeLabel: '~0,5 MB (+modelo)',
     engine: 'kokoro',
     espeakLang: 'pt-br'
   },
@@ -62,7 +66,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     voiceURI: 'local:kokoro:af_heart',
     name: 'Heart (EN-US · Kokoro HD Offline)',
     lang: 'en-US',
-    sizeLabel: '~0,5 MB (+modelo 88 MB)',
+    sizeLabel: '~0,5 MB (+modelo)',
     engine: 'kokoro',
     espeakLang: 'en-us'
   },
@@ -71,7 +75,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     voiceURI: 'local:kokoro:am_adam',
     name: 'Adam (EN-US · Kokoro HD Offline)',
     lang: 'en-US',
-    sizeLabel: '~0,5 MB (+modelo 88 MB)',
+    sizeLabel: '~0,5 MB (+modelo)',
     engine: 'kokoro',
     espeakLang: 'en-us'
   },
@@ -204,6 +208,8 @@ interface PiperConfigJson {
 
 let vitsModulePromise: Promise<typeof import('@diffusionstudio/vits-web')> | null = null;
 let ortModulePromise: Promise<OrtModule> | null = null;
+let ortWebGpuModulePromise: Promise<OrtModule> | null = null;
+let webGpuSupportedPromise: Promise<boolean> | null = null;
 let piperPhonemizeFactoryPromise: Promise<CreatePiperPhonemizeFn> | null = null;
 let synthChain: Promise<unknown> = Promise.resolve();
 
@@ -213,6 +219,32 @@ let cachedSession: OrtSession | null = null;
 let cachedKokoroVocab: Record<string, number> | null = null;
 const cachedVoiceBinMap = new Map<string, Float32Array>();
 const cachedPiperCfgMap = new Map<string, PiperConfigJson>();
+
+function detectWebGpuSupport(): Promise<boolean> {
+  if (!webGpuSupportedPromise) {
+    webGpuSupportedPromise = (async () => {
+      try {
+        const nav = navigator as Navigator & {
+          gpu?: {
+            requestAdapter?: () => Promise<{
+              requestDevice?: () => Promise<{ destroy?: () => void }>;
+            } | null>;
+          };
+        };
+        if (!nav?.gpu || typeof nav.gpu.requestAdapter !== 'function') return false;
+        const adapter = await nav.gpu.requestAdapter();
+        if (!adapter || typeof adapter.requestDevice !== 'function') return false;
+        const device = await adapter.requestDevice();
+        if (!device) return false;
+        device.destroy?.();
+        return true;
+      } catch {
+        return false;
+      }
+    })();
+  }
+  return webGpuSupportedPromise;
+}
 
 function findVoiceInfo(voiceId: string): LocalNeuralVoiceInfo | undefined {
   return LOCAL_NEURAL_VOICES.find((v) => v.id === voiceId);
@@ -238,6 +270,26 @@ async function loadOrtModule(): Promise<OrtModule> {
   ort.env.wasm.numThreads = 1;
   ort.env.wasm.wasmPaths = ORT_WASM_BASE;
   return ort;
+}
+
+async function loadKokoroOrtModule(useWebGpu: boolean): Promise<{ ort: OrtModule; activeWebGpu: boolean }> {
+  if (!useWebGpu) {
+    return { ort: await loadOrtModule(), activeWebGpu: false };
+  }
+  try {
+    if (!ortWebGpuModulePromise) {
+      ortWebGpuModulePromise = import(/* @vite-ignore */ ORT_WEBGPU_CDN_URL) as Promise<OrtModule>;
+    }
+    const ort = await ortWebGpuModulePromise;
+    ort.env.allowLocalModels = false;
+    ort.env.wasm.numThreads = 1;
+    ort.env.wasm.wasmPaths = ORT_WEBGPU_WASM_BASE;
+    ort.env.logLevel = 'error';
+    return { ort, activeWebGpu: true };
+  } catch {
+    ortWebGpuModulePromise = null;
+    return { ort: await loadOrtModule(), activeWebGpu: false };
+  }
 }
 
 async function loadPiperPhonemizeFactory(): Promise<CreatePiperPhonemizeFn> {
@@ -539,7 +591,9 @@ async function releaseCachedSessionIfMatches(keyPrefix: string): Promise<void> {
 
 async function getOrCreateSession(
   key: string,
-  loadBytes: () => Promise<ArrayBuffer>
+  ort: OrtModule,
+  loadBytes: () => Promise<ArrayBuffer>,
+  options?: import('onnxruntime-web').InferenceSession.SessionOptions
 ): Promise<OrtSession> {
   if (cachedSessionKey === key && cachedSession) {
     return cachedSession;
@@ -554,9 +608,8 @@ async function getOrCreateSession(
       // ignore
     }
   }
-  const ort = await loadOrtModule();
   const bytes = await loadBytes();
-  const session = await ort.InferenceSession.create(bytes);
+  const session = await ort.InferenceSession.create(bytes, options);
   cachedSession = session;
   cachedSessionKey = key;
   return session;
@@ -589,9 +642,11 @@ export async function getStoredLocalVoiceIds(): Promise<string[]> {
       }
     }
 
-    // 3. Kokoro-82M HD voices stored in OPFS 'kokoro'
+    // 3. Kokoro-82M HD voices stored in OPFS 'kokoro' (either fp16 GPU or q8 CPU model)
     const kokoroFiles = await listOpfsFileNames(KOKORO_OPFS_DIR);
-    if (kokoroFiles.has(KOKORO_MODEL_FILE) && kokoroFiles.has(KOKORO_TOKENIZER_FILE)) {
+    const hasAnyKokoroModel =
+      kokoroFiles.has(KOKORO_MODEL_FP16_FILE) || kokoroFiles.has(KOKORO_MODEL_Q8_FILE);
+    if (hasAnyKokoroModel && kokoroFiles.has(KOKORO_TOKENIZER_FILE)) {
       for (const info of LOCAL_NEURAL_VOICES) {
         if (info.engine !== 'kokoro') continue;
         const rawId = getKokoroRawId(info.id);
@@ -623,8 +678,10 @@ export async function downloadLocalVoice(
   const info = findVoiceInfo(voiceId);
   if (info?.engine === 'kokoro') {
     const rawId = getKokoroRawId(info.id);
+    const useWebGpu = await detectWebGpuSupport();
+    const targetModelFile = useWebGpu ? KOKORO_MODEL_FP16_FILE : KOKORO_MODEL_Q8_FILE;
     const files = await listOpfsFileNames(KOKORO_OPFS_DIR);
-    const needModel = !files.has(KOKORO_MODEL_FILE);
+    const needModel = !files.has(targetModelFile);
     const needTokenizer = !files.has(KOKORO_TOKENIZER_FILE);
 
     if (needTokenizer) {
@@ -638,10 +695,13 @@ export async function downloadLocalVoice(
     if (needModel) {
       await downloadToOpfsWithProgress(
         KOKORO_OPFS_DIR,
-        KOKORO_MODEL_FILE,
-        `${KOKORO_HF_BASE}/onnx/${KOKORO_MODEL_FILE}`,
+        targetModelFile,
+        `${KOKORO_HF_BASE}/onnx/${targetModelFile}`,
         (pct) => onProgress?.(Math.min(94, Math.max(3, Math.round(pct * 0.92))))
       );
+      if (targetModelFile === KOKORO_MODEL_FP16_FILE && files.has(KOKORO_MODEL_Q8_FILE)) {
+        await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_Q8_FILE);
+      }
     }
     await downloadToOpfsWithProgress(
       KOKORO_OPFS_DIR,
@@ -713,7 +773,8 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
     if (!hasAnyVoice) {
       await releaseCachedSessionIfMatches('kokoro:');
       cachedKokoroVocab = null;
-      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_FILE);
+      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_FP16_FILE);
+      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_Q8_FILE);
       await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_TOKENIZER_FILE);
     }
   } else if (info?.engine === 'piper-custom') {
@@ -732,7 +793,39 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
 
 async function runKokoroInference(info: LocalNeuralVoiceInfo, text: string): Promise<Blob> {
   const rawId = getKokoroRawId(info.id);
-  const ort = await loadOrtModule();
+  const useWebGpu = await detectWebGpuSupport();
+  const files = await listOpfsFileNames(KOKORO_OPFS_DIR);
+
+  // Seamlessly upgrade existing CPU q8 installs to fp16 on WebGPU-capable devices when online.
+  let modelFile = KOKORO_MODEL_Q8_FILE;
+  let useGpuSession = false;
+  if (useWebGpu) {
+    if (files.has(KOKORO_MODEL_FP16_FILE)) {
+      modelFile = KOKORO_MODEL_FP16_FILE;
+      useGpuSession = true;
+    } else if (typeof navigator === 'undefined' || navigator.onLine !== false) {
+      try {
+        await downloadToOpfsWithProgress(
+          KOKORO_OPFS_DIR,
+          KOKORO_MODEL_FP16_FILE,
+          `${KOKORO_HF_BASE}/onnx/${KOKORO_MODEL_FP16_FILE}`
+        );
+        if (files.has(KOKORO_MODEL_Q8_FILE)) {
+          await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_Q8_FILE);
+        }
+        modelFile = KOKORO_MODEL_FP16_FILE;
+        useGpuSession = true;
+      } catch {
+        modelFile = KOKORO_MODEL_Q8_FILE;
+        useGpuSession = false;
+      }
+    }
+  } else if (!files.has(KOKORO_MODEL_Q8_FILE) && files.has(KOKORO_MODEL_FP16_FILE)) {
+    modelFile = KOKORO_MODEL_FP16_FILE;
+  }
+
+  const { ort, activeWebGpu } = await loadKokoroOrtModule(useGpuSession);
+  const useFp16WebGpu = activeWebGpu && modelFile === KOKORO_MODEL_FP16_FILE;
 
   if (!cachedKokoroVocab) {
     const tokBuf = await readOpfsArrayBuffer(KOKORO_OPFS_DIR, KOKORO_TOKENIZER_FILE);
@@ -757,8 +850,12 @@ async function runKokoroInference(info: LocalNeuralVoiceInfo, text: string): Pro
     throw new Error('KOKORO_EMPTY_PHONEMES');
   }
 
-  const session = await getOrCreateSession('kokoro:q8', () =>
-    readOpfsArrayBuffer(KOKORO_OPFS_DIR, KOKORO_MODEL_FILE)
+  const sessionKey = useFp16WebGpu ? 'kokoro:fp16:webgpu' : `kokoro:${modelFile}:wasm`;
+  const session = await getOrCreateSession(
+    sessionKey,
+    ort,
+    () => readOpfsArrayBuffer(KOKORO_OPFS_DIR, modelFile),
+    useFp16WebGpu ? { executionProviders: ['webgpu', 'wasm'] } : undefined
   );
   const styleOffset = 256 * Math.min(Math.max(ids.length - 2, 0), 509);
   const styleSlice = voiceData.slice(styleOffset, styleOffset + 256);
@@ -792,8 +889,10 @@ async function runPiperCustomInference(info: LocalNeuralVoiceInfo, text: string)
     throw new Error('PIPER_EMPTY_PHONEMES');
   }
 
-  const session = await getOrCreateSession(`piper-custom:${info.id}`, () =>
-    readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`)
+  const session = await getOrCreateSession(
+    `piper-custom:${info.id}`,
+    ort,
+    () => readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`)
   );
 
   const feeds: Record<string, import('onnxruntime-web').Tensor> = {

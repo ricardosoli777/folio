@@ -855,6 +855,13 @@ export class TtsReaderController {
     await this.loadPageAndSpeak(gen, 0);
   }
 
+  private getChunkLimits(provider: TtsProvider, voiceId: string): { firstMax: number; restMax: number } {
+    if (provider === 'local' && voiceId.startsWith('kokoro:')) {
+      return { firstMax: 110, restMax: 220 };
+    }
+    return { firstMax: 160, restMax: 520 };
+  }
+
   private async loadPageAndSpeak(gen: number, emptyStreak: number): Promise<void> {
     if (gen !== this.generation || !this.getBlocksFn || !this.advancePageFn) return;
 
@@ -882,12 +889,14 @@ export class TtsReaderController {
       return;
     }
 
+    const target = this.resolveVoiceTarget(document.documentElement.lang || 'pt-BR');
+    const limits = this.getChunkLimits(this.sessionForcedProvider ?? target.provider, target.voiceId);
     const items: SpeechChunkItem[] = [];
     for (const block of blocks) {
       const pieces = (
         items.length === 0
-          ? splitFirstChunkFast(block.text, 160, 520)
-          : splitTextForSpeech(block.text, 520)
+          ? splitFirstChunkFast(block.text, limits.firstMax, limits.restMax)
+          : splitTextForSpeech(block.text, limits.restMax)
       ).filter((piece) => hasSpeakableText(piece));
       for (const piece of pieces) {
         items.push({ blockIdx: block.idx, text: piece });
@@ -1089,19 +1098,21 @@ export class TtsReaderController {
     defaultLang: string
   ): void {
     if (gen !== this.generation) return;
-    if (nextIdx < this.queue.length) {
-      if (!this.prefetchMap.has(nextIdx)) {
-        const nextItem = this.queue[nextIdx];
+    const lookahead = provider === 'local' ? 2 : 1;
+    for (let offset = 0; offset < lookahead; offset++) {
+      const idx = nextIdx + offset;
+      if (idx < this.queue.length && !this.prefetchMap.has(idx)) {
+        const nextItem = this.queue[idx];
         const voiceId = this.resolveBilingualVoiceAndLang(
           provider,
           baseVoiceId,
           nextItem.blockIdx,
           defaultLang
         ).voiceId;
-        void this.fetchNeuralAudioUrl(gen, nextIdx, provider, voiceId).catch(() => undefined);
+        void this.fetchNeuralAudioUrl(gen, idx, provider, voiceId).catch(() => undefined);
       }
     }
-    if (nextIdx >= this.queue.length - 1) {
+    if (nextIdx + lookahead >= this.queue.length) {
       void this.prefetchNextPageFirstChunk(gen, provider, baseVoiceId, defaultLang);
     }
   }
@@ -1117,8 +1128,9 @@ export class TtsReaderController {
       const nextBlocks = (await this.peekNextBlocksFn()).filter((b) => hasSpeakableText(b.text));
       if (gen !== this.generation || nextBlocks.length === 0) return;
       const firstBlock = nextBlocks[0];
-      const firstPiece = splitFirstChunkFast(firstBlock.text, 160, 520).find((p) =>
-        hasSpeakableText(p)
+      const limits = this.getChunkLimits(provider, baseVoiceId);
+      const firstPiece = splitFirstChunkFast(firstBlock.text, limits.firstMax, limits.restMax).find(
+        (p) => hasSpeakableText(p)
       );
       if (!firstPiece) return;
 
@@ -1404,7 +1416,11 @@ export class TtsReaderController {
     this.consecutiveNeuralErrors = 0;
     this.standaloneOnDone = onComplete ?? null;
 
-    const pieces = splitFirstChunkFast(text, 160, 520).filter((piece) => hasSpeakableText(piece));
+    const target = this.resolveVoiceTarget(document.documentElement.lang || 'pt-BR');
+    const limits = this.getChunkLimits(target.provider, target.voiceId);
+    const pieces = splitFirstChunkFast(text, limits.firstMax, limits.restMax).filter((piece) =>
+      hasSpeakableText(piece)
+    );
     if (pieces.length === 0) {
       this.callbacks.onEmpty?.();
       return;
