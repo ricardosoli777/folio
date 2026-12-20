@@ -10,10 +10,12 @@ import {
 } from '../geminiApi';
 import {
   BROKEN_LOCAL_VOICE_IDS,
+  computePiperLengthScale,
   encodeFloat32PcmToWavBlob,
   getPiperCustomUrls,
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   synthesizeLocalNeuralWav
 } from '../localNeuralTts';
 import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
@@ -184,6 +186,15 @@ describe('localNeuralTts commercial-safe Piper voices (Kokoro removed)', () => {
     const idMap = { '^': [1], _: [0], $: [2], a: [14], '̃': [99], o: [27] };
     const ids = mapIpaToPiperIds('ã?o', idMap);
     expect(ids).toEqual([1, 0, 14, 0, 99, 0, 27, 0, 2]);
+  });
+
+  it('computes calmer default Piper length_scale values safely clamped to [0.5, 2.5]', () => {
+    expect(PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER).toBeGreaterThan(1.05);
+    expect(PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER).toBe(1.18);
+    expect(computePiperLengthScale(1.0)).toBeCloseTo(1.18, 5);
+    expect(computePiperLengthScale(undefined)).toBeCloseTo(1.18, 5);
+    expect(computePiperLengthScale(0.1, 1.0)).toBe(0.5);
+    expect(computePiperLengthScale(4.0, 1.0)).toBe(2.5);
   });
 
   it('rejects synthesizing removed Kokoro and edresson voices with a clear error', async () => {
@@ -499,5 +510,63 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
       onHighlight: () => undefined
     });
     expect(controller.getEffectiveVoiceURI('pt-BR')).toBe('edge:pt-BR-FranciscaNeural');
+  });
+
+  it('pauses audio immediately and aborts in-flight prefetch without clearing current src', async () => {
+    setupDomMocks();
+    const abortedSignals: boolean[] = [];
+    let callCount = 0;
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((_input: string | URL, init?: RequestInit) => {
+        callCount++;
+        const signal = init?.signal as AbortSignal | undefined;
+        if (callCount === 1) {
+          return Promise.resolve(
+            new Response(new Uint8Array(128).fill(1), {
+              status: 200,
+              headers: { 'Content-Type': 'audio/mpeg' }
+            })
+          );
+        }
+        return new Promise<Response>((_resolve, reject) => {
+          signal?.addEventListener(
+            'abort',
+            () => {
+              abortedSignals.push(true);
+              reject(new DOMException('Aborted', 'AbortError'));
+            },
+            { once: true }
+          );
+        });
+      })
+    );
+    vi.stubGlobal('URL', {
+      createObjectURL: () => 'blob:mock-chunk-1',
+      revokeObjectURL: () => undefined
+    });
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined
+    });
+    controller.setVoice('edge:pt-BR-FranciscaNeural');
+
+    await controller.speakStandaloneText(
+      'Primeira frase curta para começar rápido. '.repeat(2) +
+        'Segunda frase bem longa para disparar prefetch em segundo plano. '.repeat(4)
+    );
+    await new Promise((resolve) => setTimeout(resolve, 25));
+
+    expect(controller.currentState).toBe('playing');
+    expect(callCount).toBeGreaterThanOrEqual(2);
+
+    controller.pause();
+    expect(controller.currentState).toBe('paused');
+    expect(abortedSignals.length).toBeGreaterThanOrEqual(1);
+    const audioEl = (controller as unknown as { audioEl: { src: string; paused: boolean } }).audioEl;
+    expect(audioEl.paused).toBe(true);
+    expect(audioEl.src).toBe('blob:mock-chunk-1');
   });
 });

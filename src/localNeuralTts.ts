@@ -1,4 +1,18 @@
 import type { VoiceId } from '@diffusionstudio/vits-web';
+import {
+  computePiperLengthScale,
+  encodeFloat32PcmToWavBlob,
+  mapIpaToPiperIds,
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+} from './piperUtils';
+import type { PiperWorkerRequest, PiperWorkerResponse } from './piperWorker';
+
+export {
+  computePiperLengthScale,
+  encodeFloat32PcmToWavBlob,
+  mapIpaToPiperIds,
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+};
 
 export type LocalNeuralEngine = 'piper-custom' | 'piper-vits';
 
@@ -41,10 +55,6 @@ export function getPiperCustomUrls(
     configUrl: `${onnxUrl}.json`
   };
 }
-
-const ORT_WASM_BASE = 'https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/';
-const PIPER_WASM_BASE =
-  'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
 
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
   // --- Piper Offline PT-BR (MIT / CC0 · ~60 MB each · ultra fast on CPU) ---
@@ -216,36 +226,130 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
 
 const STORED_MIRROR_KEY = 'folio.tts.localStored.v1';
 
-type OrtModule = typeof import('onnxruntime-web');
-type OrtSession = import('onnxruntime-web').InferenceSession;
-
-interface PiperPhonemizeInstance {
-  callMain(args: string[]): void;
-}
-type CreatePiperPhonemizeFn = (opts: {
-  print: (line: string) => void;
-  printErr: (err: string) => void;
-  locateFile: (file: string) => string;
-}) => Promise<PiperPhonemizeInstance>;
-
-interface PiperConfigJson {
-  audio: { sample_rate: number };
-  espeak: { voice: string };
-  inference: { noise_scale: number; length_scale: number; noise_w: number };
-  phoneme_id_map: Record<string, number[]>;
-  speaker_id_map?: Record<string, number>;
-}
-
 let vitsModulePromise: Promise<typeof import('@diffusionstudio/vits-web')> | null = null;
-let ortModulePromise: Promise<OrtModule> | null = null;
-let piperPhonemizeFactoryPromise: Promise<CreatePiperPhonemizeFn> | null = null;
-let synthChain: Promise<unknown> = Promise.resolve();
 let legacyKokoroCleanupDone = false;
 
-// Keep only ONE neural ONNX session in RAM at a time to stay light on mobile devices.
-let cachedSessionKey: string | null = null;
-let cachedSession: OrtSession | null = null;
-const cachedPiperCfgMap = new Map<string, PiperConfigJson>();
+interface PendingPiperJob {
+  id: number;
+  voiceId: string;
+  opfsDir: 'piper-custom' | 'piper';
+  espeakLang: string;
+  text: string;
+  signal?: AbortSignal;
+  aborted: boolean;
+  cleanupAbort?: () => void;
+  resolve: (wav: Blob) => void;
+  reject: (err: unknown) => void;
+}
+
+let piperWorker: Worker | null = null;
+let nextPiperJobId = 1;
+let activePiperJob: PendingPiperJob | null = null;
+const pendingPiperJobs: PendingPiperJob[] = [];
+
+function createAbortError(): Error {
+  return typeof DOMException !== 'undefined'
+    ? new DOMException('Aborted', 'AbortError')
+    : Object.assign(new Error('Aborted'), { name: 'AbortError' });
+}
+
+function finalizeJob(job: PendingPiperJob): void {
+  job.cleanupAbort?.();
+  job.cleanupAbort = undefined;
+}
+
+function failAllPiperJobs(err: unknown): void {
+  if (activePiperJob) {
+    const job = activePiperJob;
+    activePiperJob = null;
+    finalizeJob(job);
+    if (!job.aborted) {
+      job.reject(err);
+    }
+  }
+  while (pendingPiperJobs.length > 0) {
+    const job = pendingPiperJobs.shift()!;
+    finalizeJob(job);
+    if (!job.aborted) {
+      job.reject(err);
+    }
+  }
+}
+
+function pumpPiperQueue(): void {
+  if (activePiperJob) return;
+  while (pendingPiperJobs.length > 0) {
+    const next = pendingPiperJobs.shift()!;
+    if (next.aborted || next.signal?.aborted) {
+      next.aborted = true;
+      finalizeJob(next);
+      next.reject(createAbortError());
+      continue;
+    }
+    const worker = ensurePiperWorker();
+    activePiperJob = next;
+    const payload: PiperWorkerRequest = {
+      type: 'synthesize',
+      id: next.id,
+      voiceId: next.voiceId,
+      opfsDir: next.opfsDir,
+      espeakLang: next.espeakLang,
+      text: next.text,
+      lengthScaleMultiplier: PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+    };
+    worker.postMessage(payload);
+    return;
+  }
+}
+
+function ensurePiperWorker(): Worker {
+  if (piperWorker) return piperWorker;
+  if (typeof Worker === 'undefined') {
+    throw new Error('WEB_WORKER_UNSUPPORTED');
+  }
+  const worker = new Worker(new URL('./piperWorker.ts', import.meta.url), { type: 'module' });
+  worker.onmessage = (ev: MessageEvent<PiperWorkerResponse>) => {
+    const msg = ev.data;
+    if (!msg) return;
+    if (!activePiperJob || activePiperJob.id !== msg.id) return;
+
+    const job = activePiperJob;
+    activePiperJob = null;
+    finalizeJob(job);
+
+    if (!job.aborted && !job.signal?.aborted) {
+      if (msg.type === 'result') {
+        job.resolve(new Blob([msg.wavBuffer], { type: 'audio/wav' }));
+      } else {
+        job.reject(new Error(msg.message || 'PIPER_WORKER_FAILED'));
+      }
+    }
+    pumpPiperQueue();
+  };
+  worker.onerror = (ev) => {
+    if (piperWorker === worker) {
+      piperWorker = null;
+    }
+    try {
+      worker.terminate();
+    } catch {
+      // ignore
+    }
+    failAllPiperJobs(new Error(ev.message || 'PIPER_WORKER_ERROR'));
+  };
+  piperWorker = worker;
+  return worker;
+}
+
+function releaseWorkerVoice(voiceId?: string): void {
+  if (!piperWorker) return;
+  try {
+    const payload: PiperWorkerRequest = { type: 'release', voiceId };
+    piperWorker.postMessage(payload);
+  } catch {
+    // ignore
+  }
+}
 
 function findVoiceInfo(voiceId: string): LocalNeuralVoiceInfo | undefined {
   return LOCAL_NEURAL_VOICES.find((v) => v.id === voiceId);
@@ -256,153 +360,6 @@ function loadVitsModule() {
     vitsModulePromise = import('@diffusionstudio/vits-web');
   }
   return vitsModulePromise;
-}
-
-async function loadOrtModule(): Promise<OrtModule> {
-  if (!ortModulePromise) {
-    ortModulePromise = import('onnxruntime-web');
-  }
-  const ort = await ortModulePromise;
-  ort.env.allowLocalModels = false;
-  ort.env.wasm.numThreads = 1;
-  ort.env.wasm.wasmPaths = ORT_WASM_BASE;
-  return ort;
-}
-
-async function loadPiperPhonemizeFactory(): Promise<CreatePiperPhonemizeFn> {
-  const win = window as unknown as { createPiperPhonemize?: CreatePiperPhonemizeFn };
-  if (typeof win.createPiperPhonemize === 'function') {
-    return win.createPiperPhonemize;
-  }
-  if (!piperPhonemizeFactoryPromise) {
-    piperPhonemizeFactoryPromise = new Promise<CreatePiperPhonemizeFn>((resolve, reject) => {
-      const existing = document.querySelector<HTMLScriptElement>(
-        'script[data-folio-piper-wasm="1"]'
-      );
-      if (existing && typeof win.createPiperPhonemize === 'function') {
-        resolve(win.createPiperPhonemize);
-        return;
-      }
-      const script = existing ?? document.createElement('script');
-      script.src = `${PIPER_WASM_BASE}.js`;
-      script.async = true;
-      script.dataset.folioPiperWasm = '1';
-      script.onload = () => {
-        if (typeof win.createPiperPhonemize === 'function') {
-          resolve(win.createPiperPhonemize);
-        } else {
-          piperPhonemizeFactoryPromise = null;
-          reject(new Error('PIPER_PHONEMIZE_MISSING'));
-        }
-      };
-      script.onerror = () => {
-        piperPhonemizeFactoryPromise = null;
-        reject(new Error('PIPER_PHONEMIZE_LOAD_FAILED'));
-      };
-      if (!existing) {
-        document.head.appendChild(script);
-      }
-    });
-  }
-  return piperPhonemizeFactoryPromise;
-}
-
-async function phonemizeToIpa(text: string, espeakLang: string): Promise<string> {
-  const createPiperPhonemize = await loadPiperPhonemizeFactory();
-  const lines: string[] = [];
-  await new Promise<void>((resolve, reject) => {
-    let settled = false;
-    const done = (err?: Error) => {
-      if (settled) return;
-      settled = true;
-      if (err) reject(err);
-      else resolve();
-    };
-    const timer = window.setTimeout(() => done(new Error('PHONEMIZE_TIMEOUT')), 15_000);
-    createPiperPhonemize({
-      print: (line) => {
-        lines.push(line);
-        window.clearTimeout(timer);
-        done();
-      },
-      printErr: (errText) => {
-        window.clearTimeout(timer);
-        done(new Error(errText || 'PHONEMIZE_ERR'));
-      },
-      locateFile: (file) => {
-        if (file.endsWith('.wasm')) return `${PIPER_WASM_BASE}.wasm`;
-        if (file.endsWith('.data')) return `${PIPER_WASM_BASE}.data`;
-        return file;
-      }
-    })
-      .then((inst) => {
-        inst.callMain([
-          '-l',
-          espeakLang,
-          '--input',
-          JSON.stringify([{ text: text.trim() }]),
-          '--espeak_data',
-          '/espeak-ng-data'
-        ]);
-      })
-      .catch((err) => {
-        window.clearTimeout(timer);
-        done(err instanceof Error ? err : new Error(String(err)));
-      });
-  });
-
-  if (lines.length === 0) return '';
-  const parsed = JSON.parse(lines[0]) as { phonemes?: unknown };
-  return Array.isArray(parsed.phonemes) ? parsed.phonemes.join('') : '';
-}
-
-export function encodeFloat32PcmToWavBlob(samples: Float32Array, sampleRate: number): Blob {
-  const numSamples = samples.length;
-  const buffer = new ArrayBuffer(44 + numSamples * 2);
-  const view = new DataView(buffer);
-  const writeStr = (offset: number, str: string) => {
-    for (let i = 0; i < str.length; i++) {
-      view.setUint8(offset + i, str.charCodeAt(i));
-    }
-  };
-  writeStr(0, 'RIFF');
-  view.setUint32(4, 36 + numSamples * 2, true);
-  writeStr(8, 'WAVE');
-  writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true);
-  view.setUint16(20, 1, true);
-  view.setUint16(22, 1, true);
-  view.setUint32(24, sampleRate, true);
-  view.setUint32(28, sampleRate * 2, true);
-  view.setUint16(32, 2, true);
-  view.setUint16(34, 16, true);
-  writeStr(36, 'data');
-  view.setUint32(40, numSamples * 2, true);
-
-  let offset = 44;
-  for (let i = 0; i < numSamples; i++) {
-    const s = samples[i];
-    const clamped = s >= 1 ? 1 : s <= -1 ? -1 : s;
-    view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
-    offset += 2;
-  }
-  return new Blob([buffer], { type: 'audio/wav' });
-}
-
-export function mapIpaToPiperIds(ipa: string, phonemeIdMap: Record<string, number[]>): number[] {
-  const normalized = ipa.normalize('NFD');
-  const pad = phonemeIdMap['_'] ?? [0];
-  const bos = phonemeIdMap['^'] ?? [1];
-  const eos = phonemeIdMap['$'] ?? [2];
-  const ids: number[] = [...bos, ...pad];
-  for (const ch of normalized) {
-    const mapped = phonemeIdMap[ch];
-    if (Array.isArray(mapped)) {
-      ids.push(...mapped, ...pad);
-    }
-  }
-  ids.push(...eos);
-  return ids;
 }
 
 function isUsableLocalVoiceId(id: string): boolean {
@@ -474,14 +431,6 @@ async function listOpfsFileNames(dirName: string): Promise<Set<string>> {
   return names;
 }
 
-async function readOpfsArrayBuffer(dirName: string, fileName: string): Promise<ArrayBuffer> {
-  const dir = await getOpfsDir(dirName, false);
-  if (!dir) throw new Error(`OPFS_DIR_MISSING:${dirName}`);
-  const fh = await dir.getFileHandle(fileName);
-  const file = await fh.getFile();
-  return file.arrayBuffer();
-}
-
 async function deleteOpfsFile(dirName: string, fileName: string): Promise<void> {
   const dir = await getOpfsDir(dirName, false);
   if (!dir) return;
@@ -548,44 +497,6 @@ async function downloadToOpfsWithProgress(
   onProgress?.(100);
 }
 
-async function releaseCachedSessionIfMatches(keyPrefix: string): Promise<void> {
-  if (cachedSessionKey && cachedSessionKey.startsWith(keyPrefix)) {
-    const sess = cachedSession;
-    cachedSession = null;
-    cachedSessionKey = null;
-    try {
-      await sess?.release?.();
-    } catch {
-      // ignore
-    }
-  }
-}
-
-async function getOrCreateSession(
-  key: string,
-  ort: OrtModule,
-  loadBytes: () => Promise<ArrayBuffer>
-): Promise<OrtSession> {
-  if (cachedSessionKey === key && cachedSession) {
-    return cachedSession;
-  }
-  const prev = cachedSession;
-  cachedSession = null;
-  cachedSessionKey = null;
-  if (prev) {
-    try {
-      await prev.release?.();
-    } catch {
-      // ignore
-    }
-  }
-  const bytes = await loadBytes();
-  const session = await ort.InferenceSession.create(bytes);
-  cachedSession = session;
-  cachedSessionKey = key;
-  return session;
-}
-
 export async function getStoredLocalVoiceIds(): Promise<string[]> {
   if (!isLocalNeuralTtsSupported()) return [];
   void cleanupLegacyKokoroOpfs();
@@ -648,7 +559,7 @@ export async function downloadLocalVoice(
       customUrls.onnxUrl,
       (pct) => onProgress?.(Math.max(3, pct))
     );
-    cachedPiperCfgMap.delete(info.id);
+    releaseWorkerVoice(info.id);
     const next = new Set(await getStoredLocalVoiceIds());
     next.add(info.id);
     saveStoredMirror(Array.from(next));
@@ -683,9 +594,8 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
   if (!isLocalNeuralTtsSupported()) return;
   const info = findVoiceInfo(voiceId);
 
+  releaseWorkerVoice(voiceId);
   if (info?.engine === 'piper-custom') {
-    cachedPiperCfgMap.delete(info.id);
-    await releaseCachedSessionIfMatches(`piper-custom:${info.id}`);
     await deleteOpfsFile(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`);
     await deleteOpfsFile(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx.json`);
   } else {
@@ -697,51 +607,6 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
   saveStoredMirror(next);
 }
 
-async function runPiperCustomInference(info: LocalNeuralVoiceInfo, text: string): Promise<Blob> {
-  const ort = await loadOrtModule();
-
-  let cfg = cachedPiperCfgMap.get(info.id);
-  if (!cfg) {
-    const cfgBuf = await readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx.json`);
-    cfg = JSON.parse(new TextDecoder().decode(cfgBuf)) as PiperConfigJson;
-    cachedPiperCfgMap.set(info.id, cfg);
-  }
-
-  const ipa = await phonemizeToIpa(text, cfg.espeak?.voice || info.espeakLang);
-  const ids = mapIpaToPiperIds(ipa, cfg.phoneme_id_map);
-  if (ids.length <= 3) {
-    throw new Error('PIPER_EMPTY_PHONEMES');
-  }
-
-  const session = await getOrCreateSession(`piper-custom:${info.id}`, ort, () =>
-    readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`)
-  );
-
-  const feeds: Record<string, import('onnxruntime-web').Tensor> = {
-    input: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-    input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
-    scales: new ort.Tensor(
-      'float32',
-      Float32Array.from([
-        cfg.inference.noise_scale,
-        cfg.inference.length_scale,
-        cfg.inference.noise_w
-      ]),
-      [3]
-    )
-  };
-  if (cfg.speaker_id_map && Object.keys(cfg.speaker_id_map).length > 0) {
-    feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
-  }
-
-  const outputs = await session.run(feeds);
-  const audio = outputs.output?.data as Float32Array | undefined;
-  if (!audio || audio.length < 32) {
-    throw new Error('PIPER_EMPTY_AUDIO');
-  }
-  return encodeFloat32PcmToWavBlob(audio, cfg.audio.sample_rate || 22050);
-}
-
 export function synthesizeLocalNeuralWav(
   voiceId: string,
   text: string,
@@ -750,35 +615,51 @@ export function synthesizeLocalNeuralWav(
   if (!isUsableLocalVoiceId(voiceId)) {
     return Promise.reject(new Error('UNSUPPORTED_LOCAL_VOICE'));
   }
-  const job = synthChain
-    .catch(() => undefined)
-    .then(async () => {
-      if (signal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      const info = findVoiceInfo(voiceId);
-      let wav: Blob;
-      if (info?.engine === 'piper-custom') {
-        wav = await runPiperCustomInference(info, text);
-      } else {
-        const ort = await loadOrtModule().catch(() => null);
-        if (ort) {
-          ort.env.wasm.numThreads = 1;
+  if (signal?.aborted) {
+    return Promise.reject(createAbortError());
+  }
+
+  const info = findVoiceInfo(voiceId);
+  const opfsDir: 'piper-custom' | 'piper' =
+    info?.engine === 'piper-custom' ? PIPER_CUSTOM_OPFS_DIR : 'piper';
+  const espeakLang = info?.espeakLang ?? 'pt-br';
+
+  return new Promise<Blob>((resolve, reject) => {
+    const job: PendingPiperJob = {
+      id: nextPiperJobId++,
+      voiceId,
+      opfsDir,
+      espeakLang,
+      text,
+      signal,
+      aborted: false,
+      resolve,
+      reject
+    };
+
+    if (signal) {
+      const onAbort = () => {
+        if (job.aborted) return;
+        job.aborted = true;
+        finalizeJob(job);
+        const idx = pendingPiperJobs.indexOf(job);
+        if (idx >= 0) {
+          pendingPiperJobs.splice(idx, 1);
         }
-        const vits = await loadVitsModule();
-        if (signal?.aborted) {
-          throw new DOMException('Aborted', 'AbortError');
-        }
-        wav = await vits.predict({
-          text,
-          voiceId: voiceId as VoiceId
-        });
-      }
-      if (signal?.aborted) {
-        throw new DOMException('Aborted', 'AbortError');
-      }
-      return wav;
-    });
-  synthChain = job;
-  return job;
+        job.reject(createAbortError());
+      };
+      signal.addEventListener('abort', onAbort, { once: true });
+      job.cleanupAbort = () => signal.removeEventListener('abort', onAbort);
+    }
+
+    pendingPiperJobs.push(job);
+    try {
+      pumpPiperQueue();
+    } catch (err) {
+      const idx = pendingPiperJobs.indexOf(job);
+      if (idx >= 0) pendingPiperJobs.splice(idx, 1);
+      finalizeJob(job);
+      reject(err);
+    }
+  });
 }

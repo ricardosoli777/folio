@@ -765,6 +765,28 @@ export class TtsReaderController {
     }
   }
 
+  private getChunkSplitLimits(provider: TtsProvider): { firstMax: number; restMax: number } {
+    if (provider === 'local') {
+      return { firstMax: 130, restMax: 260 };
+    }
+    return { firstMax: 160, restMax: 520 };
+  }
+
+  private resolveCurrentProvider(): TtsProvider {
+    const lang = document.documentElement.lang || 'pt-BR';
+    return this.sessionForcedProvider ?? this.resolveVoiceTarget(lang).provider;
+  }
+
+  private abortUnresolvedPrefetches(): void {
+    this.audioAbort?.abort();
+    this.audioAbort = null;
+    for (const key of Array.from(this.prefetchMap.keys())) {
+      if (!this.resolvedUrls.has(key)) {
+        this.prefetchMap.delete(key);
+      }
+    }
+  }
+
   private clearPrefetchCache(): void {
     this.audioAbort?.abort();
     this.audioAbort = null;
@@ -886,12 +908,13 @@ export class TtsReaderController {
       return;
     }
 
+    const { firstMax, restMax } = this.getChunkSplitLimits(this.resolveCurrentProvider());
     const items: SpeechChunkItem[] = [];
     for (const block of blocks) {
       const pieces = (
         items.length === 0
-          ? splitFirstChunkFast(block.text, 160, 520)
-          : splitTextForSpeech(block.text, 520)
+          ? splitFirstChunkFast(block.text, firstMax, restMax)
+          : splitTextForSpeech(block.text, restMax)
       ).filter((piece) => hasSpeakableText(piece));
       for (const piece of pieces) {
         items.push({ blockIdx: block.idx, text: piece });
@@ -1093,7 +1116,7 @@ export class TtsReaderController {
     defaultLang: string
   ): void {
     if (gen !== this.generation) return;
-    const lookahead = provider === 'local' ? 2 : 1;
+    const lookahead = 1;
     for (let offset = 0; offset < lookahead; offset++) {
       const idx = nextIdx + offset;
       if (idx < this.queue.length && !this.prefetchMap.has(idx)) {
@@ -1123,7 +1146,8 @@ export class TtsReaderController {
       const nextBlocks = (await this.peekNextBlocksFn()).filter((b) => hasSpeakableText(b.text));
       if (gen !== this.generation || nextBlocks.length === 0) return;
       const firstBlock = nextBlocks[0];
-      const firstPiece = splitFirstChunkFast(firstBlock.text, 160, 520).find((p) =>
+      const { firstMax, restMax } = this.getChunkSplitLimits(provider);
+      const firstPiece = splitFirstChunkFast(firstBlock.text, firstMax, restMax).find((p) =>
         hasSpeakableText(p)
       );
       if (!firstPiece) return;
@@ -1410,7 +1434,10 @@ export class TtsReaderController {
     this.consecutiveNeuralErrors = 0;
     this.standaloneOnDone = onComplete ?? null;
 
-    const pieces = splitFirstChunkFast(text, 160, 520).filter((piece) => hasSpeakableText(piece));
+    const { firstMax, restMax } = this.getChunkSplitLimits(this.resolveCurrentProvider());
+    const pieces = splitFirstChunkFast(text, firstMax, restMax).filter((piece) =>
+      hasSpeakableText(piece)
+    );
     if (pieces.length === 0) {
       this.callbacks.onEmpty?.();
       return;
@@ -1486,6 +1513,7 @@ export class TtsReaderController {
 
     if (this.audioEl && this.audioEl.getAttribute('src') && !this.audioEl.paused) {
       this.audioEl.pause();
+      this.abortUnresolvedPrefetches();
       this.setState('paused');
       return;
     }
