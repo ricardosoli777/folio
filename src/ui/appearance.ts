@@ -116,7 +116,9 @@ export class AppearanceController {
   }
 
   adjustFontSize(delta: number): void {
-    const next = Math.max(15, Math.min(34, this.settings.fontSize + delta));
+    const base = Number(this.settings.fontSize);
+    const safeBase = Number.isFinite(base) ? base : DEFAULT_APPEARANCE.fontSize;
+    const next = Math.max(15, Math.min(34, safeBase + delta));
     if (next !== this.settings.fontSize) {
       this.update({ fontSize: next });
     }

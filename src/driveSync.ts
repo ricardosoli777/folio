@@ -73,11 +73,17 @@ export interface DriveDeletedBook {
   deletedAt: number;
 }
 
+export interface DriveDeletedHighlight {
+  id: string;
+  deletedAt: number;
+}
+
 export interface DriveFolioMetadata {
   folders: string[];
   assignments: Record<string, string>;
   highlights: Record<string, BookHighlight[]>;
   deletedBooks?: DriveDeletedBook[];
+  deletedHighlights?: DriveDeletedHighlight[];
   updatedAt: number;
 }
 
@@ -1059,6 +1065,16 @@ export class DriveSyncService {
                 (item.driveFileId === undefined || typeof item.driveFileId === 'string')
             )
           : [],
+        deletedHighlights: Array.isArray(parsed.deletedHighlights)
+          ? parsed.deletedHighlights.filter(
+              (item): item is DriveDeletedHighlight =>
+                Boolean(item) &&
+                typeof item === 'object' &&
+                typeof item.id === 'string' &&
+                Boolean(item.id) &&
+                typeof item.deletedAt === 'number'
+            )
+          : [],
         updatedAt: typeof parsed.updatedAt === 'number' ? parsed.updatedAt : 0
       };
     } catch {
@@ -1116,7 +1132,8 @@ export class DriveSyncService {
   async syncMetadata(
     localFolders: LibraryFoldersState,
     localHighlightsByBook: Record<string, BookHighlight[]>,
-    activeLocalBooks?: BookMeta[]
+    activeLocalBooks?: BookMeta[],
+    localDeletedHighlights?: DriveDeletedHighlight[]
   ): Promise<DriveFolioMetadata | null> {
     if (!this.isConnected()) return null;
     const remote = await this.readMetadata();
@@ -1128,6 +1145,18 @@ export class DriveSyncService {
         .map((d) => d.folioId)
         .filter((fid) => !activeLocalBooks || !activeIds.has(fid))
     );
+
+    const hlCutoff = Date.now() - 180 * 24 * 60 * 60 * 1000;
+    const deletedHlMap = new Map<string, number>();
+    for (const item of [...(remote?.deletedHighlights ?? []), ...(localDeletedHighlights ?? [])]) {
+      if (!item || typeof item.id !== 'string' || !item.id) continue;
+      if (typeof item.deletedAt !== 'number' || item.deletedAt < hlCutoff) continue;
+      const prev = deletedHlMap.get(item.id) ?? 0;
+      if (item.deletedAt > prev) deletedHlMap.set(item.id, item.deletedAt);
+    }
+    const mergedDeletedHighlights: DriveDeletedHighlight[] = Array.from(
+      deletedHlMap.entries()
+    ).map(([id, deletedAt]) => ({ id, deletedAt }));
 
     const mergedFolders = Array.from(
       new Set([...(remote?.folders ?? []), ...localFolders.folders].map((f) => f.trim()).filter(Boolean))
@@ -1151,10 +1180,14 @@ export class DriveSyncService {
       if (deletedOnlyIds.has(bookId)) continue;
       const byId = new Map<string, BookHighlight>();
       for (const h of remote?.highlights?.[bookId] ?? []) {
-        if (h && typeof h.id === 'string') byId.set(h.id, h);
+        if (h && typeof h.id === 'string' && !deletedHlMap.has(h.id)) {
+          byId.set(h.id, h);
+        }
       }
       for (const h of localHighlightsByBook[bookId] ?? []) {
-        if (h && typeof h.id === 'string') byId.set(h.id, h);
+        if (h && typeof h.id === 'string' && !deletedHlMap.has(h.id)) {
+          byId.set(h.id, h);
+        }
       }
       if (byId.size > 0) {
         mergedHighlights[bookId] = Array.from(byId.values()).sort(
@@ -1168,6 +1201,7 @@ export class DriveSyncService {
       assignments: mergedAssignments,
       highlights: mergedHighlights,
       deletedBooks,
+      deletedHighlights: mergedDeletedHighlights,
       updatedAt: Date.now()
     };
 

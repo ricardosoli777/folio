@@ -63,11 +63,14 @@ import {
   listArchivedBooks,
   loadBookAiHistory,
   loadBookProgress,
+  loadDeletedHighlights,
   loadLibraryFolders,
   loadSettings,
+  recordDeletedHighlight,
   saveArchivedBook,
   saveBookAiHistory,
   saveBookProgress,
+  saveDeletedHighlights,
   saveLibraryFolders,
   saveSettings,
   setBookDriveFileId,
@@ -665,7 +668,9 @@ class FolioApp {
     window.addEventListener('beforeunload', () => this.tts.stop());
 
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState !== 'visible' || this.isNativeAndroidReader) return;
+      if (document.visibilityState !== 'visible') return;
+      this.syncTtsUi(this.tts.reconcileVisibilityState());
+      if (this.isNativeAndroidReader) return;
       if (this.driveSync.isConnected() && Date.now() - this.lastDriveSyncAt > 120_000) {
         void this.runFullDriveSync(true);
       } else if (!this.driveSync.isConnected() && this.driveSync.shouldAutoReconnect()) {
@@ -1145,7 +1150,8 @@ class FolioApp {
     document.getElementById('btn-zoom-out')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
       if (this.appearance.current.readingEngine === 'reflow' && !this.reader.isVisualReflowPage) {
-        this.appearance.update({ readingEngine: 'pdf', zoomMode: 'custom', customScale: 0.85 });
+        this.appearance.adjustFontSize(-1);
+        this.showToast(`${this.appearance.current.fontSize}px`);
       } else {
         this.reader.zoomPdf(0.85);
       }
@@ -1153,7 +1159,8 @@ class FolioApp {
     document.getElementById('btn-zoom-in')!.addEventListener('click', () => {
       if (this.activeBookFormat !== 'pdf') return;
       if (this.appearance.current.readingEngine === 'reflow' && !this.reader.isVisualReflowPage) {
-        this.appearance.update({ readingEngine: 'pdf', zoomMode: 'custom', customScale: 1.25 });
+        this.appearance.adjustFontSize(1);
+        this.showToast(`${this.appearance.current.fontSize}px`);
       } else {
         this.reader.zoomPdf(1.18);
       }
@@ -1470,7 +1477,12 @@ class FolioApp {
     if (this.metadataSyncTimer) window.clearTimeout(this.metadataSyncTimer);
     this.metadataSyncTimer = window.setTimeout(() => {
       this.metadataSyncTimer = null;
-      void this.driveSync.syncMetadata(loadLibraryFolders(), this.collectAllLocalHighlights());
+      void this.driveSync.syncMetadata(
+        loadLibraryFolders(),
+        this.collectAllLocalHighlights(),
+        undefined,
+        loadDeletedHighlights()
+      );
     }, 1500);
   }
 
@@ -1585,17 +1597,28 @@ class FolioApp {
       const mergedMeta = await this.driveSync.syncMetadata(
         loadLibraryFolders(),
         this.collectAllLocalHighlights(),
-        updatedLocalBooks
+        updatedLocalBooks,
+        loadDeletedHighlights()
       );
       if (mergedMeta) {
         saveLibraryFolders({
           folders: mergedMeta.folders,
           assignments: mergedMeta.assignments
         });
-        for (const [bookId, hls] of Object.entries(mergedMeta.highlights)) {
+        saveDeletedHighlights(mergedMeta.deletedHighlights ?? []);
+        const allBookIds = new Set<string>([
+          ...updatedLocalBooks.map((b) => b.id),
+          ...Object.keys(mergedMeta.highlights)
+        ]);
+        for (const bookId of allBookIds) {
+          const hls = mergedMeta.highlights[bookId] ?? [];
           const prog = loadBookProgress(bookId);
-          prog.highlights = hls;
-          saveBookProgress(bookId, prog);
+          const prevJson = JSON.stringify(prog.highlights ?? []);
+          const nextJson = JSON.stringify(hls);
+          if (prevJson !== nextJson) {
+            prog.highlights = hls;
+            saveBookProgress(bookId, prog);
+          }
           if (this.activeBookId === bookId) {
             this.activeProgress.highlights = hls;
             this.sidebar.updateHighlights(hls);
@@ -2549,6 +2572,7 @@ class FolioApp {
     const next = (this.activeProgress.highlights ?? []).filter((h) => h.id !== id);
     this.activeProgress.highlights = next;
     if (!this.isEphemeralMode) {
+      recordDeletedHighlight(id);
       saveBookProgress(this.activeBookId, this.activeProgress);
       this.scheduleMetadataSync();
     }

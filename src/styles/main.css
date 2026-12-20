@@ -3297,7 +3297,7 @@ html[data-dark='true'] .tts-speaking {
   left: 50%;
   bottom: calc(16px + env(safe-area-inset-bottom));
   transform: translateX(-50%);
-  z-index: 75;
+  z-index: 120;
   display: inline-flex;
   align-items: center;
   gap: 6px;

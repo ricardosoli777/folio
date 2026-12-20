@@ -381,7 +381,8 @@ export class ReaderController {
 
   zoomPdf(factor: number): void {
     if (this.numPages === 0 || this.docKind !== 'pdf') return;
-    const next = Math.max(0.4, Math.min(4.0, this.customScale * factor));
+    const base = Number.isFinite(this.customScale) && this.customScale > 0 ? this.customScale : 1;
+    const next = Math.max(0.35, Math.min(4.0, Number((base * factor).toFixed(3))));
     this.zoomMode = 'custom';
     this.customScale = next;
     void this.rebuildLayout(this.currentPage, 0, 'none');

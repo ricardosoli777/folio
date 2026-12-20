@@ -410,6 +410,14 @@ export class TtsReaderController {
     this.callbacks = callbacks;
     this.prefs = loadTtsPrefs();
 
+    if (this.isBrowserSpeechSupported() && window.speechSynthesis.speaking) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // ignore
+      }
+    }
+
     if (
       this.isBrowserSpeechSupported() &&
       typeof window.speechSynthesis.addEventListener === 'function'
@@ -440,6 +448,19 @@ export class TtsReaderController {
   }
 
   get currentState(): TtsState {
+    return this.state;
+  }
+
+  reconcileVisibilityState(): TtsState {
+    const audioPlaying =
+      Boolean(this.audioEl) && !this.audioEl!.paused && !this.audioEl!.ended;
+    const speechPlaying =
+      this.isBrowserSpeechSupported() &&
+      Boolean(window.speechSynthesis.speaking || window.speechSynthesis.pending);
+    if ((audioPlaying || speechPlaying) && this.state === 'idle') {
+      this.state = 'playing';
+      this.syncMediaSessionState();
+    }
     return this.state;
   }
 

@@ -529,6 +529,59 @@ export async function saveSignatureDataUrl(dataUrl: string): Promise<void> {
   await setKvValue(SAVED_SIGNATURE_KV_KEY, dataUrl);
 }
 
+const DELETED_HIGHLIGHTS_KEY = 'folio.highlights.deleted.v1';
+const DELETED_HIGHLIGHT_TTL_MS = 180 * 24 * 60 * 60 * 1000;
+
+export interface DeletedHighlightRecord {
+  id: string;
+  deletedAt: number;
+}
+
+export function loadDeletedHighlights(): DeletedHighlightRecord[] {
+  try {
+    const raw = localStorage.getItem(DELETED_HIGHLIGHTS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const cutoff = Date.now() - DELETED_HIGHLIGHT_TTL_MS;
+    return parsed.filter(
+      (item): item is DeletedHighlightRecord =>
+        Boolean(item) &&
+        typeof item === 'object' &&
+        typeof item.id === 'string' &&
+        Boolean(item.id) &&
+        typeof item.deletedAt === 'number' &&
+        item.deletedAt >= cutoff
+    );
+  } catch {
+    return [];
+  }
+}
+
+export function saveDeletedHighlights(items: DeletedHighlightRecord[]): void {
+  try {
+    const cutoff = Date.now() - DELETED_HIGHLIGHT_TTL_MS;
+    const byId = new Map<string, number>();
+    for (const item of items) {
+      if (!item || typeof item.id !== 'string' || !item.id) continue;
+      if (typeof item.deletedAt !== 'number' || item.deletedAt < cutoff) continue;
+      const prev = byId.get(item.id) ?? 0;
+      if (item.deletedAt > prev) byId.set(item.id, item.deletedAt);
+    }
+    const clean = Array.from(byId.entries()).map(([id, deletedAt]) => ({ id, deletedAt }));
+    localStorage.setItem(DELETED_HIGHLIGHTS_KEY, JSON.stringify(clean));
+  } catch {
+    // ignore
+  }
+}
+
+export function recordDeletedHighlight(id: string): void {
+  if (!id) return;
+  const list = loadDeletedHighlights();
+  list.push({ id, deletedAt: Date.now() });
+  saveDeletedHighlights(list);
+}
+
 export function buildBookId(name: string, size: number): string {
   return `${name}::${size}`;
 }
