@@ -434,6 +434,9 @@
                       <span class="fmt-dot fmt-excel"></span>
                       <span data-i18n="tabExcel">Excel</span>
                     </button>
+                    <button type="button" class="shelf-tab" data-filter="stats" id="tab-stats">
+                      <span data-i18n="tabStats">📊 Estatísticas</span>
+                    </button>
                   </nav>
 
                   <div class="lib-search-wrap" id="lib-search-wrap">
@@ -456,6 +459,9 @@
 
               <!-- Documents & Books Grid (with Continue inside each card) -->
               <div class="shelf-grid" id="shelf-grid"></div>
+
+              <!-- Reading Statistics View -->
+              <section class="stats-view" id="stats-view" hidden></section>
 
               <!-- Unified Clean Empty / Drop Zone -->
               <div class="shelf-empty" id="shelf-empty" hidden>
@@ -1075,6 +1081,42 @@
         </p>
       </section>
 
+      <!-- Multilingual Dictionary Modal -->
+      <div class="sheet-backdrop" id="dict-backdrop" hidden></div>
+      <section class="dict-modal" id="dict-modal" role="dialog" aria-modal="true" hidden>
+        <div class="appearance-header">
+          <div>
+            <h3 data-i18n="dictTitle">Dicionário Multilíngue</h3>
+            <p data-i18n="dictSubtitle">Definições, fonética e sinônimos com cache offline</p>
+          </div>
+          <button type="button" class="icon-btn small" id="btn-dict-close" data-i18n-aria="closeLabel" aria-label="Fechar">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" />
+            </svg>
+          </button>
+        </div>
+        <form class="dict-form" id="dict-form">
+          <input
+            type="search"
+            id="input-dict-word"
+            data-i18n-placeholder="dictPlaceholder"
+            data-i18n-aria="dictPlaceholder"
+            autocomplete="off"
+          />
+          <select id="select-dict-lang" aria-label="Idioma">
+            <option value="auto">Auto</option>
+            <option value="pt">PT</option>
+            <option value="en">EN</option>
+            <option value="es">ES</option>
+            <option value="fr">FR</option>
+            <option value="de">DE</option>
+            <option value="it">IT</option>
+          </select>
+          <button type="submit" class="cta-btn small" data-i18n="dictSearchBtn">Buscar</button>
+        </form>
+        <div class="dict-result" id="dict-result"></div>
+      </section>
+
       <!-- Offline Install Modal -->
       <div class="modal-backdrop" id="install-backdrop" hidden></div>
       <section class="install-modal" id="install-modal" role="dialog" aria-modal="true" hidden>
@@ -1126,6 +1168,7 @@
         <button type="button" class="sel-hl-dot pink" data-hl-color="pink" data-i18n-title="hlPink" data-i18n-aria="hlPink"></button>
         <button type="button" class="sel-hl-dot blue" data-hl-color="blue" data-i18n-title="hlBlue" data-i18n-aria="hlBlue"></button>
         <button type="button" class="sel-tb-btn" id="btn-sel-note" data-i18n="hlNoteBtn">Nota</button>
+        <button type="button" class="sel-tb-btn" id="btn-sel-dict" data-i18n="dictBtn">Dicionário</button>
         <button type="button" class="sel-tb-btn accent" id="btn-sel-explain" data-i18n="aiExplainSelectionBtn">Explicar</button>
       </div>
 

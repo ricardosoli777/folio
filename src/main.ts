@@ -32,6 +32,13 @@ import {
   type ExplainMode
 } from './aiExplain';
 import { getSavedGeminiKey, looksLikeGeminiKey, saveGeminiKey } from './geminiApi';
+import {
+  cleanDictWord,
+  lookupWord,
+  type DictLang,
+  type DictionaryResult
+} from './dictionary';
+import { getReadingSummary, recordPageTurn, recordReadingSeconds } from './readingStats';
 import { DriveSyncService } from './driveSync';
 import { applyStaticTranslations, getLocale, onLocaleChange, t } from './i18n';
 import { PdfEngine } from './pdfEngine';
@@ -290,9 +297,11 @@ class FolioApp {
   private selectionDebounceTimer: number | null = null;
   private pendingSelectionText = '';
 
-  private activeFilter: ShelfFilter = 'all';
+  private activeFilter: ShelfFilter | 'stats' = 'all';
   private activeFolder = 'all';
   private libraryQuery = '';
+  private lastTrackedPage = 0;
+  private dictAbort: AbortController | null = null;
   private lastDriveSyncAt = 0;
   private driveSyncInFlight = false;
   private metadataSyncTimer: number | null = null;
@@ -324,6 +333,13 @@ class FolioApp {
   private shelfToolbar = document.getElementById('shelf-toolbar')!;
   private shelfTabs = document.getElementById('shelf-tabs')!;
   private shelfGrid = document.getElementById('shelf-grid')!;
+  private statsView = document.getElementById('stats-view')!;
+  private libSearchWrap = document.getElementById('lib-search-wrap')!;
+  private dictBackdrop = document.getElementById('dict-backdrop')!;
+  private dictModal = document.getElementById('dict-modal')!;
+  private inputDictWord = document.getElementById('input-dict-word') as HTMLInputElement;
+  private selectDictLang = document.getElementById('select-dict-lang') as HTMLSelectElement;
+  private dictResult = document.getElementById('dict-result')!;
   private shelfEmpty = document.getElementById('shelf-empty')!;
   private shelfEmptyTitle = document.getElementById('shelf-empty-title')!;
   private shelfEmptyDesc = document.getElementById('shelf-empty-desc')!;
@@ -512,6 +528,12 @@ class FolioApp {
     this.registerServiceWorker();
     this.setupOsLaunchIntegrations();
 
+    window.setInterval(() => {
+      if (this.activeBookId && document.visibilityState === 'visible') {
+        recordReadingSeconds(15);
+      }
+    }, 15_000);
+
     const params = new URLSearchParams(window.location.search);
     const shareId = params.get('share')?.trim();
 
@@ -572,7 +594,7 @@ class FolioApp {
 
     this.shelfTabs.querySelectorAll<HTMLButtonElement>('.shelf-tab').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const filter = (btn.dataset.filter as ShelfFilter) || 'all';
+        const filter = (btn.dataset.filter as ShelfFilter | 'stats') || 'all';
         this.activeFilter = filter;
         this.shelfTabs.querySelectorAll('.shelf-tab').forEach((b) => {
           b.classList.toggle('active', b === btn);
@@ -916,6 +938,25 @@ class FolioApp {
       if (passage) {
         const note = window.prompt(t('hlNotePrompt'), '')?.trim() || undefined;
         this.addHighlightForActiveBook(passage, 'yellow', note);
+      }
+    });
+    document.getElementById('btn-sel-dict')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const passage = this.pendingSelectionText;
+      this.hideSelectionExplainPill();
+      this.openDictionaryModal(passage);
+    });
+    document.getElementById('btn-dict-close')!.addEventListener('click', () => {
+      this.closeDictionaryModal();
+    });
+    this.dictBackdrop.addEventListener('click', () => this.closeDictionaryModal());
+    document.getElementById('dict-form')!.addEventListener('submit', (e) => {
+      e.preventDefault();
+      void this.runDictionaryLookup(this.inputDictWord.value);
+    });
+    this.selectDictLang.addEventListener('change', () => {
+      if (this.inputDictWord.value.trim()) {
+        void this.runDictionaryLookup(this.inputDictWord.value);
       }
     });
     document.getElementById('btn-sel-explain')!.addEventListener('click', (e) => {
@@ -3666,6 +3707,10 @@ class FolioApp {
     _totalLeaves = 1
   ): void {
     this.bottomPageLabel.textContent = `${page} / ${numPages}`;
+    if (this.activeBookId && page !== this.lastTrackedPage) {
+      if (this.lastTrackedPage > 0) recordPageTurn();
+      this.lastTrackedPage = page;
+    }
     this.syncTtsMediaMetadata();
 
     const pct = numPages > 0 ? Math.round((page / numPages) * 100) : 0;
@@ -4225,18 +4270,19 @@ class FolioApp {
       counts[fmt]++;
     }
 
-    const activeFormatsCount = (Object.keys(counts) as DocFormat[]).filter((k) => counts[k] > 0).length;
     this.shelfToolbar.hidden = books.length === 0;
-    this.shelfTabs.hidden = activeFormatsCount < 2;
+    this.shelfTabs.hidden = books.length === 0;
 
-    if (this.activeFilter !== 'all' && counts[this.activeFilter] === 0) {
+    if (this.activeFilter !== 'all' && this.activeFilter !== 'stats' && counts[this.activeFilter] === 0) {
       this.activeFilter = 'all';
     }
 
     this.shelfTabs.querySelectorAll<HTMLButtonElement>('.shelf-tab').forEach((btn) => {
-      const filter = (btn.dataset.filter as ShelfFilter) || 'all';
-      if (filter !== 'all') {
+      const filter = (btn.dataset.filter as ShelfFilter | 'stats') || 'all';
+      if (filter !== 'all' && filter !== 'stats') {
         btn.hidden = counts[filter] === 0;
+      } else {
+        btn.hidden = false;
       }
       btn.classList.toggle('active', filter === this.activeFilter);
     });
@@ -4350,7 +4396,290 @@ class FolioApp {
     this.folderBar.appendChild(addBtn);
   }
 
+  private openDictionaryModal(rawText = ''): void {
+    const word = cleanDictWord(rawText);
+    this.dictBackdrop.hidden = false;
+    this.dictModal.hidden = false;
+    this.inputDictWord.value = word;
+    if (word) {
+      void this.runDictionaryLookup(word);
+    } else {
+      this.dictResult.innerHTML = `<p class="dict-empty-hint">${t('dictEmptyHint')}</p>`;
+      this.inputDictWord.focus();
+    }
+  }
+
+  private closeDictionaryModal(): void {
+    this.dictAbort?.abort();
+    this.dictAbort = null;
+    this.dictBackdrop.hidden = true;
+    this.dictModal.hidden = true;
+  }
+
+  private async runDictionaryLookup(rawWord: string): Promise<void> {
+    const word = cleanDictWord(rawWord);
+    if (!word) {
+      this.dictResult.innerHTML = `<p class="dict-empty-hint">${t('dictEmptyHint')}</p>`;
+      return;
+    }
+    this.inputDictWord.value = word;
+    this.dictAbort?.abort();
+    const controller = new AbortController();
+    this.dictAbort = controller;
+    this.dictResult.innerHTML = `<p class="dict-empty-hint">${t('dictLoading')}</p>`;
+
+    try {
+      const lang = (this.selectDictLang.value as DictLang) || 'auto';
+      const result = await lookupWord(word, lang, getLocale(), controller.signal);
+      if (controller.signal.aborted) return;
+      if (!result) {
+        this.dictResult.innerHTML = '';
+        const p = document.createElement('p');
+        p.className = 'dict-empty-hint';
+        p.textContent = t('dictNotFound', { word });
+        this.dictResult.appendChild(p);
+        return;
+      }
+      this.renderDictionaryResult(result);
+    } catch (err) {
+      if ((err as { name?: string })?.name === 'AbortError') return;
+      this.dictResult.innerHTML = '';
+      const p = document.createElement('p');
+      p.className = 'dict-empty-hint';
+      p.textContent = t('dictNotFound', { word });
+      this.dictResult.appendChild(p);
+    }
+  }
+
+  private renderDictionaryResult(result: DictionaryResult): void {
+    this.dictResult.innerHTML = '';
+    const head = document.createElement('div');
+    head.className = 'dict-head';
+
+    const titleWrap = document.createElement('div');
+    const wordEl = document.createElement('strong');
+    wordEl.className = 'dict-word';
+    wordEl.textContent = result.word;
+    titleWrap.appendChild(wordEl);
+
+    if (result.phonetic) {
+      const ph = document.createElement('span');
+      ph.className = 'dict-phonetic';
+      ph.textContent = result.phonetic;
+      titleWrap.appendChild(ph);
+    }
+
+    const badges = document.createElement('div');
+    badges.className = 'dict-badges';
+    const langBadge = document.createElement('span');
+    langBadge.className = 'dict-badge';
+    langBadge.textContent = result.languageName;
+    badges.appendChild(langBadge);
+    if (result.cached) {
+      const cacheBadge = document.createElement('span');
+      cacheBadge.className = 'dict-badge is-offline';
+      cacheBadge.textContent = t('dictCachedBadge');
+      badges.appendChild(cacheBadge);
+    }
+    if (result.audioUrl) {
+      const audioBtn = document.createElement('button');
+      audioBtn.type = 'button';
+      audioBtn.className = 'dict-audio-btn';
+      audioBtn.textContent = '🔊';
+      audioBtn.title = t('dictListenBtn');
+      audioBtn.setAttribute('aria-label', t('dictListenBtn'));
+      audioBtn.addEventListener('click', () => {
+        const audio = new Audio(result.audioUrl);
+        void audio.play().catch(() => undefined);
+      });
+      badges.appendChild(audioBtn);
+    }
+
+    head.append(titleWrap, badges);
+    this.dictResult.appendChild(head);
+
+    for (const group of result.groups) {
+      const section = document.createElement('div');
+      section.className = 'dict-group';
+      if (group.partOfSpeech) {
+        const pos = document.createElement('span');
+        pos.className = 'dict-pos';
+        pos.textContent = group.partOfSpeech;
+        section.appendChild(pos);
+      }
+      const list = document.createElement('ol');
+      list.className = 'dict-senses';
+      for (const sense of group.senses) {
+        const li = document.createElement('li');
+        const def = document.createElement('p');
+        def.textContent = sense.definition;
+        li.appendChild(def);
+        for (const ex of sense.examples) {
+          const exEl = document.createElement('em');
+          exEl.className = 'dict-example';
+          exEl.textContent = `"${ex}"`;
+          li.appendChild(exEl);
+        }
+        if (sense.synonyms.length > 0) {
+          const synRow = document.createElement('div');
+          synRow.className = 'dict-syns';
+          const lbl = document.createElement('span');
+          lbl.textContent = `${t('dictSynonyms')}: `;
+          synRow.appendChild(lbl);
+          for (const syn of sense.synonyms) {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'dict-syn-chip';
+            chip.textContent = syn;
+            chip.addEventListener('click', () => {
+              void this.runDictionaryLookup(syn);
+            });
+            synRow.appendChild(chip);
+          }
+          li.appendChild(synRow);
+        }
+        list.appendChild(li);
+      }
+      section.appendChild(list);
+      this.dictResult.appendChild(section);
+    }
+  }
+
+  private renderStatsView(books: BookMeta[]): void {
+    const summary = getReadingSummary(books, (id) => loadBookProgress(id), getLocale());
+    this.statsView.innerHTML = '';
+
+    const kpiGrid = document.createElement('div');
+    kpiGrid.className = 'stats-kpi-grid';
+    const formatTime = (mins: number) =>
+      mins >= 60 ? `${Math.floor(mins / 60)}h ${mins % 60}m` : `${mins}m`;
+
+    const kpis = [
+      { label: t('statsFinished'), value: String(summary.finishedCount) },
+      { label: t('statsInProgress'), value: String(summary.inProgressCount) },
+      { label: t('statsUnread'), value: String(summary.unreadCount) },
+      { label: t('statsTotalTime'), value: formatTime(summary.totalMinutes) }
+    ];
+    for (const item of kpis) {
+      const card = document.createElement('div');
+      card.className = 'stats-kpi-card';
+      const val = document.createElement('strong');
+      val.textContent = item.value;
+      const lbl = document.createElement('span');
+      lbl.textContent = item.label;
+      card.append(val, lbl);
+      kpiGrid.appendChild(card);
+    }
+    this.statsView.appendChild(kpiGrid);
+
+    const pills = document.createElement('div');
+    pills.className = 'stats-sub-pills';
+    const subItems = [
+      `${t('statsAvgDaily')}: ${formatTime(summary.avgDailyMinutes7d)}`,
+      `${t('statsStreak')}: ${summary.streakDays} ${t('statsDaysUnit')}`,
+      `${t('statsHighlights')}: ${summary.totalHighlights}`
+    ];
+    for (const text of subItems) {
+      const pill = document.createElement('span');
+      pill.className = 'stats-sub-pill';
+      pill.textContent = text;
+      pills.appendChild(pill);
+    }
+    this.statsView.appendChild(pills);
+
+    const chartCard = document.createElement('div');
+    chartCard.className = 'stats-section-card';
+    const chartTitle = document.createElement('h4');
+    chartTitle.textContent = t('statsLast7Title');
+    chartCard.appendChild(chartTitle);
+
+    const chart = document.createElement('div');
+    chart.className = 'stats-chart';
+    const maxMin = Math.max(10, ...summary.last7Days.map((d) => d.minutes));
+    for (const day of summary.last7Days) {
+      const col = document.createElement('div');
+      col.className = 'stats-bar-col';
+      const val = document.createElement('span');
+      val.className = 'stats-bar-val';
+      val.textContent = day.minutes > 0 ? `${day.minutes}m` : '';
+      const track = document.createElement('div');
+      track.className = 'stats-bar-track';
+      const fill = document.createElement('div');
+      fill.className = 'stats-bar-fill';
+      fill.style.height = `${Math.max(day.minutes > 0 ? 8 : 2, Math.round((day.minutes / maxMin) * 100))}%`;
+      track.appendChild(fill);
+      const lbl = document.createElement('span');
+      lbl.className = 'stats-bar-label';
+      lbl.textContent = day.label;
+      col.append(val, track, lbl);
+      chart.appendChild(col);
+    }
+    chartCard.appendChild(chart);
+    this.statsView.appendChild(chartCard);
+
+    const listCard = document.createElement('div');
+    listCard.className = 'stats-section-card';
+    const listTitle = document.createElement('h4');
+    listTitle.textContent = t('statsInProgressTitle');
+    listCard.appendChild(listTitle);
+
+    if (summary.inProgressBooks.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'stats-empty-note';
+      empty.textContent = t('statsEmptyInProgress');
+      listCard.appendChild(empty);
+    } else {
+      const list = document.createElement('div');
+      list.className = 'stats-progress-list';
+      for (const b of summary.inProgressBooks) {
+        const row = document.createElement('button');
+        row.type = 'button';
+        row.className = 'stats-book-row';
+        const top = document.createElement('div');
+        top.className = 'stats-book-top';
+        const name = document.createElement('strong');
+        name.textContent = formatDisplayTitle(b.name);
+        const pct = document.createElement('span');
+        pct.textContent = `${b.pct}%`;
+        top.append(name, pct);
+
+        const bar = document.createElement('div');
+        bar.className = 'book-progress-bar';
+        const fill = document.createElement('div');
+        fill.className = 'book-progress-fill';
+        fill.style.width = `${b.pct}%`;
+        bar.appendChild(fill);
+
+        const meta = document.createElement('span');
+        meta.className = 'stats-book-meta';
+        meta.textContent = t('statsPageOf', { page: b.currentPage, total: b.numPages });
+
+        row.append(top, bar, meta);
+        row.addEventListener('click', () => {
+          void this.openArchivedById(b.id);
+        });
+        list.appendChild(row);
+      }
+      listCard.appendChild(list);
+    }
+    this.statsView.appendChild(listCard);
+  }
+
   private renderShelf(books: BookMeta[]): void {
+    if (this.activeFilter === 'stats') {
+      this.shelfGrid.hidden = true;
+      this.shelfEmpty.hidden = true;
+      this.folderBar.hidden = true;
+      this.libSearchWrap.hidden = true;
+      this.shelfCount.hidden = true;
+      this.statsView.hidden = false;
+      this.renderStatsView(books);
+      return;
+    }
+
+    this.statsView.hidden = true;
+    this.shelfGrid.hidden = false;
+    this.libSearchWrap.hidden = false;
     this.shelfGrid.innerHTML = '';
     const foldersState = loadLibraryFolders();
     if (this.activeFolder !== 'all' && !foldersState.folders.includes(this.activeFolder)) {
