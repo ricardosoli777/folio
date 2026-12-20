@@ -5098,6 +5098,46 @@ html[data-dark='true'] .pdf-hl-rect {
   gap: 4px;
 }
 
+.footer-legal-links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  color: var(--ui-muted);
+}
+
+.app-credit-line {
+  font-size: 11px;
+  color: var(--ui-muted);
+  opacity: 0.85;
+}
+
+.library-credit-footer {
+  margin-top: 32px;
+  padding: 18px 8px 28px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--ui-muted);
+  border-top: 1px solid var(--ui-border);
+  opacity: 0.88;
+}
+
+.library-credit-footer a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.library-credit-footer a:hover {
+  color: var(--accent);
+  text-decoration: underline;
+}
+
 .privacy-link {
   font-size: 11.5px;
   color: var(--ui-muted);

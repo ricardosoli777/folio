@@ -3,7 +3,8 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Folio — Política de Privacidade / Privacy Policy</title>
+    <title>Folio Paper — Política de Privacidade / Privacy Policy</title>
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <style>
       :root {
         --bg: #f6efe2;
@@ -58,10 +59,6 @@
         font-size: 18px;
         color: var(--accent);
       }
-      h3 {
-        margin: 18px 0 6px;
-        font-size: 15px;
-      }
       p,
       li {
         font-size: 14.5px;
@@ -78,9 +75,18 @@
         background: var(--border);
         margin: 34px 0;
       }
+      .footer-nav {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 12px 18px;
+        margin-top: 26px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+        font-size: 13.5px;
+      }
       .back-btn {
         display: inline-block;
-        margin-top: 20px;
         padding: 9px 16px;
         border-radius: 999px;
         background: var(--accent);
@@ -89,32 +95,38 @@
         font-size: 13.5px;
         font-weight: 600;
       }
+      .credit {
+        margin-top: 16px;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
     </style>
   </head>
   <body>
     <main class="wrap">
-      <h1>Folio — Política de Privacidade</h1>
-      <p class="meta">Última atualização: 19 de dezembro de 2026 · English version below</p>
+      <h1>Folio Paper — Política de Privacidade</h1>
+      <p class="meta">Última atualização: 19 de dezembro de 2026 · foliopaper.app · Desenvolvido e mantido por Ricardo Soares · English version below</p>
 
       <p>
-        O <strong>Folio</strong> é um leitor de documentos e livros digitais focado em privacidade e
-        uso offline. Esta política explica de forma clara como seus dados são tratados no aplicativo
-        web, PWA e aplicativo Android distribuído pela Google Play.
+        O <strong>Folio Paper</strong> (<code>foliopaper.app</code>), desenvolvido e mantido por
+        <strong>Ricardo Soares</strong>, é um leitor de documentos e livros digitais focado em
+        privacidade e uso offline. Esta política explica de forma clara como seus dados são tratados
+        no aplicativo web, PWA e aplicativo Android distribuído pela Google Play.
       </p>
 
       <h2>1. Armazenamento local (Offline-first)</h2>
       <p>
         Todos os documentos importados (PDF, EPUB, Word, Excel, XML/NF-e), capas, progresso de
-        leitura, marca-textos, notas, pastas e histórico de estudo ficam salvos
+        leitura, marca-textos, notas, pastas, estatísticas e histórico de estudo ficam salvos
         <strong>localmente no seu aparelho</strong> por meio do IndexedDB e do localStorage do
-        navegador. O Folio não mantém servidores próprios armazenando sua biblioteca.
+        navegador. O Folio Paper não mantém servidores próprios armazenando sua biblioteca.
       </p>
 
       <h2>2. Sincronização opcional com o Google Drive</h2>
       <p>
-        Se você optar por conectar sua conta Google, o Folio solicita exclusivamente o escopo não
-        sensível <code>https://www.googleapis.com/auth/drive.file</code>, que permite acessar apenas
-        os arquivos e subpastas criados ou abertos pelo próprio Folio dentro da pasta privada
+        Se você optar por conectar sua conta Google, o Folio Paper solicita exclusivamente o escopo
+        não sensível <code>https://www.googleapis.com/auth/drive.file</code>, que permite acessar
+        apenas os arquivos e subpastas criados ou abertos pelo próprio app dentro da pasta privada
         <code>Folio/</code> do seu Google Drive. Quando habilitado no servidor, tokens de atualização
         são protegidos com criptografia AES-256-GCM e trafegam apenas para renovar sua própria
         sessão.
@@ -127,7 +139,7 @@
           (Piper) funcionam <strong>100% offline</strong>, sem envio de texto pela rede. Quando você
           ativa a voz neural do Google Gemini, apenas o trecho sendo narrado é enviado diretamente
           do seu aparelho à API do Google Gemini usando a sua própria chave (nenhum servidor do
-          Folio recebe esse conteúdo).
+          Folio Paper recebe esse conteúdo).
         </li>
         <li>
           <strong>Dicionário Multilíngue:</strong> palavras consultadas ficam salvas em cache
@@ -138,7 +150,8 @@
         <li>
           <strong>Assistente de estudo com IA:</strong> apenas o trecho selecionado/página atual e a
           sua pergunta são enviados diretamente do seu aparelho à API do Google Gemini, usando a sua
-          própria chave, para gerar a explicação. Nenhum servidor do Folio recebe esse conteúdo.
+          própria chave, para gerar a explicação. Nenhum servidor do Folio Paper recebe esse
+          conteúdo.
         </li>
         <li>
           <strong>Compartilhamento de livros:</strong> só ocorre quando você aciona explicitamente o
@@ -150,55 +163,80 @@
         <strong>Não vendemos dados pessoais</strong> nem exibimos anúncios direcionados.
       </p>
 
-      <h2>4. Compra única e chaves de API próprias (Google Play Billing)</h2>
+      <h2>4. Entrega de rede (Cloudflare Pages)</h2>
       <p>
-        O desbloqueio do <strong>Folio Pro</strong> (pagamento único, sem mensalidade) é processado
-        exclusivamente pelo <strong>Google Play Billing</strong>. O Folio não coleta, armazena nem
-        tem acesso a números de cartão de crédito ou dados bancários. Usuários Pro que optarem por
-        configurar a própria chave do Google Gemini (criada no Google AI Studio) têm essa chave armazenada
-        <strong>apenas localmente no IndexedDB do próprio aparelho</strong> e enviada somente ao Google.
-        No plano gratuito da API Gemini, o Google pode usar o conteúdo enviado para melhorar seus
-        produtos; no plano pago, não.
+        O aplicativo web é entregue com HTTPS pela rede de borda da <strong>Cloudflare Pages</strong>.
+        A Cloudflare pode registrar logs operacionais transitórios padrão de rede (como endereço IP,
+        navegador e horário) para segurança, proteção contra abuso e desempenho, sem acesso ao
+        conteúdo da sua biblioteca local.
       </p>
 
-      <h2>5. Exclusão de dados e revogação de acesso</h2>
+      <h2>5. Compra única e chaves de API próprias (Google Play Billing)</h2>
+      <p>
+        O desbloqueio do <strong>Folio Pro</strong> (pagamento único, sem mensalidade) é processado
+        exclusivamente pelo <strong>Google Play Billing</strong>. O Folio Paper não coleta, armazena
+        nem tem acesso a números de cartão de crédito ou dados bancários. Usuários Pro que optarem
+        por configurar a própria chave do Google Gemini (criada no Google AI Studio) têm essa chave
+        armazenada <strong>apenas localmente no IndexedDB do próprio aparelho</strong> e enviada
+        somente ao Google. No plano gratuito da API Gemini, o Google pode usar o conteúdo enviado
+        para melhorar seus produtos; no plano pago, não.
+      </p>
+
+      <h2>6. Direitos LGPD e GDPR</h2>
+      <p>
+        Em conformidade com a <strong>LGPD (Lei nº 13.709/2018)</strong> e o <strong>GDPR</strong>,
+        como o Folio Paper opera em modelo local-first e não mantém banco de dados central com sua
+        biblioteca, você tem controle direto para acessar, exportar, corrigir ou excluir todos os
+        seus dados diretamente no aparelho e no seu Google Drive.
+      </p>
+
+      <h2>7. Privacidade de crianças</h2>
+      <p>
+        O Folio Paper não é direcionado especificamente a crianças menores de 13 anos e não coleta
+        intencionalmente informações pessoais de crianças.
+      </p>
+
+      <h2>8. Exclusão de dados e revogação de acesso</h2>
       <ul>
         <li>Exclua livros individuais diretamente na biblioteca do app (também move a cópia para a Lixeira do seu Google Drive se conectado).</li>
         <li>Desconecte o Google Drive dentro do modal <strong>Drive</strong> ou revogue a permissão em <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
         <li>Para remover todos os dados locais, limpe os dados do app nas configurações do Android ou do navegador.</li>
       </ul>
 
-      <h2>6. Contato e suporte</h2>
+      <h2>9. Contato e suporte</h2>
       <p>
         Dúvidas sobre privacidade ou solicitações de suporte podem ser abertas pelo repositório
-        oficial do projeto: <a href="https://github.com/ricardosoli777/folio/issues" target="_blank" rel="noopener noreferrer">github.com/ricardosoli777/folio/issues</a>.
+        oficial do projeto (mantido por <strong>Ricardo Soares</strong>):
+        <a href="https://github.com/ricardosoli777/folio/issues" target="_blank" rel="noopener noreferrer">github.com/ricardosoli777/folio/issues</a>.
       </p>
 
       <div class="divider"></div>
 
-      <h1>Folio — Privacy Policy</h1>
-      <p class="meta">Last updated: December 19, 2026</p>
+      <h1>Folio Paper — Privacy Policy</h1>
+      <p class="meta">Last updated: December 19, 2026 · foliopaper.app · Developed and maintained by Ricardo Soares</p>
 
       <p>
-        <strong>Folio</strong> is an offline-first document and e-book reader built with privacy in
-        mind. This policy describes how data is handled across the web app, PWA, and Android app.
+        <strong>Folio Paper</strong> (<code>foliopaper.app</code>), developed and maintained by
+        <strong>Ricardo Soares</strong>, is an offline-first document and e-book reader built with
+        privacy in mind. This policy describes how data is handled across the web app, PWA, and
+        Android app distributed via Google Play.
       </p>
 
-      <h2>1. Local Storage</h2>
+      <h2>1. Local Storage (Offline-first)</h2>
       <p>
         Imported documents (PDF, EPUB, Word, Excel, XML), covers, reading progress, highlights,
-        notes, folders, and study chat history are stored <strong>locally on your device</strong>
-        using browser IndexedDB and localStorage. Folio does not host a central database of your
-        library.
+        notes, folders, statistics, and study chat history are stored <strong>locally on your
+        device</strong> using browser IndexedDB and localStorage. Folio Paper does not host a
+        central database of your library.
       </p>
 
       <h2>2. Optional Google Drive Sync</h2>
       <p>
-        When you choose to connect your Google account, Folio requests only the non-sensitive
+        When you choose to connect your Google account, Folio Paper requests only the non-sensitive
         <code>https://www.googleapis.com/auth/drive.file</code> scope, granting access exclusively
-        to files and subfolders created or opened by Folio inside your private <code>Folio/</code>
-        folder. When server-side token refresh is enabled, refresh tokens are encrypted with
-        AES-256-GCM solely to keep your own session signed in.
+        to files and subfolders created or opened by Folio Paper inside your private
+        <code>Folio/</code> folder. When server-side token refresh is enabled, refresh tokens are
+        encrypted with AES-256-GCM solely to keep your own session signed in.
       </p>
 
       <h2>3. Folio Pro Features (TTS, AI &amp; Sharing)</h2>
@@ -207,7 +245,7 @@
           <strong>Neural Voice Narration:</strong> downloaded on-device neural voices (Piper) run
           <strong>100% offline</strong> with zero network transfer. When you enable Gemini Neural
           TTS, only the current text chunk is sent directly from your device to the Google Gemini
-          API using your own key (no Folio server receives this content).
+          API using your own key (no Folio Paper server receives this content).
         </li>
         <li>
           <strong>Multilingual Dictionary:</strong> looked-up words are cached locally on your
@@ -217,7 +255,7 @@
         <li>
           <strong>AI Study Assistant:</strong> only the selected excerpt/page and your prompt are
           sent directly from your device to the Google Gemini API, using your own key, to return an
-          explanation. No Folio server receives this content.
+          explanation. No Folio Paper server receives this content.
         </li>
         <li>
           <strong>Book Sharing:</strong> happens only when you explicitly share a file stored in
@@ -229,30 +267,59 @@
         personal data</strong> or serve targeted advertising.
       </p>
 
-      <h2>4. One-Time Purchase &amp; Bring-Your-Own API Key (Google Play Billing)</h2>
+      <h2>4. Edge Delivery (Cloudflare Pages)</h2>
+      <p>
+        The web app is served over HTTPS via <strong>Cloudflare Pages</strong>. Cloudflare may
+        process standard transient operational network logs (such as IP address, browser agent, and
+        timestamp) for security, abuse prevention, and performance, without access to your local
+        library content.
+      </p>
+
+      <h2>5. One-Time Purchase &amp; Bring-Your-Own API Key (Google Play Billing)</h2>
       <p>
         The <strong>Folio Pro</strong> lifetime unlock (one-time payment, no recurring
         subscription) is processed exclusively through <strong>Google Play Billing</strong>. Folio
-        never collects or stores credit card or banking information. Pro users who choose to add
-        their own Google Gemini API key (created in Google AI Studio) have it stored <strong>exclusively in local
-        IndexedDB on their device</strong> and sent only to Google. On the Gemini API free tier,
-        Google may use submitted content to improve its products; on the paid tier it does not.
+        Paper never collects or stores credit card or banking information. Pro users who choose to
+        add their own Google Gemini API key (created in Google AI Studio) have it stored
+        <strong>exclusively in local IndexedDB on their device</strong> and sent only to Google. On
+        the Gemini API free tier, Google may use submitted content to improve its products; on the
+        paid tier it does not.
       </p>
 
-      <h2>5. Data Deletion &amp; Revoking Access</h2>
+      <h2>6. LGPD &amp; GDPR Rights</h2>
+      <p>
+        Under Brazil's <strong>LGPD (Law No. 13.709/2018)</strong> and the <strong>GDPR</strong>,
+        because Folio Paper operates local-first and stores no central copy of your library, you
+        have direct control to access, export, update, or delete your data on your device and in
+        your own Google Drive.
+      </p>
+
+      <h2>7. Children's Privacy</h2>
+      <p>
+        Folio Paper is not specifically directed to children under 13 years of age and does not
+        knowingly collect personal information from children.
+      </p>
+
+      <h2>8. Data Deletion &amp; Revoking Access</h2>
       <ul>
         <li>Delete individual books directly in the library (also trashes the copy in your Google Drive if connected).</li>
         <li>Disconnect Google Drive inside the app or revoke access at <a href="https://myaccount.google.com/permissions" target="_blank" rel="noopener noreferrer">myaccount.google.com/permissions</a>.</li>
         <li>Clear app storage in your Android or browser settings to remove all local data.</li>
       </ul>
 
-      <h2>6. Support</h2>
+      <h2>9. Support</h2>
       <p>
-        For privacy questions or support requests, please open an issue at
+        For privacy questions or support requests, please open an issue at the official repository
+        (maintained by <strong>Ricardo Soares</strong>):
         <a href="https://github.com/ricardosoli777/folio/issues" target="_blank" rel="noopener noreferrer">github.com/ricardosoli777/folio/issues</a>.
       </p>
 
-      <a class="back-btn" href="./">← Voltar ao Folio / Back to Folio</a>
+      <nav class="footer-nav" aria-label="Links relacionados">
+        <a class="back-btn" href="./">← Voltar ao Folio</a>
+        <a href="./terms">Termos de Uso / Terms of Use</a>
+        <a href="./sobre">Sobre o Folio / About</a>
+      </nav>
+      <p class="credit">Feito por Ricardo Soares · © 2026 Folio Paper</p>
     </main>
   </body>
 </html>

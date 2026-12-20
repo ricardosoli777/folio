@@ -90,7 +90,33 @@
       ]
     },
     {
+      "source": "/sobre.html",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/html; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
       "source": "/privacy.html",
+      "headers": [
+        {
+          "key": "Content-Type",
+          "value": "text/html; charset=utf-8"
+        },
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=3600"
+        }
+      ]
+    },
+    {
+      "source": "/terms.html",
       "headers": [
         {
           "key": "Content-Type",
@@ -114,7 +140,7 @@
   ],
   "rewrites": [
     {
-      "source": "/((?!api/|assets/|\\.well-known/|sw\\.js|manifest\\.webmanifest|privacy\\.html|icon).*)",
+      "source": "/((?!api/|assets/|\\.well-known/|sw\\.js|manifest\\.webmanifest|sobre(?:\\.html)?|privacy(?:\\.html)?|terms(?:\\.html)?|icon).*)",
       "destination": "/index.html"
     }
   ]

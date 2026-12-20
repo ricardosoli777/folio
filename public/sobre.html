@@ -1,0 +1,1006 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Folio Paper — Leitor Offline de PDF, EPUB e Documentos</title>
+    <meta
+      name="description"
+      content="Leia PDFs, EPUBs, Word, Excel e XML/NF-e como papel de verdade. Offline, 10 temas de papel, 10 vozes neurais offline, assistente IA com Google Gemini e compra única sem mensalidade."
+    />
+    <meta name="theme-color" content="#E7DEC9" />
+    <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+    <style>
+      :root {
+        --bg: #ebe2cf;
+        --bg-soft: #e4d9c3;
+        --card: #fbf6ec;
+        --paper: #f3ecdd;
+        --ink: #2c251e;
+        --muted: #665848;
+        --border: rgba(84, 65, 42, 0.16);
+        --accent: #824623;
+        --accent-hover: #6d391b;
+        --accent-soft: rgba(130, 70, 35, 0.1);
+        --accent-text: #faf4ea;
+        --hl: rgba(247, 208, 70, 0.48);
+        --shadow: 0 18px 48px rgba(44, 37, 30, 0.1);
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #131210;
+          --bg-soft: #1a1815;
+          --card: #211e1a;
+          --paper: #191613;
+          --ink: #e8e0d2;
+          --muted: #a69a8a;
+          --border: rgba(232, 224, 210, 0.12);
+          --accent: #d48955;
+          --accent-hover: #e09b6b;
+          --accent-soft: rgba(212, 137, 85, 0.15);
+          --accent-text: #16110c;
+          --hl: rgba(232, 185, 58, 0.28);
+          --shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+        }
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html {
+        scroll-behavior: smooth;
+      }
+
+      body {
+        margin: 0;
+        font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+        background: var(--bg);
+        color: var(--ink);
+        line-height: 1.6;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      a {
+        color: inherit;
+      }
+
+      .container {
+        width: 100%;
+        max-width: 1120px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      /* Sticky Header */
+      .site-header {
+        position: sticky;
+        top: 0;
+        z-index: 40;
+        background: color-mix(in srgb, var(--bg) 90%, transparent);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .header-inner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        min-height: 64px;
+      }
+
+      .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 10px;
+        text-decoration: none;
+        font-weight: 800;
+        font-size: 18px;
+        letter-spacing: -0.02em;
+      }
+
+      .brand-mark {
+        width: 28px;
+        height: 28px;
+        border-radius: 8px;
+        background: var(--accent);
+        color: var(--accent-text);
+        display: grid;
+        place-items: center;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        font-weight: 700;
+      }
+
+      .nav-links {
+        display: flex;
+        align-items: center;
+        gap: 18px;
+        font-size: 14px;
+        color: var(--muted);
+      }
+
+      .nav-links a {
+        text-decoration: none;
+        font-weight: 500;
+        transition: color 0.15s ease;
+      }
+
+      .nav-links a:hover {
+        color: var(--ink);
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+
+      .lang-toggle {
+        display: inline-flex;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        padding: 2px;
+        background: var(--card);
+      }
+
+      .lang-btn {
+        border: 0;
+        background: transparent;
+        color: var(--muted);
+        font-size: 12px;
+        font-weight: 700;
+        padding: 5px 10px;
+        border-radius: 999px;
+        cursor: pointer;
+      }
+
+      .lang-btn.active {
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        padding: 11px 20px;
+        border-radius: 999px;
+        font-size: 14.5px;
+        font-weight: 700;
+        text-decoration: none;
+        border: 1px solid transparent;
+        cursor: pointer;
+        transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+        white-space: nowrap;
+      }
+
+      .btn:active {
+        transform: translateY(1px);
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        color: var(--accent-text);
+      }
+
+      .btn-primary:hover {
+        background: var(--accent-hover);
+      }
+
+      .btn-secondary {
+        background: var(--card);
+        color: var(--ink);
+        border-color: var(--border);
+      }
+
+      .btn-secondary:hover {
+        border-color: var(--accent);
+      }
+
+      .btn-sm {
+        padding: 8px 15px;
+        font-size: 13.5px;
+      }
+
+      /* Hero */
+      .hero {
+        padding: 56px 0 48px;
+      }
+
+      .hero-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.85fr);
+        gap: 44px;
+        align-items: center;
+      }
+
+      .eyebrow {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 12px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12.5px;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        margin-bottom: 18px;
+      }
+
+      .hero h1 {
+        margin: 0 0 16px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(32px, 4.6vw, 50px);
+        line-height: 1.14;
+        letter-spacing: -0.025em;
+      }
+
+      .hero-lead {
+        margin: 0 0 26px;
+        font-size: clamp(16px, 1.8vw, 18.5px);
+        color: var(--muted);
+        max-width: 560px;
+      }
+
+      .hero-cta-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 12px;
+        margin-bottom: 24px;
+      }
+
+      .trust-pills {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      .trust-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 999px;
+        border: 1px solid var(--border);
+        background: var(--card);
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--muted);
+      }
+
+      .trust-dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--accent);
+      }
+
+      /* Crafted Book Paper Mockup */
+      .hero-mockup {
+        position: relative;
+        background: var(--paper);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        padding: 22px 22px 20px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+
+      .mockup-topbar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding-bottom: 12px;
+        margin-bottom: 16px;
+        border-bottom: 1px solid var(--border);
+        font-size: 12px;
+        color: var(--muted);
+      }
+
+      .mockup-theme-dots {
+        display: inline-flex;
+        gap: 6px;
+      }
+
+      .mockup-dot {
+        width: 11px;
+        height: 11px;
+        border-radius: 50%;
+        border: 1px solid rgba(0, 0, 0, 0.16);
+      }
+
+      .mockup-chapter {
+        margin: 0 0 8px;
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--accent);
+      }
+
+      .mockup-title {
+        margin: 0 0 12px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 20px;
+        line-height: 1.25;
+      }
+
+      .mockup-text {
+        margin: 0 0 14px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 14.5px;
+        line-height: 1.72;
+        color: var(--ink);
+      }
+
+      .mockup-text mark {
+        background: var(--hl);
+        color: inherit;
+        padding: 1px 3px;
+        border-radius: 4px;
+      }
+
+      .mockup-dict {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 12px 14px;
+        margin-bottom: 14px;
+        font-size: 12.5px;
+      }
+
+      .mockup-dict strong {
+        color: var(--accent);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 13.5px;
+      }
+
+      .mockup-dict p {
+        margin: 4px 0 0;
+        color: var(--muted);
+      }
+
+      .mockup-audio-bar {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 9px 12px;
+        border-radius: 999px;
+        background: var(--ink);
+        color: var(--card);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .mockup-audio-left {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .mockup-play {
+        width: 24px;
+        height: 24px;
+        border-radius: 50%;
+        background: var(--accent);
+        color: var(--accent-text);
+        display: grid;
+        place-items: center;
+        font-size: 10px;
+      }
+
+      /* Sections */
+      .section {
+        padding: 56px 0;
+      }
+
+      .section-soft {
+        background: var(--bg-soft);
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+      }
+
+      .section-head {
+        text-align: center;
+        max-width: 660px;
+        margin: 0 auto 38px;
+      }
+
+      .section-head h2 {
+        margin: 0 0 10px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(26px, 3.2vw, 36px);
+        line-height: 1.2;
+        letter-spacing: -0.02em;
+      }
+
+      .section-head p {
+        margin: 0;
+        font-size: 16px;
+        color: var(--muted);
+      }
+
+      /* Features */
+      .features-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 18px;
+      }
+
+      .feature-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 24px 22px;
+      }
+
+      .feature-icon {
+        width: 42px;
+        height: 42px;
+        border-radius: 12px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        display: grid;
+        place-items: center;
+        margin-bottom: 14px;
+      }
+
+      .feature-icon svg {
+        width: 22px;
+        height: 22px;
+      }
+
+      .feature-card h3 {
+        margin: 0 0 8px;
+        font-size: 17px;
+        letter-spacing: -0.01em;
+      }
+
+      .feature-card p {
+        margin: 0;
+        font-size: 14.2px;
+        color: var(--muted);
+      }
+
+      /* Pricing */
+      .pricing-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 20px;
+        max-width: 860px;
+        margin: 0 auto;
+      }
+
+      .price-card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 22px;
+        padding: 28px 26px;
+        display: flex;
+        flex-direction: column;
+      }
+
+      .price-card.is-pro {
+        border: 2px solid var(--accent);
+        box-shadow: var(--shadow);
+      }
+
+      .price-badge {
+        align-self: flex-start;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 12px;
+        font-weight: 700;
+        margin-bottom: 12px;
+      }
+
+      .price-card h3 {
+        margin: 0 0 6px;
+        font-size: 22px;
+      }
+
+      .price-value {
+        margin: 8px 0 4px;
+        font-size: 28px;
+        font-weight: 800;
+        letter-spacing: -0.02em;
+      }
+
+      .price-note {
+        margin: 0 0 18px;
+        font-size: 13.5px;
+        color: var(--muted);
+      }
+
+      .price-list {
+        list-style: none;
+        padding: 0;
+        margin: 0 0 24px;
+        display: grid;
+        gap: 10px;
+        flex: 1;
+      }
+
+      .price-list li {
+        display: flex;
+        align-items: flex-start;
+        gap: 9px;
+        font-size: 14.3px;
+      }
+
+      .check {
+        color: var(--accent);
+        font-weight: 800;
+        flex-shrink: 0;
+      }
+
+      /* FAQ */
+      .faq-list {
+        max-width: 780px;
+        margin: 0 auto;
+        display: grid;
+        gap: 12px;
+      }
+
+      .faq-item {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 16px 20px;
+      }
+
+      .faq-item summary {
+        font-weight: 700;
+        font-size: 15.5px;
+        cursor: pointer;
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+
+      .faq-item summary::-webkit-details-marker {
+        display: none;
+      }
+
+      .faq-item summary::after {
+        content: "+";
+        font-size: 20px;
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .faq-item[open] summary::after {
+        content: "−";
+      }
+
+      .faq-item p {
+        margin: 12px 0 0;
+        font-size: 14.5px;
+        color: var(--muted);
+      }
+
+      /* Footer */
+      .site-footer {
+        border-top: 1px solid var(--border);
+        padding: 34px 0 42px;
+        color: var(--muted);
+        font-size: 13.5px;
+      }
+
+      .footer-inner {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .footer-links {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+      }
+
+      .footer-links a {
+        text-decoration: none;
+        font-weight: 500;
+      }
+
+      .footer-links a:hover {
+        color: var(--accent);
+        text-decoration: underline;
+      }
+
+      @media (max-width: 900px) {
+        .hero-grid {
+          grid-template-columns: 1fr;
+          gap: 32px;
+        }
+        .features-grid {
+          grid-template-columns: repeat(2, minmax(0, 1fr));
+        }
+        .nav-links {
+          display: none;
+        }
+      }
+
+      @media (max-width: 640px) {
+        .hero {
+          padding: 36px 0 32px;
+        }
+        .section {
+          padding: 40px 0;
+        }
+        .features-grid,
+        .pricing-grid {
+          grid-template-columns: 1fr;
+        }
+        .header-inner {
+          min-height: 58px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="./sobre">
+          <span class="brand-mark" aria-hidden="true">F</span>
+          <span>Folio Paper</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Navegação principal">
+          <a href="#recursos" data-pt="Recursos" data-en="Features">Recursos</a>
+          <a href="#planos" data-pt="Planos" data-en="Pricing">Planos</a>
+          <a href="#faq" data-pt="FAQ" data-en="FAQ">FAQ</a>
+          <a href="./privacy" data-pt="Privacidade" data-en="Privacy">Privacidade</a>
+          <a href="./terms" data-pt="Termos" data-en="Terms">Termos</a>
+        </nav>
+
+        <div class="header-actions">
+          <div class="lang-toggle" role="group" aria-label="Idioma / Language">
+            <button type="button" class="lang-btn active" data-set-lang="pt">PT</button>
+            <button type="button" class="lang-btn" data-set-lang="en">EN</button>
+          </div>
+          <a class="btn btn-primary btn-sm" href="./" data-pt="Abrir Folio" data-en="Open Folio">Abrir Folio</a>
+        </div>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="container hero-grid">
+          <div>
+            <span class="eyebrow" data-pt="Feito para leitura longa e confortável" data-en="Built for calm, long-form reading">Feito para leitura longa e confortável</span>
+            <h1
+              data-pt="Leia PDFs e livros como papel de verdade — offline, com voz neural e IA no seu aparelho"
+              data-en="Read PDFs and books like real paper — offline, with neural voice and on-device AI"
+            >
+              Leia PDFs e livros como papel de verdade — offline, com voz neural e IA no seu aparelho
+            </h1>
+            <p
+              class="hero-lead"
+              data-pt="Transforme PDF, EPUB, Word, Excel e XML/NF-e em uma experiência de livro impresso. Sem anúncios, sem rastreamento e sem mensalidade obrigatória."
+              data-en="Turn PDF, EPUB, Word, Excel, and XML files into a crisp printed-book experience. Zero ads, zero tracking, and no recurring subscription."
+            >
+              Transforme PDF, EPUB, Word, Excel e XML/NF-e em uma experiência de livro impresso. Sem anúncios, sem rastreamento e sem mensalidade obrigatória.
+            </p>
+            <div class="hero-cta-row">
+              <a class="btn btn-primary" href="./" data-pt="Abrir agora grátis" data-en="Open free now">Abrir agora grátis</a>
+              <a class="btn btn-secondary" href="#planos" data-pt="Ver planos / Google Play" data-en="View pricing / Google Play">Ver planos / Google Play</a>
+            </div>
+            <div class="trust-pills">
+              <span class="trust-pill"><span class="trust-dot"></span><span data-pt="100% Offline" data-en="100% Offline">100% Offline</span></span>
+              <span class="trust-pill"><span class="trust-dot"></span><span data-pt="Sem Mensalidade" data-en="No Subscription">Sem Mensalidade</span></span>
+              <span class="trust-pill"><span class="trust-dot"></span><span data-pt="Privacidade Local" data-en="Local-First Privacy">Privacidade Local</span></span>
+              <span class="trust-pill"><span class="trust-dot"></span><span data-pt="Google Drive Opcional" data-en="Optional Google Drive">Google Drive Opcional</span></span>
+            </div>
+          </div>
+
+          <aside class="hero-mockup" aria-label="Prévia visual do Folio Paper">
+            <div class="mockup-topbar">
+              <span>Cap. 03 · Papel Pólen</span>
+              <div class="mockup-theme-dots" aria-hidden="true">
+                <span class="mockup-dot" style="background:#e7dec9"></span>
+                <span class="mockup-dot" style="background:#dce5da"></span>
+                <span class="mockup-dot" style="background:#d8c3a5"></span>
+                <span class="mockup-dot" style="background:#121b28"></span>
+              </div>
+            </div>
+            <p class="mockup-chapter" data-pt="Modo texto fluido · Literata 21" data-en="Reflow book mode · Literata 21">Modo texto fluido · Literata 21</p>
+            <h2 class="mockup-title" data-pt="O silêncio da folha bem composta" data-en="The quiet clarity of warm paper">O silêncio da folha bem composta</h2>
+            <p class="mockup-text">
+              <span data-pt="Quem passa horas lendo sabe que o papel branco puro cansa a vista. Tons quentes e tipografia " data-en="Anyone who reads for hours knows harsh pure-white screens tire the eyes. Warm tones and ">Quem passa horas lendo sabe que o papel branco puro cansa a vista. Tons quentes e tipografia </span>
+              <mark data-pt="cuidadosamente ajustada" data-en="carefully tuned typography">cuidadosamente ajustada</mark>
+              <span data-pt=" criam foco natural por muito mais tempo." data-en=" keep your focus calm and effortless."> criam foco natural por muito mais tempo.</span>
+            </p>
+            <div class="mockup-dict">
+              <strong data-pt="Dicionário Multilíngue · sereno (adj.)" data-en="Multilingual Dictionary · serene (adj.)">Dicionário Multilíngue · sereno (adj.)</strong>
+              <p data-pt="Calmo, tranquilo, livre de ruído visual. Cache offline automático." data-en="Calm, peaceful, free of visual clutter. Automatic offline cache.">Calmo, tranquilo, livre de ruído visual. Cache offline automático.</p>
+            </div>
+            <div class="mockup-audio-bar">
+              <div class="mockup-audio-left">
+                <span class="mockup-play" aria-hidden="true">▶</span>
+                <span data-pt="Voz Neural Offline · PT-BR" data-en="Offline Neural Voice · EN">Voz Neural Offline · PT-BR</span>
+              </div>
+              <span>1.25x</span>
+            </div>
+          </aside>
+        </div>
+      </section>
+
+      <section class="section section-soft" id="recursos">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-pt="Tudo o que um leitor sério precisa" data-en="Everything a serious reader needs">Tudo o que um leitor sério precisa</h2>
+            <p
+              data-pt="Construído para substituir leitores pesados e cheios de anúncios por um app rápido, bonito e privado."
+              data-en="Built to replace bloated, ad-filled readers with a fast, calm, privacy-first app."
+            >
+              Construído para substituir leitores pesados e cheios de anúncios por um app rápido, bonito e privado.
+            </p>
+          </div>
+
+          <div class="features-grid">
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H12v18H6.5A2.5 2.5 0 0 1 4 18.5v-13Zm16 0A2.5 2.5 0 0 0 17.5 3H12v18h5.5a2.5 2.5 0 0 0 2.5-2.5v-13Z" />
+                </svg>
+              </div>
+              <h3 data-pt="Papel de livro real" data-en="Real book-paper comfort">Papel de livro real</h3>
+              <p
+                data-pt="10 temas (Pólen, E-Ink, Sépia, Marfim, Verde Sálvia, Kraft, Original, Noturno, Azul Noite e OLED Preto), 8 fontes embutidas, modo texto fluido e conforto fino."
+                data-en="10 paper themes (Pollen, E-Ink, Sepia, Ivory, Sage Green, Kraft, Original, Night, Night Blue, and OLED Black), 8 built-in fonts, reflow mode, and fine comfort presets."
+              >
+                10 temas (Pólen, E-Ink, Sépia, Marfim, Verde Sálvia, Kraft, Original, Noturno, Azul Noite e OLED Preto), 8 fontes embutidas, modo texto fluido e conforto fino.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M4 10v4h4l5 4V6L8 10H4Zm12.5-1.5a5 5 0 0 1 0 7m2.8-9.5a8.5 8.5 0 0 1 0 12" />
+                </svg>
+              </div>
+              <h3 data-pt="Narração Neural Offline + Gemini" data-en="Offline Neural Voice + Gemini">Narração Neural Offline + Gemini</h3>
+              <p
+                data-pt="10 vozes neurais Piper em 6 idiomas rodando 100% offline no aparelho, além de voz neural do Google Gemini, modo bilíngue e timer de dormir."
+                data-en="10 Piper neural voices across 6 languages running 100% offline on-device, plus Google Gemini neural TTS, bilingual audio mode, and sleep timer."
+              >
+                10 vozes neurais Piper em 6 idiomas rodando 100% offline no aparelho, além de voz neural do Google Gemini, modo bilíngue e timer de dormir.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                  <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Zm6.5 11l.9 2.4 2.4.9-2.4.9-.9 2.4-.9-2.4-2.4-.9 2.4-.9.9-2.4Z" />
+                </svg>
+              </div>
+              <h3 data-pt="Assistente de Estudo IA + Microfone" data-en="AI Study Assistant + Mic">Assistente de Estudo IA + Microfone</h3>
+              <p
+                data-pt="Converse com o livro usando sua chave gratuita do Google Gemini direto do aparelho. Explica, simplifica, resume e relembra onde você parou."
+                data-en="Talk to your books directly from your device using your own free Google Gemini key. Explain, simplify, summarize, and recap where you left off."
+              >
+                Converse com o livro usando sua chave gratuita do Google Gemini direto do aparelho. Explica, simplifica, resume e relembra onde você parou.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="m14.8 4.6 4.6 4.6-8.9 8.9-4.7 1.1 1.1-4.7 7.9-9.9ZM4 20.5h16" />
+                </svg>
+              </div>
+              <h3 data-pt="Marca-texto, Dicionário e Estatísticas" data-en="Highlights, Dictionary & Stats">Marca-texto, Dicionário e Estatísticas</h3>
+              <p
+                data-pt="Grifos em 4 cores com notas sincronizadas, dicionário multilíngue em 6 idiomas com cache offline e painel de ritmo e livros lidos."
+                data-en="4-color highlights with synced notes, 6-language dictionary with offline cache, and reading statistics tracking progress and pace."
+              >
+                Grifos em 4 cores com notas sincronizadas, dicionário multilíngue em 6 idiomas com cache offline e painel de ritmo e livros lidos.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8l-5-5Zm0 0v5h5M8 13h8M8 17h5" />
+                </svg>
+              </div>
+              <h3 data-pt="Todos os seus documentos" data-en="All your document formats">Todos os seus documentos</h3>
+              <p
+                data-pt="Abra PDF, EPUB, Word (.docx), Excel (.xlsx, .xls, .csv) e XML/NF-e. Assine e preencha PDFs, recorte páginas e exporte com Salvar como."
+                data-en="Open PDF, EPUB, Word (.docx), Excel (.xlsx, .xls, .csv), and XML files. Sign and fill PDFs, crop pages, and export with Save as."
+              >
+                Abra PDF, EPUB, Word (.docx), Excel (.xlsx, .xls, .csv) e XML/NF-e. Assine e preencha PDFs, recorte páginas e exporte com Salvar como.
+              </p>
+            </article>
+
+            <article class="feature-card">
+              <div class="feature-icon" aria-hidden="true">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round">
+                  <path d="M7.5 18.5h9.8a4.2 4.2 0 0 0 .7-8.35A5.5 5.5 0 0 0 7.4 8.5 4.5 4.5 0 0 0 7.5 18.5Z" />
+                </svg>
+              </div>
+              <h3 data-pt="Sincronização privada no Drive" data-en="Private Google Drive sync">Sincronização privada no Drive</h3>
+              <p
+                data-pt="Conecte opcionalmente ao seu próprio Google Drive (escopo restrito drive.file). Seus livros e pastas nunca ficam em servidores de terceiros."
+                data-en="Optionally connect your own Google Drive (restricted drive.file scope). Your books and folders never sit on third-party servers."
+              >
+                Conecte opcionalmente ao seu próprio Google Drive (escopo restrito drive.file). Seus livros e pastas nunca ficam em servidores de terceiros.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section" id="planos">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-pt="Simples e honesto: sem mensalidade" data-en="Simple & honest: no subscription">Simples e honesto: sem mensalidade</h2>
+            <p
+              data-pt="Use grátis para sempre para ler e grifar, ou desbloqueie tudo com um único pagamento vitalício no Google Play."
+              data-en="Use it free forever to read and highlight, or unlock everything with a single lifetime purchase on Google Play."
+            >
+              Use grátis para sempre para ler e grifar, ou desbloqueie tudo com um único pagamento vitalício no Google Play.
+            </p>
+          </div>
+
+          <div class="pricing-grid">
+            <article class="price-card">
+              <span class="price-badge" data-pt="Sempre grátis" data-en="Free forever">Sempre grátis</span>
+              <h3 data-pt="Modo Grátis" data-en="Free Mode">Modo Grátis</h3>
+              <div class="price-value" data-pt="R$ 0" data-en="$0">R$ 0</div>
+              <p class="price-note" data-pt="Sem cartão, sem anúncio, sem prazo." data-en="No card, no ads, no time limit.">Sem cartão, sem anúncio, sem prazo.</p>
+              <ul class="price-list">
+                <li><span class="check">✓</span><span data-pt="Leitura ilimitada offline (PDF, EPUB, Word, Excel, XML/NF-e)" data-en="Unlimited offline reading (PDF, EPUB, Word, Excel, XML)">Leitura ilimitada offline (PDF, EPUB, Word, Excel, XML/NF-e)</span></li>
+                <li><span class="check">✓</span><span data-pt="10 temas de papel de livro e 8 fontes embutidas" data-en="10 book-paper themes and 8 built-in fonts">10 temas de papel de livro e 8 fontes embutidas</span></li>
+                <li><span class="check">✓</span><span data-pt="Marca-texto em 4 cores, notas, marcadores e pastas" data-en="4-color highlighter, notes, bookmarks, and folders">Marca-texto em 4 cores, notas, marcadores e pastas</span></li>
+                <li><span class="check">✓</span><span data-pt="Dicionário multilíngue e painel de estatísticas" data-en="Multilingual dictionary and reading statistics">Dicionário multilíngue e painel de estatísticas</span></li>
+              </ul>
+              <a class="btn btn-secondary" href="./" data-pt="Começar grátis" data-en="Start free">Começar grátis</a>
+            </article>
+
+            <article class="price-card is-pro">
+              <span class="price-badge" data-pt="Pagamento único · Vitalício" data-en="One-time · Lifetime">Pagamento único · Vitalício</span>
+              <h3>Folio Pro</h3>
+              <div class="price-value" data-pt="R$ 19,90" data-en="$9.90">R$ 19,90</div>
+              <p
+                class="price-note"
+                data-pt="R$ 19,90 no Brasil · US$ 9,90 internacional — pagamento único via Google Play (a loja exibe moeda e impostos locais)."
+                data-en="$9.90 international · R$ 19,90 in Brazil — one-time purchase via Google Play (store displays local currency and taxes)."
+              >
+                R$ 19,90 no Brasil · US$ 9,90 internacional — pagamento único via Google Play (a loja exibe moeda e impostos locais).
+              </p>
+              <ul class="price-list">
+                <li><span class="check">✓</span><span data-pt="Tudo do Modo Grátis incluído" data-en="Everything in Free Mode included">Tudo do Modo Grátis incluído</span></li>
+                <li><span class="check">✓</span><span data-pt="10 vozes neurais offline ilimitadas (6 idiomas) no aparelho" data-en="10 unlimited offline neural voices (6 languages) on-device">10 vozes neurais offline ilimitadas (6 idiomas) no aparelho</span></li>
+                <li><span class="check">✓</span><span data-pt="Voz neural do Google Gemini + modo bilíngue" data-en="Google Gemini neural voice + bilingual audio mode">Voz neural do Google Gemini + modo bilíngue</span></li>
+                <li><span class="check">✓</span><span data-pt="Assistente de Estudo IA (Google Gemini) + microfone" data-en="AI Study Assistant (Google Gemini) + microphone">Assistente de Estudo IA (Google Gemini) + microfone</span></li>
+                <li><span class="check">✓</span><span data-pt="Compartilhamento direto de livros pelo seu Google Drive" data-en="Direct book sharing via your own Google Drive">Compartilhamento direto de livros pelo seu Google Drive</span></li>
+              </ul>
+              <a class="btn btn-primary" href="./" data-pt="Abrir Folio Paper" data-en="Open Folio Paper">Abrir Folio Paper</a>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <section class="section section-soft" id="faq">
+        <div class="container">
+          <div class="section-head">
+            <h2 data-pt="Perguntas frequentes" data-en="Frequently asked questions">Perguntas frequentes</h2>
+            <p data-pt="Tudo transparente antes de você instalar." data-en="Clear answers before you install.">Tudo transparente antes de você instalar.</p>
+          </div>
+
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary data-pt="Existe mensalidade no Folio Pro?" data-en="Is Folio Pro a monthly subscription?">Existe mensalidade no Folio Pro?</summary>
+              <p
+                data-pt="Não. O Folio Pro é um pagamento único via Google Play (R$ 19,90 no Brasil / US$ 9,90 internacional), sem cobranças recorrentes. Você recebe acesso vitalício enquanto o aplicativo for mantido, incluindo futuras atualizações."
+                data-en="No. Folio Pro is a single one-time payment via Google Play ($9.90 international / R$ 19,90 in Brazil), with zero recurring charges. You keep lifetime access and updates for as long as the app is maintained."
+              >
+                Não. O Folio Pro é um pagamento único via Google Play (R$ 19,90 no Brasil / US$ 9,90 internacional), sem cobranças recorrentes. Você recebe acesso vitalício enquanto o aplicativo for mantido, incluindo futuras atualizações.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary data-pt="Meus livros vão para algum servidor?" data-en="Are my books uploaded to your servers?">Meus livros vão para algum servidor?</summary>
+              <p
+                data-pt="Não. O Folio não mantém banco de dados com a sua biblioteca. Tudo fica salvo localmente no seu aparelho (IndexedDB). A sincronização é opcional e usa exclusivamente a pasta privada Folio/ do seu próprio Google Drive."
+                data-en="No. Folio does not store your library on any server. Everything lives locally on your device (IndexedDB). Sync is optional and uses only the private Folio/ folder inside your own Google Drive."
+              >
+                Não. O Folio não mantém banco de dados com a sua biblioteca. Tudo fica salvo localmente no seu aparelho (IndexedDB). A sincronização é opcional e usa exclusivamente a pasta privada Folio/ do seu próprio Google Drive.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary data-pt="Como funciona a chave gratuita do Google Gemini?" data-en="How does the free Google Gemini API key work?">Como funciona a chave gratuita do Google Gemini?</summary>
+              <p
+                data-pt="Para usar o Assistente IA ou a voz neural do Gemini, você cria uma chave gratuita no Google AI Studio (aistudio.google.com/apikey) e cola nas configurações do app. Ela fica salva só no seu aparelho e conversa direto com o Google."
+                data-en="To use the AI Study Assistant or Gemini neural voice, create a free key in Google AI Studio (aistudio.google.com/apikey) and paste it inside the app. It stays strictly on your device and talks directly to Google."
+              >
+                Para usar o Assistente IA ou a voz neural do Gemini, você cria uma chave gratuita no Google AI Studio (aistudio.google.com/apikey) e cola nas configurações do app. Ela fica salva só no seu aparelho e conversa direto com o Google.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary data-pt="Funciona 100% offline?" data-en="Does it work 100% offline?">Funciona 100% offline?</summary>
+              <p
+                data-pt="Sim! Leitura de PDF/EPUB/Word/Excel/XML, temas, fontes, marca-textos, estatísticas, cache do dicionário e as 10 vozes neurais Piper baixadas no aparelho funcionam totalmente sem internet."
+                data-en="Yes! Reading PDF/EPUB/Word/Excel/XML, themes, fonts, highlights, stats, cached dictionary entries, and the 10 downloaded Piper neural voices all work completely offline."
+              >
+                Sim! Leitura de PDF/EPUB/Word/Excel/XML, temas, fontes, marca-textos, estatísticas, cache do dicionário e as 10 vozes neurais Piper baixadas no aparelho funcionam totalmente sem internet.
+              </p>
+            </details>
+
+            <details class="faq-item">
+              <summary data-pt="Posso usar no celular e no computador?" data-en="Can I use it on both phone and computer?">Posso usar no celular e no computador?</summary>
+              <p
+                data-pt="Sim. No Android você pode instalar pela web (PWA) ou pela Google Play quando publicado; no iPhone, iPad e computador basta abrir foliopaper.app e instalar como app. Com o Google Drive conectado, sua biblioteca acompanha você."
+                data-en="Yes. On Android you can install it as a PWA or from Google Play once published; on iPhone, iPad, and desktop simply open foliopaper.app and install it as an app. With Google Drive connected, your library stays in sync."
+              >
+                Sim. No Android você pode instalar pela web (PWA) ou pela Google Play quando publicado; no iPhone, iPad e computador basta abrir foliopaper.app e instalar como app. Com o Google Drive conectado, sua biblioteca acompanha você.
+              </p>
+            </details>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div>
+          <strong data-pt="Feito por Ricardo Soares" data-en="Made by Ricardo Soares">Feito por Ricardo Soares</strong>
+          <span> · © 2026 Folio Paper</span>
+        </div>
+        <div class="footer-links">
+          <a href="./" data-pt="Abrir App" data-en="Open App">Abrir App</a>
+          <a href="./privacy" data-pt="Política de Privacidade" data-en="Privacy Policy">Política de Privacidade</a>
+          <a href="./terms" data-pt="Termos de Uso" data-en="Terms of Use">Termos de Uso</a>
+          <a href="https://github.com/ricardosoli777/folio/issues" target="_blank" rel="noopener noreferrer" data-pt="Suporte / GitHub" data-en="Support / GitHub">Suporte / GitHub</a>
+        </div>
+      </div>
+    </footer>
+
+    <script>
+      (function () {
+        var btns = document.querySelectorAll('[data-set-lang]');
+        var nodes = document.querySelectorAll('[data-pt][data-en]');
+        function applyLang(lang) {
+          var isEn = lang === 'en';
+          document.documentElement.lang = isEn ? 'en' : 'pt-BR';
+          nodes.forEach(function (el) {
+            el.textContent = isEn ? el.getAttribute('data-en') : el.getAttribute('data-pt');
+          });
+          btns.forEach(function (b) {
+            b.classList.toggle('active', b.getAttribute('data-set-lang') === lang);
+          });
+          try {
+            localStorage.setItem('folio.landing.lang', lang);
+          } catch (e) {}
+        }
+        btns.forEach(function (btn) {
+          btn.addEventListener('click', function () {
+            applyLang(btn.getAttribute('data-set-lang'));
+          });
+        });
+        try {
+          var saved = localStorage.getItem('folio.landing.lang');
+          if (saved === 'en') applyLang('en');
+        } catch (e) {}
+      })();
+    </script>
+  </body>
+</html>

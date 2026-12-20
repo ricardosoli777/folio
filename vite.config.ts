@@ -112,6 +112,23 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
+    const staticMatch = url.pathname.match(/^\/(sobre|privacy|terms)(?:\.html)?\/?$/);
+    if (staticMatch) {
+      const fallbackPath = './' + staticMatch[1] + '.html';
+      event.respondWith(
+        fetch(request)
+          .then((res) => {
+            if (res && res.ok) {
+              const clone = res.clone();
+              caches.open(CACHE_NAME).then((cache) => cache.put(request, clone));
+            }
+            return res;
+          })
+          .catch(() => caches.match(request).then((c) => c || caches.match(fallbackPath)))
+      );
+      return;
+    }
+
     event.respondWith(
       caches.open(CACHE_NAME).then((cache) =>
         cache
