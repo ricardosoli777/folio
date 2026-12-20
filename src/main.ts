@@ -3272,13 +3272,8 @@ class FolioApp {
 
     appendGroup(t('ttsGroupEdge'), EDGE_NEURAL_VOICES);
     appendGroup(t('ttsGroupGemini'), GEMINI_NEURAL_VOICES);
-    const storedKokoro = storedLocal.filter((v) => v.engine === 'kokoro');
-    const storedPiper = storedLocal.filter((v) => v.engine !== 'kokoro');
-    if (storedKokoro.length > 0) {
-      appendGroup(t('ttsGroupKokoro'), storedKokoro);
-    }
-    if (storedPiper.length > 0) {
-      appendGroup(t('ttsGroupLocalNeural'), storedPiper);
+    if (storedLocal.length > 0) {
+      appendGroup(t('ttsGroupLocalNeural'), storedLocal);
     }
   }
 
@@ -3324,19 +3319,8 @@ class FolioApp {
     this.localVoicesList.innerHTML = '';
 
     const effective = this.tts.getEffectiveVoiceURI(getLocale());
-    let lastSection: 'kokoro' | 'piper' | null = null;
 
     for (const voice of LOCAL_NEURAL_VOICES) {
-      const section: 'kokoro' | 'piper' = voice.engine === 'kokoro' ? 'kokoro' : 'piper';
-      if (section !== lastSection) {
-        const heading = document.createElement('div');
-        heading.className = 'local-voice-group-title';
-        heading.textContent =
-          section === 'kokoro' ? t('ttsLocalSectionKokoro') : t('ttsLocalSectionPiper');
-        this.localVoicesList.appendChild(heading);
-        lastSection = section;
-      }
-
       const row = document.createElement('div');
       row.className = 'local-voice-row';
 

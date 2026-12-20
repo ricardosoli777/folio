@@ -8,15 +8,12 @@ import {
   geminiSpeech,
   wrapPcm16AsWav
 } from '../geminiApi';
-import * as localNeuralTts from '../localNeuralTts';
 import {
   BROKEN_LOCAL_VOICE_IDS,
   encodeFloat32PcmToWavBlob,
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
-  mapIpaToVocabIds,
-  synthesizeLocalNeuralWav,
-  validateWaveformSamples
+  synthesizeLocalNeuralWav
 } from '../localNeuralTts';
 import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
 import { VoiceInputController } from '../voiceInput';
@@ -123,13 +120,11 @@ describe('VoiceInputController autoStopSilenceMs', () => {
   });
 });
 
-describe('localNeuralTts Kokoro HD and Piper PT-BR voices', () => {
-  it('includes Kokoro Dora/Alex/Santa and Piper Faber/Cadu/Jeff while excluding pt_BR-edresson-low', () => {
+describe('localNeuralTts Piper PT-BR voices (Kokoro removed)', () => {
+  it('excludes Kokoro and pt_BR-edresson-low while keeping Piper Faber, Cadu, and Jeff', () => {
     const ids = LOCAL_NEURAL_VOICES.map((v) => v.id);
+    expect(ids.some((id) => id.startsWith('kokoro:'))).toBe(false);
     expect(ids).not.toContain('pt_BR-edresson-low');
-    expect(ids).toContain('kokoro:pf_dora');
-    expect(ids).toContain('kokoro:pm_alex');
-    expect(ids).toContain('kokoro:pm_santa');
     expect(ids).toContain('pt_BR-faber-medium');
     expect(ids).toContain('pt_BR-cadu-medium');
     expect(ids).toContain('pt_BR-jeff-medium');
@@ -152,21 +147,17 @@ describe('localNeuralTts Kokoro HD and Piper PT-BR voices', () => {
     }
   });
 
-  it('maps IPA to Kokoro vocab IDs wrapped in [0, ..., 0] and clamped to maxTokens', () => {
-    const vocab = { a: 43, b: 44, ' ': 16 };
-    const ids = mapIpaToVocabIds('a?b a b', vocab, 6);
-    expect(ids).toEqual([0, 43, 44, 16, 43, 0]);
-    expect(ids.length).toBeLessThanOrEqual(6);
-  });
-
   it('maps NFD-normalized PT-BR IPA to Piper IDs with BOS, pad, and EOS', () => {
     const idMap = { '^': [1], _: [0], $: [2], a: [14], '̃': [99], o: [27] };
     const ids = mapIpaToPiperIds('ã?o', idMap);
     expect(ids).toEqual([1, 0, 14, 0, 99, 0, 27, 0, 2]);
   });
 
-  it('rejects synthesizing pt_BR-edresson-low with a clear error', async () => {
+  it('rejects synthesizing removed Kokoro and edresson voices with a clear error', async () => {
     await expect(synthesizeLocalNeuralWav('pt_BR-edresson-low', 'Olá mundo')).rejects.toThrow(
+      'UNSUPPORTED_LOCAL_VOICE'
+    );
+    await expect(synthesizeLocalNeuralWav('kokoro:pf_dora', 'Olá mundo')).rejects.toThrow(
       'UNSUPPORTED_LOCAL_VOICE'
     );
   });
@@ -458,56 +449,22 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(notices[0].detail).toBe('HTTP 502 upstream');
   });
 
-  it('validates Kokoro waveform samples and rejects NaN, silence, or exploded amplitudes', () => {
-    const good = new Float32Array(64).fill(0.25);
-    expect(validateWaveformSamples(good)).toBe(true);
-
-    const tooShort = new Float32Array(10).fill(0.25);
-    expect(validateWaveformSamples(tooShort)).toBe(false);
-
-    const withNaN = new Float32Array(64).fill(0.25);
-    withNaN[12] = Number.NaN;
-    expect(validateWaveformSamples(withNaN)).toBe(false);
-
-    const silent = new Float32Array(64).fill(0);
-    expect(validateWaveformSamples(silent)).toBe(false);
-
-    const exploded = new Float32Array(64).fill(0.25);
-    exploded[3] = 818822784;
-    expect(validateWaveformSamples(exploded)).toBe(false);
-  });
-
-  it('splits Kokoro text into <= 135 char chunks (first <= 100) and eagerly prefetches 2 chunks ahead', async () => {
+  it('migrates saved local:kokoro: voice to edge:pt-BR-FranciscaNeural', () => {
     setupDomMocks();
-    const calls: string[] = [];
-    vi.spyOn(localNeuralTts, 'synthesizeLocalNeuralWav').mockImplementation(
-      async (_voiceId, text) => {
-        calls.push(text);
-        return new Blob([new Uint8Array(128)], { type: 'audio/wav' });
-      }
+    localStorage.setItem(
+      'folio.tts.v1',
+      JSON.stringify({
+        rate: 1.0,
+        voiceURI: 'local:kokoro:pf_dora',
+        geminiEnabled: false,
+        lastGeminiVoiceURI: 'gemini:Sulafat',
+        bilingualMode: 'off'
+      })
     );
-
-    const longText = [
-      'A leitura silenciosa abre portas para mundos novos e acalma a mente após um dia longo.',
-      'Com o Folio Paper você acompanha cada página com conforto visual de papel real em qualquer dispositivo.',
-      'A narração com Kokoro roda em paralelo fora da tela para fluir continuamente sem pausas ou engasgos.',
-      'Enquanto um parágrafo toca nos fones, os dois próximos trechos já ficam prontos na fila de reprodução.'
-    ].join(' ');
-
     const controller = new TtsReaderController({
       onStateChange: () => undefined,
       onHighlight: () => undefined
     });
-    controller.setVoice('local:kokoro:pf_dora');
-
-    await controller.speakStandaloneText(longText);
-    await new Promise((resolve) => setTimeout(resolve, 40));
-
-    // Chunk 0 + eagerly prefetched chunks 1 and 2 = >= 3 calls
-    expect(calls.length).toBeGreaterThanOrEqual(3);
-    expect(calls[0].length).toBeLessThanOrEqual(100);
-    for (const chunk of calls) {
-      expect(chunk.length).toBeLessThanOrEqual(135);
-    }
+    expect(controller.getEffectiveVoiceURI('pt-BR')).toBe('edge:pt-BR-FranciscaNeural');
   });
 });

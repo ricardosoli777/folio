@@ -1,6 +1,6 @@
 import type { VoiceId } from '@diffusionstudio/vits-web';
 
-export type LocalNeuralEngine = 'kokoro' | 'piper-custom' | 'piper-vits';
+export type LocalNeuralEngine = 'piper-custom' | 'piper-vits';
 
 export interface LocalNeuralVoiceInfo {
   id: string;
@@ -16,12 +16,6 @@ export interface LocalNeuralVoiceInfo {
 
 export const BROKEN_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set(['pt_BR-edresson-low']);
 
-const KOKORO_HF_BASE = 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main';
-const KOKORO_MODEL_Q8_FILE = 'model_quantized.onnx';
-const KOKORO_LEGACY_FP16_FILE = 'model_fp16.onnx';
-const KOKORO_TOKENIZER_FILE = 'tokenizer.json';
-const KOKORO_OPFS_DIR = 'kokoro';
-
 const PIPER_CUSTOM_HF_BASE = 'https://huggingface.co/rhasspy/piper-voices/resolve/main';
 const PIPER_CUSTOM_OPFS_DIR = 'piper-custom';
 
@@ -30,52 +24,6 @@ const PIPER_WASM_BASE =
   'https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
 
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
-  // --- Kokoro-82M HD Offline (one shared ~88 MB q8 model + ~0.5 MB per voice) ---
-  {
-    id: 'kokoro:pf_dora',
-    voiceURI: 'local:kokoro:pf_dora',
-    name: 'Dora (PT-BR · Kokoro HD Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~88 MB (1ª vez) · +0,5 MB',
-    engine: 'kokoro',
-    espeakLang: 'pt-br'
-  },
-  {
-    id: 'kokoro:pm_alex',
-    voiceURI: 'local:kokoro:pm_alex',
-    name: 'Alex (PT-BR · Kokoro HD Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~0,5 MB (+modelo)',
-    engine: 'kokoro',
-    espeakLang: 'pt-br'
-  },
-  {
-    id: 'kokoro:pm_santa',
-    voiceURI: 'local:kokoro:pm_santa',
-    name: 'Santa (PT-BR · Kokoro HD Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~0,5 MB (+modelo)',
-    engine: 'kokoro',
-    espeakLang: 'pt-br'
-  },
-  {
-    id: 'kokoro:af_heart',
-    voiceURI: 'local:kokoro:af_heart',
-    name: 'Heart (EN-US · Kokoro HD Offline)',
-    lang: 'en-US',
-    sizeLabel: '~0,5 MB (+modelo)',
-    engine: 'kokoro',
-    espeakLang: 'en-us'
-  },
-  {
-    id: 'kokoro:am_adam',
-    voiceURI: 'local:kokoro:am_adam',
-    name: 'Adam (EN-US · Kokoro HD Offline)',
-    lang: 'en-US',
-    sizeLabel: '~0,5 MB (+modelo)',
-    engine: 'kokoro',
-    espeakLang: 'en-us'
-  },
   // --- Piper Offline PT-BR (~60 MB each · ultra fast on CPU) ---
   {
     id: 'pt_BR-faber-medium',
@@ -207,170 +155,15 @@ let vitsModulePromise: Promise<typeof import('@diffusionstudio/vits-web')> | nul
 let ortModulePromise: Promise<OrtModule> | null = null;
 let piperPhonemizeFactoryPromise: Promise<CreatePiperPhonemizeFn> | null = null;
 let synthChain: Promise<unknown> = Promise.resolve();
-let phonemizeChain: Promise<unknown> = Promise.resolve();
+let legacyKokoroCleanupDone = false;
 
 // Keep only ONE neural ONNX session in RAM at a time to stay light on mobile devices.
 let cachedSessionKey: string | null = null;
 let cachedSession: OrtSession | null = null;
-let cachedKokoroVocab: Record<string, number> | null = null;
-const cachedVoiceBinMap = new Map<string, Float32Array>();
 const cachedPiperCfgMap = new Map<string, PiperConfigJson>();
-
-interface KokoroWorkerSlot {
-  worker: Worker;
-  inFlight: number;
-  pending: Map<
-    number,
-    {
-      resolve: (waveform: Float32Array) => void;
-      reject: (err: Error) => void;
-    }
-  >;
-}
-
-let kokoroWorkerSlots: KokoroWorkerSlot[] = [];
-let kokoroJobSeq = 1;
-
-export function validateWaveformSamples(samples: Float32Array): boolean {
-  if (samples.length < 32) return false;
-  let maxAbs = 0;
-  for (let i = 0; i < samples.length; i++) {
-    const v = samples[i];
-    if (!Number.isFinite(v)) return false;
-    const a = Math.abs(v);
-    if (a > maxAbs) maxAbs = a;
-  }
-  return maxAbs > 0 && maxAbs < 50;
-}
-
-function getKokoroPoolSize(): number {
-  if (typeof Worker === 'undefined') return 0;
-  const nav = typeof navigator !== 'undefined' ? navigator : undefined;
-  const cores = nav?.hardwareConcurrency || 2;
-  const ua = nav?.userAgent || '';
-  const isMobile = /Android|iPhone|iPad|Mobile/i.test(ua);
-  return cores >= 6 && !isMobile ? 2 : 1;
-}
-
-function ensureKokoroWorkers(): KokoroWorkerSlot[] {
-  const desired = getKokoroPoolSize();
-  if (desired === 0) return [];
-  while (kokoroWorkerSlots.length < desired) {
-    const worker = new Worker(new URL('./kokoroWorker.ts', import.meta.url), {
-      type: 'module'
-    });
-    const slot: KokoroWorkerSlot = {
-      worker,
-      inFlight: 0,
-      pending: new Map()
-    };
-    worker.onmessage = (ev: MessageEvent<{ type: 'result' | 'error'; id: number; waveform?: Float32Array; message?: string }>) => {
-      const msg = ev.data;
-      const entry = slot.pending.get(msg.id);
-      if (!entry) return;
-      slot.pending.delete(msg.id);
-      slot.inFlight = Math.max(0, slot.inFlight - 1);
-      if (msg.type === 'result' && msg.waveform) {
-        entry.resolve(msg.waveform);
-      } else {
-        entry.reject(new Error(msg.message || 'KOKORO_WORKER_ERROR'));
-      }
-    };
-    worker.onerror = (ev) => {
-      const err = new Error(ev.message || 'KOKORO_WORKER_CRASH');
-      for (const entry of slot.pending.values()) {
-        entry.reject(err);
-      }
-      slot.pending.clear();
-      slot.inFlight = 0;
-    };
-    kokoroWorkerSlots.push(slot);
-  }
-  return kokoroWorkerSlots;
-}
-
-function disposeKokoroWorkers(): void {
-  if (kokoroWorkerSlots.length === 0) return;
-  const slots = kokoroWorkerSlots;
-  kokoroWorkerSlots = [];
-  for (const slot of slots) {
-    for (const entry of slot.pending.values()) {
-      entry.reject(new DOMException('Aborted', 'AbortError'));
-    }
-    slot.pending.clear();
-    try {
-      slot.worker.postMessage({ type: 'release' });
-      slot.worker.terminate();
-    } catch {
-      // ignore
-    }
-  }
-}
-
-function runInKokoroWorkerPool(
-  ids: number[],
-  styleSlice: Float32Array,
-  speed: number,
-  signal?: AbortSignal
-): Promise<Float32Array> {
-  const slots = ensureKokoroWorkers();
-  if (slots.length === 0) {
-    return Promise.reject(new Error('KOKORO_NO_WORKER'));
-  }
-  let chosen = slots[0];
-  for (let i = 1; i < slots.length; i++) {
-    if (slots[i].inFlight < chosen.inFlight) {
-      chosen = slots[i];
-    }
-  }
-  const id = kokoroJobSeq++;
-  const styleCopy = new Float32Array(styleSlice);
-  chosen.inFlight++;
-
-  return new Promise<Float32Array>((resolve, reject) => {
-    const onAbort = () => {
-      if (chosen.pending.has(id)) {
-        chosen.pending.delete(id);
-        chosen.inFlight = Math.max(0, chosen.inFlight - 1);
-      }
-      reject(new DOMException('Aborted', 'AbortError'));
-    };
-    if (signal?.aborted) {
-      chosen.inFlight = Math.max(0, chosen.inFlight - 1);
-      reject(new DOMException('Aborted', 'AbortError'));
-      return;
-    }
-    signal?.addEventListener('abort', onAbort, { once: true });
-    chosen.pending.set(id, {
-      resolve: (wf) => {
-        signal?.removeEventListener('abort', onAbort);
-        resolve(wf);
-      },
-      reject: (err) => {
-        signal?.removeEventListener('abort', onAbort);
-        reject(err);
-      }
-    });
-    chosen.worker.postMessage({ type: 'infer', id, ids, style: styleCopy, speed }, [
-      styleCopy.buffer
-    ]);
-  });
-}
-
-function phonemizeSerialized(text: string, espeakLang: string): Promise<string> {
-  const job = phonemizeChain
-    .catch(() => '')
-    .then(() => phonemizeToIpa(text, espeakLang));
-  phonemizeChain = job;
-  return job;
-}
 
 function findVoiceInfo(voiceId: string): LocalNeuralVoiceInfo | undefined {
   return LOCAL_NEURAL_VOICES.find((v) => v.id === voiceId);
-}
-
-function getKokoroRawId(voiceId: string): string {
-  return voiceId.startsWith('kokoro:') ? voiceId.slice('kokoro:'.length) : voiceId;
 }
 
 function loadVitsModule() {
@@ -399,7 +192,7 @@ async function loadPiperPhonemizeFactory(): Promise<CreatePiperPhonemizeFn> {
   if (!piperPhonemizeFactoryPromise) {
     piperPhonemizeFactoryPromise = new Promise<CreatePiperPhonemizeFn>((resolve, reject) => {
       const existing = document.querySelector<HTMLScriptElement>(
-        `script[data-folio-piper-wasm="1"]`
+        'script[data-folio-piper-wasm="1"]'
       );
       if (existing && typeof win.createPiperPhonemize === 'function') {
         resolve(win.createPiperPhonemize);
@@ -511,20 +304,6 @@ export function encodeFloat32PcmToWavBlob(samples: Float32Array, sampleRate: num
   return new Blob([buffer], { type: 'audio/wav' });
 }
 
-export function mapIpaToVocabIds(ipa: string, vocab: Record<string, number>, maxTokens = 510): number[] {
-  const ids: number[] = [0];
-  const innerMax = Math.max(1, maxTokens - 2);
-  for (const ch of ipa) {
-    if (ids.length - 1 >= innerMax) break;
-    const id = vocab[ch];
-    if (typeof id === 'number') {
-      ids.push(id);
-    }
-  }
-  ids.push(0);
-  return ids;
-}
-
 export function mapIpaToPiperIds(ipa: string, phonemeIdMap: Record<string, number[]>): number[] {
   const normalized = ipa.normalize('NFD');
   const pad = phonemeIdMap['_'] ?? [0];
@@ -541,11 +320,13 @@ export function mapIpaToPiperIds(ipa: string, phonemeIdMap: Record<string, numbe
   return ids;
 }
 
+function isUsableLocalVoiceId(id: string): boolean {
+  return Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id) && !id.startsWith('kokoro:');
+}
+
 function saveStoredMirror(ids: string[]): void {
   try {
-    const clean = Array.from(
-      new Set(ids.filter((id) => Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id)))
-    );
+    const clean = Array.from(new Set(ids.filter(isUsableLocalVoiceId)));
     localStorage.setItem(STORED_MIRROR_KEY, JSON.stringify(clean));
   } catch {
     // ignore storage errors
@@ -558,10 +339,7 @@ export function getCachedStoredLocalVoiceIdsSync(): string[] {
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed)
-      ? parsed.filter(
-          (id): id is string =>
-            typeof id === 'string' && Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id)
-        )
+      ? parsed.filter((id): id is string => typeof id === 'string' && isUsableLocalVoiceId(id))
       : [];
   } catch {
     return [];
@@ -574,6 +352,17 @@ export function isLocalNeuralTtsSupported(): boolean {
     typeof navigator !== 'undefined' &&
     Boolean(navigator.storage && typeof navigator.storage.getDirectory === 'function')
   );
+}
+
+async function cleanupLegacyKokoroOpfs(): Promise<void> {
+  if (legacyKokoroCleanupDone || !isLocalNeuralTtsSupported()) return;
+  legacyKokoroCleanupDone = true;
+  try {
+    const root = await navigator.storage.getDirectory();
+    await root.removeEntry('kokoro', { recursive: true });
+  } catch {
+    // Directory did not exist or could not be removed
+  }
 }
 
 async function getOpfsDir(name: string, create = false): Promise<FileSystemDirectoryHandle | null> {
@@ -664,7 +453,6 @@ async function downloadToOpfsWithProgress(
     throw err;
   }
 
-  // Move .part -> final filename cleanly in OPFS (overwrite target if present)
   const tmpHandle = await dir.getFileHandle(tmpName);
   const finalHandle = await dir.getFileHandle(fileName, { create: true });
   const data = await tmpHandle.getFile();
@@ -691,8 +479,7 @@ async function releaseCachedSessionIfMatches(keyPrefix: string): Promise<void> {
 async function getOrCreateSession(
   key: string,
   ort: OrtModule,
-  loadBytes: () => Promise<ArrayBuffer>,
-  options?: import('onnxruntime-web').InferenceSession.SessionOptions
+  loadBytes: () => Promise<ArrayBuffer>
 ): Promise<OrtSession> {
   if (cachedSessionKey === key && cachedSession) {
     return cachedSession;
@@ -708,7 +495,7 @@ async function getOrCreateSession(
     }
   }
   const bytes = await loadBytes();
-  const session = await ort.InferenceSession.create(bytes, options);
+  const session = await ort.InferenceSession.create(bytes);
   cachedSession = session;
   cachedSessionKey = key;
   return session;
@@ -716,6 +503,7 @@ async function getOrCreateSession(
 
 export async function getStoredLocalVoiceIds(): Promise<string[]> {
   if (!isLocalNeuralTtsSupported()) return [];
+  void cleanupLegacyKokoroOpfs();
   try {
     const ids = new Set<string>();
 
@@ -725,7 +513,7 @@ export async function getStoredLocalVoiceIds(): Promise<string[]> {
       const vitsIds = await vits.stored();
       if (Array.isArray(vitsIds)) {
         for (const id of vitsIds) {
-          if (!BROKEN_LOCAL_VOICE_IDS.has(id)) ids.add(id);
+          if (isUsableLocalVoiceId(id)) ids.add(id);
         }
       }
     } catch {
@@ -738,20 +526,6 @@ export async function getStoredLocalVoiceIds(): Promise<string[]> {
       if (info.engine !== 'piper-custom') continue;
       if (piperFiles.has(`${info.id}.onnx`) && piperFiles.has(`${info.id}.onnx.json`)) {
         ids.add(info.id);
-      }
-    }
-
-    // 3. Kokoro-82M HD voices stored in OPFS 'kokoro' (q8 model, or legacy fp16 pending auto-switch)
-    const kokoroFiles = await listOpfsFileNames(KOKORO_OPFS_DIR);
-    const hasAnyKokoroModel =
-      kokoroFiles.has(KOKORO_MODEL_Q8_FILE) || kokoroFiles.has(KOKORO_LEGACY_FP16_FILE);
-    if (hasAnyKokoroModel && kokoroFiles.has(KOKORO_TOKENIZER_FILE)) {
-      for (const info of LOCAL_NEURAL_VOICES) {
-        if (info.engine !== 'kokoro') continue;
-        const rawId = getKokoroRawId(info.id);
-        if (kokoroFiles.has(`${rawId}.bin`)) {
-          ids.add(info.id);
-        }
       }
     }
 
@@ -770,49 +544,11 @@ export async function downloadLocalVoice(
   if (!isLocalNeuralTtsSupported()) {
     throw new Error('OPFS_UNSUPPORTED');
   }
-  if (BROKEN_LOCAL_VOICE_IDS.has(voiceId)) {
+  if (!isUsableLocalVoiceId(voiceId)) {
     throw new Error('UNSUPPORTED_LOCAL_VOICE');
   }
 
   const info = findVoiceInfo(voiceId);
-  if (info?.engine === 'kokoro') {
-    const rawId = getKokoroRawId(info.id);
-    const files = await listOpfsFileNames(KOKORO_OPFS_DIR);
-    const needModel = !files.has(KOKORO_MODEL_Q8_FILE);
-    const needTokenizer = !files.has(KOKORO_TOKENIZER_FILE);
-
-    if (needTokenizer) {
-      onProgress?.(2);
-      await downloadToOpfsWithProgress(
-        KOKORO_OPFS_DIR,
-        KOKORO_TOKENIZER_FILE,
-        `${KOKORO_HF_BASE}/${KOKORO_TOKENIZER_FILE}`
-      );
-    }
-    if (needModel) {
-      await downloadToOpfsWithProgress(
-        KOKORO_OPFS_DIR,
-        KOKORO_MODEL_Q8_FILE,
-        `${KOKORO_HF_BASE}/onnx/${KOKORO_MODEL_Q8_FILE}`,
-        (pct) => onProgress?.(Math.min(94, Math.max(3, Math.round(pct * 0.92))))
-      );
-      if (files.has(KOKORO_LEGACY_FP16_FILE)) {
-        await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_LEGACY_FP16_FILE);
-      }
-    }
-    await downloadToOpfsWithProgress(
-      KOKORO_OPFS_DIR,
-      `${rawId}.bin`,
-      `${KOKORO_HF_BASE}/voices/${rawId}.bin`,
-      (pct) => onProgress?.(needModel ? Math.min(100, 94 + Math.round(pct * 0.06)) : pct)
-    );
-    cachedVoiceBinMap.delete(rawId);
-    const next = new Set(await getStoredLocalVoiceIds());
-    next.add(info.id);
-    saveStoredMirror(Array.from(next));
-    return;
-  }
-
   if (info?.engine === 'piper-custom' && info.piperPath) {
     onProgress?.(2);
     await downloadToOpfsWithProgress(
@@ -851,7 +587,7 @@ export async function downloadLocalVoice(
   }
   const next = new Set<string>(await getStoredLocalVoiceIds());
   for (const id of storedIds) {
-    if (!BROKEN_LOCAL_VOICE_IDS.has(id)) next.add(id);
+    if (isUsableLocalVoiceId(id)) next.add(id);
   }
   next.add(voiceId);
   saveStoredMirror(Array.from(next));
@@ -861,21 +597,7 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
   if (!isLocalNeuralTtsSupported()) return;
   const info = findVoiceInfo(voiceId);
 
-  if (info?.engine === 'kokoro') {
-    const rawId = getKokoroRawId(info.id);
-    cachedVoiceBinMap.delete(rawId);
-    await deleteOpfsFile(KOKORO_OPFS_DIR, `${rawId}.bin`);
-    const remaining = await listOpfsFileNames(KOKORO_OPFS_DIR);
-    const hasAnyVoice = Array.from(remaining).some((name) => name.endsWith('.bin'));
-    if (!hasAnyVoice) {
-      disposeKokoroWorkers();
-      await releaseCachedSessionIfMatches('kokoro:');
-      cachedKokoroVocab = null;
-      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_LEGACY_FP16_FILE);
-      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_MODEL_Q8_FILE);
-      await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_TOKENIZER_FILE);
-    }
-  } else if (info?.engine === 'piper-custom') {
+  if (info?.engine === 'piper-custom') {
     cachedPiperCfgMap.delete(info.id);
     await releaseCachedSessionIfMatches(`piper-custom:${info.id}`);
     await deleteOpfsFile(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`);
@@ -887,81 +609,6 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
 
   const next = (await getStoredLocalVoiceIds()).filter((id) => id !== voiceId);
   saveStoredMirror(next);
-}
-
-async function runKokoroInference(
-  info: LocalNeuralVoiceInfo,
-  text: string,
-  signal?: AbortSignal
-): Promise<Blob> {
-  const rawId = getKokoroRawId(info.id);
-  const files = await listOpfsFileNames(KOKORO_OPFS_DIR);
-
-  // Cleanly replace any legacy fp16 model downloaded under commit 98398ee with verified q8.
-  if (!files.has(KOKORO_MODEL_Q8_FILE)) {
-    await downloadToOpfsWithProgress(
-      KOKORO_OPFS_DIR,
-      KOKORO_MODEL_Q8_FILE,
-      `${KOKORO_HF_BASE}/onnx/${KOKORO_MODEL_Q8_FILE}`
-    );
-  }
-  if (files.has(KOKORO_LEGACY_FP16_FILE)) {
-    await deleteOpfsFile(KOKORO_OPFS_DIR, KOKORO_LEGACY_FP16_FILE);
-  }
-  if (signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-
-  if (!cachedKokoroVocab) {
-    const tokBuf = await readOpfsArrayBuffer(KOKORO_OPFS_DIR, KOKORO_TOKENIZER_FILE);
-    const tokJson = JSON.parse(new TextDecoder().decode(tokBuf)) as {
-      model?: { vocab?: Record<string, number> };
-    };
-    const vocab = tokJson.model?.vocab;
-    if (!vocab) throw new Error('KOKORO_TOKENIZER_INVALID');
-    cachedKokoroVocab = vocab;
-  }
-
-  let voiceData = cachedVoiceBinMap.get(rawId);
-  if (!voiceData) {
-    const voiceBuf = await readOpfsArrayBuffer(KOKORO_OPFS_DIR, `${rawId}.bin`);
-    voiceData = new Float32Array(voiceBuf);
-    cachedVoiceBinMap.set(rawId, voiceData);
-  }
-
-  // Only serialize lightweight phonemization (~250ms); run ONNX in parallel worker pool!
-  const ipa = await phonemizeSerialized(text, info.espeakLang);
-  if (signal?.aborted) {
-    throw new DOMException('Aborted', 'AbortError');
-  }
-  const ids = mapIpaToVocabIds(ipa, cachedKokoroVocab, 510);
-  if (ids.length <= 2) {
-    throw new Error('KOKORO_EMPTY_PHONEMES');
-  }
-
-  const styleOffset = 256 * Math.min(Math.max(ids.length - 2, 0), 509);
-  const styleSlice = voiceData.slice(styleOffset, styleOffset + 256);
-
-  let waveform: Float32Array | undefined;
-  if (typeof Worker !== 'undefined') {
-    waveform = await runInKokoroWorkerPool(ids, styleSlice, 1.0, signal);
-  } else {
-    const ort = await loadOrtModule();
-    const session = await getOrCreateSession('kokoro:q8:wasm', ort, () =>
-      readOpfsArrayBuffer(KOKORO_OPFS_DIR, KOKORO_MODEL_Q8_FILE)
-    );
-    const outputs = await session.run({
-      input_ids: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-      style: new ort.Tensor('float32', styleSlice, [1, 256]),
-      speed: new ort.Tensor('float32', Float32Array.from([1.0]), [1])
-    });
-    waveform = outputs.waveform?.data as Float32Array | undefined;
-  }
-
-  if (!waveform || !validateWaveformSamples(waveform)) {
-    throw new Error('KOKORO_INVALID_WAVEFORM');
-  }
-  return encodeFloat32PcmToWavBlob(waveform, 24000);
 }
 
 async function runPiperCustomInference(info: LocalNeuralVoiceInfo, text: string): Promise<Blob> {
@@ -980,10 +627,8 @@ async function runPiperCustomInference(info: LocalNeuralVoiceInfo, text: string)
     throw new Error('PIPER_EMPTY_PHONEMES');
   }
 
-  const session = await getOrCreateSession(
-    `piper-custom:${info.id}`,
-    ort,
-    () => readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`)
+  const session = await getOrCreateSession(`piper-custom:${info.id}`, ort, () =>
+    readOpfsArrayBuffer(PIPER_CUSTOM_OPFS_DIR, `${info.id}.onnx`)
   );
 
   const feeds: Record<string, import('onnxruntime-web').Tensor> = {
@@ -1016,25 +661,16 @@ export function synthesizeLocalNeuralWav(
   text: string,
   signal?: AbortSignal
 ): Promise<Blob> {
-  if (BROKEN_LOCAL_VOICE_IDS.has(voiceId)) {
+  if (!isUsableLocalVoiceId(voiceId)) {
     return Promise.reject(new Error('UNSUPPORTED_LOCAL_VOICE'));
   }
-  const info = findVoiceInfo(voiceId);
-  if (info?.engine === 'kokoro') {
-    if (signal?.aborted) {
-      return Promise.reject(new DOMException('Aborted', 'AbortError'));
-    }
-    return runKokoroInference(info, text, signal);
-  }
-
-  // Release Kokoro workers when switching to Piper to keep RAM usage minimal.
-  disposeKokoroWorkers();
   const job = synthChain
     .catch(() => undefined)
     .then(async () => {
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
+      const info = findVoiceInfo(voiceId);
       let wav: Blob;
       if (info?.engine === 'piper-custom') {
         wav = await runPiperCustomInference(info, text);
