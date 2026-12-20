@@ -31,7 +31,7 @@ O **Folio** é um Progressive Web App (PWA) instalável criado para ler document
 
 Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do **IndexedDB** (`folio-reader-db`) com geração automática de capas, funcionam **100% offline**, salvam exatamente a página onde você parou e contam com sincronização opcional para o **Google Drive** individual de cada pessoa (pasta privada `Folio`).
 
-**Site Oficial:** [https://foliopaper.app](https://foliopaper.app) · [Landing de Recursos e Planos](https://foliopaper.app/sobre) · [Política de Privacidade](https://foliopaper.app/privacy) · [Termos de Uso](https://foliopaper.app/terms) · *Feito por Ricardo Soares*
+**Site Oficial:** [https://foliopaper.app](https://foliopaper.app) · [Landing de Recursos e Planos](https://foliopaper.app/sobre) · [Licenças e Créditos de Vozes](https://foliopaper.app/sobre#licencas) · [Política de Privacidade](https://foliopaper.app/privacy) · [Termos de Uso](https://foliopaper.app/terms) · *Feito por Ricardo Soares*
 
 ---
 
@@ -45,7 +45,7 @@ Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do
     </td>
     <td width="50%" align="center">
       <img src="./public/screenshots/screen-neural-tts.svg" alt="Narração Neural Offline e Google Gemini" width="100%" />
-      <br /><strong>Narração Neural Offline + Gemini (Folio Pro)</strong><br />10 vozes Piper offline (6 idiomas) + Gemini TTS
+      <br /><strong>Narração Neural Offline + Gemini (Folio Pro)</strong><br />17 vozes Piper offline (7 idiomas, Web Worker) + Edge Neural + Gemini TTS
     </td>
   </tr>
   <tr>
@@ -209,8 +209,10 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
   - Aba dedicada na biblioteca mostrando quantos livros estão **Lidos**, **Iniciados** e **Não lidos**, tempo total de leitura, média diária e gráfico dos últimos 7 dias, sequência de dias lidos, total de grifos e lista rápida **Em andamento**.
 - **Dicionário Multilíngue (`Dicionário`)**
   - Consulta em 1 toque pela barra de seleção de texto (ou busca manual) com suporte a **Auto, PT, EN, ES, FR, DE e IT**, definições reais em português (*Dicionário Aberto*), definições em inglês com áudio de pronúncia, redução simples de plural, sinônimos clicáveis, **cache offline de até 200 palavras** e fallback opcional com Gemini IA.
-- **Narração em Áudio Neural Offline (Piper WASM) + Bilíngue + Timer de Dormir**
-  - **Vozes neurais 100% offline baixáveis no aparelho** via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), além da **voz neural do Gemini 3.8 Flash** com a sua chave gratuita do Google e guia passo a passo integrado.
+- **Narração em Áudio Neural Offline (Piper Web Worker) + Edge Neural + Gemini TTS + Timer de Dormir**
+  - **17 vozes neurais offline seguras para uso comercial** armazenadas no aparelho via OPFS (PT-BR: *Helena, Faber, Cadu, Jeff*; PT-PT: *Tugão*; EN-US: *Kristin, Joe, Bryce*; EN-GB: *Alba, Cori*; ES-MX: *Claude, Ald*; ES-ES: *Davefx*; DE-DE: *Thorsten*; FR-FR: *Siwis*; IT-IT: *Paola, Riccardo*) rodando em um **Web Worker dedicado** (`src/piperWorker.ts`) com cache de sessão única e cadência calibrada (`length_scale * 1.18`), sem travar a tela e com pausa/parada imediata.
+  - **Vozes online opcionais Edge Neural** (`/api/tts` — 10 vozes multilíngues em caráter de melhor esforço), além do **Google Gemini 3.8 Flash TTS** com a sua chave gratuita do Google AI Studio.
+  - **Interrupção por voz para perguntar à IA:** pause a narração no meio da leitura, faça uma pergunta pelo microfone, ouça a resposta e retome o livro.
   - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
   - **Filtro inteligente de fala** ignora símbolos decorativos, asteriscos, traços soltos, marcadores e pontilhados repetidos, mantendo `@` (e-mails), `©` (copyright), palavras com hífen, números e datas — tanto na narração do livro quanto no assistente de estudo.
   - **Media Session API** na tela de bloqueio com capa, título, página e comandos do fone Bluetooth (*Play/Pause, Próxima/Anterior*), transição contínua entre páginas.
@@ -287,20 +289,26 @@ folio/
 ├── .github/workflows/
 │   └── build-android-apk.yml    # Build automático do APK assinado no GitHub Actions
 ├── android/                     # Wrapper nativo opcional (TWA + QuickReaderActivity)
+├── functions/api/               # Funções Cloudflare Pages (drive-auth, owner-session, share, tts)
+├── server/                      # Handlers compartilhados em Web Standards (AES-256-GCM, Edge TTS, segurança)
 ├── api/
 │   ├── drive-auth.ts            # Troca/renovação permanente de refresh token (AES-256-GCM)
 │   ├── explain.ts               # Função serverless de sessão do dono (o chat com IA roda no aparelho via Gemini)
-│   └── share.ts                 # Proxy para links compartilhados do Google Drive
+│   ├── share.ts                 # Proxy para links compartilhados do Google Drive
+│   └── tts.ts                   # Rota opcional de vozes online Edge Neural
 ├── docs/
 │   └── banner.png               # Banner principal do repositório
 ├── public/
 │   ├── .well-known/
 │   │   └── assetlinks.json      # Verificação Digital Asset Links do Android
+│   ├── _headers                 # CSP e cabeçalhos de segurança na Cloudflare Pages
 │   ├── icon.svg                 # Ícone vetorial
 │   ├── icon-192.png             # Ícone PWA (192x192)
 │   ├── icon-512.png             # Ícone PWA (512x512)
 │   ├── manifest.webmanifest     # Manifesto PWA + file_handlers + share_target
 │   ├── privacy.html             # Política de Privacidade bilíngue (Google Play)
+│   ├── sobre.html               # Landing page bilíngue, planos e créditos/licenças
+│   ├── terms.html               # Termos de Uso bilíngues
 │   └── sw.js                    # Stub de Service Worker em dev (produção gerada pelo Vite)
 ├── src/
 │   ├── __tests__/
@@ -325,7 +333,9 @@ folio/
 │   ├── driveSync.ts             # Auto-sync Google Drive v3 (subpastas + metadados + tombstones)
 │   ├── geminiApi.ts             # Cliente direto Google Gemini no aparelho (chat + TTS 3.8 Flash)
 │   ├── i18n.ts                  # Dicionários Português (pt-BR) e Inglês (en)
-│   ├── localNeuralTts.ts        # Vozes neurais offline sob demanda (Piper WASM/OPFS)
+│   ├── localNeuralTts.ts        # Catálogo Piper OPFS e fila do Web Worker (17 vozes comerciais seguras)
+│   ├── piperUtils.ts            # Helpers puros Piper (cadência length_scale, WAV, mapa IPA)
+│   ├── piperWorker.ts           # Web Worker dedicado para síntese ONNX sem travar a tela
 │   ├── main.ts                  # Biblioteca, pastas, stats, dicionário, Salvar como e ponte Android
 │   ├── pdfBuilder.ts            # Construtor de PDF traduzido multi-página
 │   ├── pdfEngine.ts             # Wrapper pdf.js + extração de texto e capas
@@ -362,4 +372,6 @@ folio/
 
 ## Licença
 
-Distribuído sob a [Licença MIT](./LICENSE).
+O Folio Paper é distribuído sob a **[Licença MIT](./LICENSE)** — Copyright © 2026 Ricardo Soares.
+
+Para as licenças dos modelos de voz, atribuições obrigatórias **CC BY 4.0** (*Alba*, *Cori* / NVIDIA Hi-Fi TTS, *Siwis*), **Apache 2.0** (*Claude*), **MIT** (*Helena*) e o aviso **GNU GPLv3** referente ao `eSpeak NG` (embutido no `@diffusionstudio/piper-wasm`), consulte **[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)** (também publicado em [foliopaper.app/sobre#licencas](https://foliopaper.app/sobre#licencas)).

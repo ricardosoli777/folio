@@ -31,7 +31,7 @@
 
 Every imported file is archived locally on your device inside **IndexedDB** (`folio-reader-db`) with generated covers, works **100% offline**, saves exact reading progress, and optionally syncs to each user's own **Google Drive** (inside a private `Folio` folder).
 
-**Official Live Site:** [https://foliopaper.app](https://foliopaper.app) · [Features & Pricing](https://foliopaper.app/sobre) · [Privacy Policy](https://foliopaper.app/privacy) · [Terms of Use](https://foliopaper.app/terms) · *Made by Ricardo Soares*
+**Official Live Site:** [https://foliopaper.app](https://foliopaper.app) · [Features & Pricing](https://foliopaper.app/sobre) · [Licenses & Voice Credits](https://foliopaper.app/sobre#licencas) · [Privacy Policy](https://foliopaper.app/privacy) · [Terms of Use](https://foliopaper.app/terms) · *Made by Ricardo Soares*
 
 ---
 
@@ -45,7 +45,7 @@ Every imported file is archived locally on your device inside **IndexedDB** (`fo
     </td>
     <td width="50%" align="center">
       <img src="./public/screenshots/screen-neural-tts.svg" alt="Offline Neural Voice + Gemini TTS" width="100%" />
-      <br /><strong>Neural Voice Narration (Folio Pro)</strong><br />10 offline Piper voices (6 languages) + Gemini TTS
+      <br /><strong>Neural Voice Narration (Folio Pro)</strong><br />17 offline Piper voices (7 languages, Web Worker) + Edge Neural + Gemini TTS
     </td>
   </tr>
   <tr>
@@ -209,8 +209,10 @@ The key is saved **only in your device's IndexedDB** and is sent **directly to G
   - Dedicated library tab showing **Finished**, **In Progress**, and **Unread** book counts, total reading time, 7-day daily average & bar chart, reading streak, total highlights, and a quick-resume list.
 - **Multilingual Dictionary (`Dictionary`)**
   - 1-tap lookup from the text selection toolbar (or manual search) supporting **Auto, PT, EN, ES, FR, DE, IT** with real Portuguese definitions (*Dicionário Aberto*), English definitions + pronunciation audio, simple plural stemming, clickable synonyms, a **200-word offline cache**, and optional Gemini AI fallback for rare or technical terms.
-- **Downloadable Offline Neural Read Aloud (Piper WASM) + Bilingual Audio + Sleep Timer**
-  - **100% offline downloadable neural voices** stored directly on the user's device via OPFS (`@diffusionstudio/vits-web` — PT-BR, EN-US, EN-GB, ES-MX, ES-ES, DE-DE, FR-FR, IT-IT), plus optional **Gemini 3.8 Flash Neural TTS** with your own free Google Gemini key and a built-in step-by-step API key guide bubble.
+- **Downloadable Offline Neural Read Aloud (Piper Web Worker) + Edge Neural + Gemini TTS + Sleep Timer**
+  - **17 commercial-safe offline neural voices** stored on-device via OPFS (PT-BR: *Helena, Faber, Cadu, Jeff*; PT-PT: *Tugão*; EN-US: *Kristin, Joe, Bryce*; EN-GB: *Alba, Cori*; ES-MX: *Claude, Ald*; ES-ES: *Davefx*; DE-DE: *Thorsten*; FR-FR: *Siwis*; IT-IT: *Paola, Riccardo*) running inside a dedicated ES Module **Web Worker** (`src/piperWorker.ts`) with single-session caching and calibrated audiobook pacing (`length_scale * 1.18`) for zero UI freezes and instant pause/stop.
+  - **Optional Edge Neural online voices** (`/api/tts` — 10 multilingual voices provided on a best-effort basis) plus **Google Gemini 3.8 Flash TTS** with your own free Google AI Studio API key.
+  - **Interrupt-to-Ask AI Microphone:** pause narration mid-sentence, ask a voice question about the current page, hear the spoken reply, and smoothly resume reading.
   - **Bilingual Audio Mode** (read English text while listening in PT-BR, or vice versa).
   - **Clean speech sanitization** automatically skips decorative symbols, asterisks, dashes, bullets, and repeated dots while preserving `@` (emails), `©` (copyright), hyphenated words, numbers, and dates — across both book narration and AI Study Assistant voice replies.
   - **Media Session API** lock-screen player with book cover, title, page indicator, Bluetooth headphone controls (*Play/Pause, Next/Previous page*), and continuous playback across page turns.
@@ -287,20 +289,26 @@ folio/
 ├── .github/workflows/
 │   └── build-android-apk.yml    # GitHub Actions signed Android APK builder
 ├── android/                     # Optional native TWA + QuickReaderActivity wrapper
+├── functions/api/               # Cloudflare Pages Functions (drive-auth, owner-session, share, tts)
+├── server/                      # Shared Web-Standards server handlers (AES-256-GCM, Edge TTS, security)
 ├── api/
 │   ├── drive-auth.ts            # Permanent Google Drive OAuth refresh-token exchange (AES-256-GCM)
 │   ├── explain.ts               # Serverless owner-session endpoint (AI chat now runs on-device via Gemini)
-│   └── share.ts                 # Shared Google Drive file proxy endpoint
+│   ├── share.ts                 # Shared Google Drive file proxy endpoint
+│   └── tts.ts                   # Optional Edge Neural online TTS endpoint
 ├── docs/
 │   └── banner.png               # Repository hero banner
 ├── public/
 │   ├── .well-known/
 │   │   └── assetlinks.json      # Android Digital Asset Links verification
+│   ├── _headers                 # Cloudflare Pages CSP & security headers
 │   ├── icon.svg                 # Vector app icon
 │   ├── icon-192.png             # PWA icon (192x192)
 │   ├── icon-512.png             # PWA icon (512x512)
 │   ├── manifest.webmanifest     # PWA manifest + file_handlers + share_target
 │   ├── privacy.html             # Bilingual Privacy Policy (Google Play compliant)
+│   ├── sobre.html               # Bilingual Landing Page, Pricing & Licenses/Voice Credits
+│   ├── terms.html               # Bilingual Terms of Use
 │   └── sw.js                    # Dev Service Worker stub (production sw.js generated by Vite)
 ├── src/
 │   ├── __tests__/
@@ -325,7 +333,9 @@ folio/
 │   ├── driveSync.ts             # Google Drive API v3 auto-sync (subfolders + metadata + tombstones)
 │   ├── geminiApi.ts             # On-device Google Gemini API client (chat + 3.8 Flash TTS)
 │   ├── i18n.ts                  # English (en) & Brazilian Portuguese (pt-BR) dictionaries
-│   ├── localNeuralTts.ts        # Lazy-loaded Piper WASM/OPFS offline neural voices
+│   ├── localNeuralTts.ts        # Piper OPFS catalog & Web Worker queue manager (17 commercial-safe voices)
+│   ├── piperUtils.ts            # Shared pure Piper helpers (length_scale pacing, WAV encoding, IPA map)
+│   ├── piperWorker.ts           # Dedicated ES Module Web Worker for zero-jank Piper ONNX synthesis
 │   ├── main.ts                  # Application shell, library folders, stats, dict, Save As & Android bridge
 │   ├── pdfBuilder.ts            # Multi-page PDF builder for translated books
 │   ├── pdfEngine.ts             # pdf.js wrapper + text extraction & cover thumbnails
@@ -362,4 +372,6 @@ folio/
 
 ## License
 
-Licensed under the [MIT License](./LICENSE).
+Folio Paper is licensed under the **[MIT License](./LICENSE)** — Copyright © 2026 Ricardo Soares.
+
+For third-party neural voice model licenses, required **CC BY 4.0** attributions (*Alba*, *Cori* / NVIDIA Hi-Fi TTS, *Siwis*), **Apache 2.0** (*Claude*), **MIT** (*Helena*), and the **GNU GPLv3** notice for `eSpeak NG` (embedded in `@diffusionstudio/piper-wasm`), see **[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)** (also published live at [foliopaper.app/sobre#licencas](https://foliopaper.app/sobre#licencas)).
