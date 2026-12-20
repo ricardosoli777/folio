@@ -5,11 +5,13 @@ import {
   computePiperNoiseW,
   concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
+  getPiperProsodyMultipliers,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_W_MULTIPLIER,
-  splitPiperSentences
+  splitPiperSentences,
+  type PiperProsodyKind
 } from './piperUtils';
 import type { PiperWorkerRequest, PiperWorkerResponse } from './piperWorker';
 
@@ -19,11 +21,13 @@ export {
   computePiperNoiseW,
   concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
+  getPiperProsodyMultipliers,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_W_MULTIPLIER,
-  splitPiperSentences
+  splitPiperSentences,
+  type PiperProsodyKind
 };
 
 export type LocalNeuralEngine = 'piper-custom' | 'piper-vits';

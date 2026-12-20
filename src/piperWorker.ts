@@ -4,6 +4,7 @@ import {
   computePiperNoiseW,
   concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavArrayBuffer,
+  getPiperProsodyMultipliers,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
@@ -249,15 +250,15 @@ async function handleSynthesize(
     const session = await getOrCreateSession(key, ort, req.opfsDir, req.voiceId);
     const espeakVoice = cfg.espeak?.voice || req.espeakLang;
     const sampleRate = cfg.audio.sample_rate || 22050;
-    const lengthScale = computePiperLengthScale(
+    const baseLengthScale = computePiperLengthScale(
       cfg.inference.length_scale,
       req.lengthScaleMultiplier ?? PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
     );
-    const noiseScale = computePiperNoiseScale(
+    const baseNoiseScale = computePiperNoiseScale(
       cfg.inference.noise_scale,
       req.noiseScaleMultiplier ?? PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER
     );
-    const noiseW = computePiperNoiseW(
+    const baseNoiseW = computePiperNoiseW(
       cfg.inference.noise_w,
       req.noiseWMultiplier ?? PIPER_DEFAULT_NOISE_W_MULTIPLIER
     );
@@ -268,7 +269,13 @@ async function handleSynthesize(
     const segments =
       rawSegments.length > 0
         ? rawSegments
-        : [{ text: req.text.trim(), pauseMsAfter: isParagraphEnd ? 520 : 140 }];
+        : [
+            {
+              text: req.text.trim(),
+              pauseMsAfter: isParagraphEnd ? 520 : 140,
+              kind: 'statement' as const
+            }
+          ];
 
     const renderedSegments: Array<{ samples: Float32Array; pauseMsAfter: number }> = [];
 
@@ -278,10 +285,15 @@ async function handleSynthesize(
       const ids = mapIpaToPiperIds(ipa, cfg.phoneme_id_map);
       if (ids.length <= 3) continue;
 
+      const mod = getPiperProsodyMultipliers(seg.kind);
+      const segLength = Math.max(0.5, Math.min(2.5, baseLengthScale * mod.length));
+      const segNoise = Math.max(0.15, Math.min(1.0, baseNoiseScale * mod.noise));
+      const segNoiseW = Math.max(0.15, Math.min(1.0, baseNoiseW * mod.noiseW));
+
       const feeds: Record<string, import('onnxruntime-web').Tensor> = {
         input: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
         input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
-        scales: new ort.Tensor('float32', Float32Array.from([noiseScale, lengthScale, noiseW]), [3])
+        scales: new ort.Tensor('float32', Float32Array.from([segNoise, segLength, segNoiseW]), [3])
       };
       if (hasSpeakers) {
         feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);

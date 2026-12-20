@@ -477,7 +477,8 @@ export async function geminiSpeech(params: {
                   annotations: [
                     {
                       type: 'speech_metadata',
-                      style: 'warm, natural audiobook narration at a steady, comfortable pace'
+                      style:
+                        'Warm, calm, expressive audiobook narration with a rich, gentle tone and comfortable unhurried pace. Clearly respect punctuation: brief natural breath at commas, steady downward cadence and pause at periods, rising curious intonation on questions (?), lively emphasis on exclamations (!), and a clear pause at paragraph endings.'
                     }
                   ]
                 }

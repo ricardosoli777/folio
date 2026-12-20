@@ -400,6 +400,7 @@ export class TtsReaderController {
   private mediaMeta: TtsMediaMetadata | null = null;
   private sleepTimerEndAt: number | null = null;
   private sleepTimerInterval: number | null = null;
+  private paragraphPauseTimer: number | null = null;
   private mediaHandlersRegistered = false;
 
   constructor(callbacks: TtsReaderCallbacks) {
@@ -820,7 +821,37 @@ export class TtsReaderController {
     this.crossPageCache.clear();
   }
 
+  private clearParagraphPauseTimer(): void {
+    if (this.paragraphPauseTimer !== null) {
+      window.clearTimeout(this.paragraphPauseTimer);
+      this.paragraphPauseTimer = null;
+    }
+  }
+
+  private scheduleNextCursorAfterEnded(
+    gen: number,
+    provider: TtsProvider,
+    finishedItem: SpeechChunkItem | undefined
+  ): void {
+    this.cursor++;
+    if (
+      provider !== 'local' &&
+      finishedItem?.isParagraphEnd &&
+      this.cursor < this.queue.length
+    ) {
+      this.clearParagraphPauseTimer();
+      this.paragraphPauseTimer = window.setTimeout(() => {
+        this.paragraphPauseTimer = null;
+        if (gen !== this.generation) return;
+        void this.speakCurrentCursor(gen);
+      }, 450);
+      return;
+    }
+    void this.speakCurrentCursor(gen);
+  }
+
   private clearActiveSpeechAndAudio(): void {
+    this.clearParagraphPauseTimer();
     if (this.audioAbort) {
       try {
         this.audioAbort.abort();
@@ -1333,8 +1364,7 @@ export class TtsReaderController {
       this.prefetchMap.delete(currentIdx);
       this.resolvedUrls.delete(currentIdx);
       this.revokeUrl(url);
-      this.cursor++;
-      void this.speakCurrentCursor(gen);
+      this.scheduleNextCursorAfterEnded(gen, provider, item);
     };
 
     audioEl.onerror = () => {
@@ -1534,6 +1564,7 @@ export class TtsReaderController {
     if (this.state !== 'playing' && this.state !== 'loading') return;
     this.generation++;
     this.standaloneOnDone = null;
+    this.clearParagraphPauseTimer();
     this.stopKeepAlive();
 
     if (this.audioEl && this.audioEl.getAttribute('src') && !this.audioEl.paused) {
@@ -1568,8 +1599,7 @@ export class TtsReaderController {
           this.prefetchMap.delete(currentIdx);
           this.resolvedUrls.delete(currentIdx);
           this.revokeUrl(url);
-          this.cursor++;
-          void this.speakCurrentCursor(gen);
+          this.scheduleNextCursorAfterEnded(gen, provider, this.queue[currentIdx]);
         };
         this.audioEl.playbackRate = this.prefs.rate;
         this.startKeepAlive();
@@ -1657,6 +1687,7 @@ export class TtsReaderController {
   stop(): void {
     this.generation++;
     this.standaloneOnDone = null;
+    this.clearParagraphPauseTimer();
     this.clearSleepTimer();
     this.sessionForcedProvider = null;
     this.consecutiveNeuralErrors = 0;

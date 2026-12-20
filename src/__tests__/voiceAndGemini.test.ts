@@ -16,6 +16,7 @@ import {
   concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
   getPiperCustomUrls,
+  getPiperProsodyMultipliers,
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
@@ -222,22 +223,43 @@ describe('localNeuralTts commercial-safe Piper voices (Helena, Jeff, Tugão & Ko
     expect(cadu.noiseWMultiplier).toBe(0.85);
   });
 
-  it('splits sentences with natural punctuation and paragraph-end pauses', () => {
-    const segs = splitPiperSentences('Ele abriu o livro. O que havia ali? Que surpresa!', true);
+  it('splits sentences and long comma clauses with distinct prosody kinds and natural pauses', () => {
+    const segs = splitPiperSentences(
+      'Quando a noite caiu, o silêncio tomou a casa. O que havia ali? Que surpresa!',
+      true
+    );
     expect(segs).toEqual([
-      { text: 'Ele abriu o livro.', pauseMsAfter: 380 },
-      { text: 'O que havia ali?', pauseMsAfter: 460 },
-      { text: 'Que surpresa!', pauseMsAfter: 600 }
+      { text: 'Quando a noite caiu,', pauseMsAfter: 180, kind: 'comma' },
+      { text: 'o silêncio tomou a casa.', pauseMsAfter: 400, kind: 'statement' },
+      { text: 'O que havia ali?', pauseMsAfter: 520, kind: 'question' },
+      { text: 'Que surpresa!', pauseMsAfter: 660, kind: 'exclamation' }
+    ]);
+
+    // Does NOT split decimal numbers (19,90) or short comma lists (um, dois, três)
+    const noSplit = splitPiperSentences('O preço era R$ 19,90 e contamos um, dois, três.', true);
+    expect(noSplit).toEqual([
+      {
+        text: 'O preço era R$ 19,90 e contamos um, dois, três.',
+        pauseMsAfter: 640,
+        kind: 'statement'
+      }
     ]);
 
     const qEnd = splitPiperSentences('Será mesmo?', true);
-    expect(qEnd).toEqual([{ text: 'Será mesmo?', pauseMsAfter: 640 }]);
-
-    const pEnd = splitPiperSentences('Fim do parágrafo.', true);
-    expect(pEnd).toEqual([{ text: 'Fim do parágrafo.', pauseMsAfter: 580 }]);
+    expect(qEnd).toEqual([{ text: 'Será mesmo?', pauseMsAfter: 700, kind: 'question' }]);
 
     const mid = splitPiperSentences('Fim da frase.', false);
-    expect(mid).toEqual([{ text: 'Fim da frase.', pauseMsAfter: 380 }]);
+    expect(mid).toEqual([{ text: 'Fim da frase.', pauseMsAfter: 400, kind: 'statement' }]);
+
+    const qMod = getPiperProsodyMultipliers('question');
+    const eMod = getPiperProsodyMultipliers('exclamation');
+    const sMod = getPiperProsodyMultipliers('statement');
+    const cMod = getPiperProsodyMultipliers('comma');
+    expect(qMod.noise).toBeGreaterThan(sMod.noise);
+    expect(qMod.length).toBeGreaterThan(sMod.length);
+    expect(eMod.noise).toBeGreaterThan(sMod.noise);
+    expect(eMod.length).toBeLessThan(sMod.length);
+    expect(cMod.noise).toBeLessThan(sMod.noise);
   });
 
   it('concatenates PCM segments with edge fades and exact silence pauses', () => {

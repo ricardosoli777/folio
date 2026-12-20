@@ -291,7 +291,7 @@ async function synthesizeOverWebSocketUrl(url: string, text: string, voice: stri
     `Path:ssml\r\n\r\n` +
     `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xmlns:mstts="https://www.w3.org/2001/mstts" xml:lang="${locale}">` +
     `<voice name="${voice}">` +
-    `<prosody pitch="+0Hz" rate="+0%" volume="+0%">${safeText}</prosody>` +
+    `<prosody pitch="-2Hz" rate="-6%" volume="+0%">${safeText}</prosody>` +
     `</voice></speak>`;
 
   return new Promise<Uint8Array>((resolve, reject) => {

@@ -53,46 +53,113 @@ export function computePiperNoiseW(
   return Math.max(0.15, Math.min(1.0, safeBase * safeMultiplier));
 }
 
+export type PiperProsodyKind = 'statement' | 'question' | 'exclamation' | 'comma' | 'clause';
+
 export interface PiperSentenceSegment {
   text: string;
   pauseMsAfter: number;
+  kind: PiperProsodyKind;
 }
 
 /**
- * Splits a chunk into individual sentences while preserving terminal punctuation
- * ('.', '?', '!', '…', ';') so eSpeak-NG applies proper final intonation per sentence,
- * and computes explicit natural silence pauses after each sentence and paragraph end.
+ * Per-punctuation expressive VITS modulation multipliers.
+ * Applied on top of each voice's base calm tuning to differentiate questions,
+ * exclamations, statements, commas, and clause breaks naturally.
+ */
+export function getPiperProsodyMultipliers(kind: PiperProsodyKind): {
+  length: number;
+  noise: number;
+  noiseW: number;
+} {
+  switch (kind) {
+    case 'question':
+      return { length: 1.04, noise: 1.15, noiseW: 1.12 };
+    case 'exclamation':
+      return { length: 0.96, noise: 1.18, noiseW: 1.15 };
+    case 'comma':
+      return { length: 1.0, noise: 0.92, noiseW: 0.92 };
+    case 'clause':
+      return { length: 1.0, noise: 0.94, noiseW: 0.94 };
+    default:
+      return { length: 1.0, noise: 0.95, noiseW: 0.95 };
+  }
+}
+
+function splitLongClauseCommas(sentence: string): string[] {
+  const parts: string[] = [];
+  let start = 0;
+  for (let i = 0; i < sentence.length; i++) {
+    if (sentence[i] !== ',') continue;
+    // Skip decimal commas like 19,90 or 3,14
+    const nextChar = sentence[i + 1] ?? '';
+    if (!/\s/.test(nextChar)) continue;
+    const before = sentence.slice(start, i + 1).trim();
+    const after = sentence.slice(i + 1).trim();
+    // Only split at meaningful clause boundaries (skip short lists like "um, dois, três")
+    if (before.length >= 18 && after.length >= 14) {
+      parts.push(before);
+      start = i + 1;
+    }
+  }
+  const tail = sentence.slice(start).trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+/**
+ * Splits a chunk into individual sentences and long comma clauses while preserving
+ * terminal punctuation ('.', '?', '!', '…', ';', ',') so eSpeak-NG applies proper
+ * intonation, and computes explicit natural silence pauses after each segment.
  */
 export function splitPiperSentences(text: string, isParagraphEnd = true): PiperSentenceSegment[] {
   const trimmed = text.trim();
   if (!trimmed) return [];
 
   const rawMatches = trimmed.match(/[^.!?…;]+(?:[.!?…;]+["'”’)\]]*|\s*$)/g) ?? [trimmed];
-  const cleanPieces = rawMatches
+  const cleanSentences = rawMatches
     .map((part) => part.trim())
     .filter((part) => part.length > 0 && /[\p{L}\p{N}]/u.test(part));
 
-  if (cleanPieces.length === 0) return [];
+  if (cleanSentences.length === 0) return [];
 
-  return cleanPieces.map((piece, idx) => {
-    const isLast = idx === cleanPieces.length - 1;
-    const strippedClosing = piece.replace(/["'”’)\]\s]+$/g, '');
-    let pauseMsAfter: number;
+  const out: PiperSentenceSegment[] = [];
+  cleanSentences.forEach((sentence, sIdx) => {
+    const isLastSentence = sIdx === cleanSentences.length - 1;
+    const clauseParts = splitLongClauseCommas(sentence);
 
-    if (strippedClosing.endsWith('?')) {
-      pauseMsAfter = isLast && isParagraphEnd ? 640 : 460;
-    } else if (strippedClosing.endsWith('!')) {
-      pauseMsAfter = isLast && isParagraphEnd ? 600 : 420;
-    } else if (strippedClosing.endsWith('.') || strippedClosing.endsWith('…')) {
-      pauseMsAfter = isLast && isParagraphEnd ? 580 : 380;
-    } else if (strippedClosing.endsWith(';') || strippedClosing.endsWith(':')) {
-      pauseMsAfter = 220;
-    } else {
-      pauseMsAfter = isLast && isParagraphEnd ? 480 : 140;
-    }
+    clauseParts.forEach((piece, cIdx) => {
+      const isLastClause = cIdx === clauseParts.length - 1;
+      if (!isLastClause) {
+        out.push({ text: piece, pauseMsAfter: 180, kind: 'comma' });
+        return;
+      }
 
-    return { text: piece, pauseMsAfter };
+      const strippedClosing = piece.replace(/["'”’)\]\s]+$/g, '');
+      let kind: PiperProsodyKind = 'statement';
+      let pauseMsAfter: number;
+
+      if (strippedClosing.endsWith('?')) {
+        kind = 'question';
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 700 : 520;
+      } else if (strippedClosing.endsWith('!')) {
+        kind = 'exclamation';
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 660 : 460;
+      } else if (strippedClosing.endsWith('.') || strippedClosing.endsWith('…')) {
+        kind = 'statement';
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 640 : 400;
+      } else if (strippedClosing.endsWith(';') || strippedClosing.endsWith(':')) {
+        kind = 'clause';
+        pauseMsAfter = 240;
+      } else {
+        kind = 'statement';
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 520 : 140;
+      }
+
+      out.push({ text: piece, pauseMsAfter, kind });
+    });
   });
+
+  return out;
 }
 
 /**
