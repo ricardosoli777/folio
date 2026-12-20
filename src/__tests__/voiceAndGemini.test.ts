@@ -10,7 +10,10 @@ import {
 } from '../geminiApi';
 import {
   BROKEN_LOCAL_VOICE_IDS,
+  encodeFloat32PcmToWavBlob,
   LOCAL_NEURAL_VOICES,
+  mapIpaToPiperIds,
+  mapIpaToVocabIds,
   synthesizeLocalNeuralWav
 } from '../localNeuralTts';
 import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
@@ -118,12 +121,46 @@ describe('VoiceInputController autoStopSilenceMs', () => {
   });
 });
 
-describe('localNeuralTts broken model removal', () => {
-  it('excludes pt_BR-edresson-low and keeps pt_BR-faber-medium', () => {
+describe('localNeuralTts Kokoro HD and Piper PT-BR voices', () => {
+  it('includes Kokoro Dora/Alex/Santa and Piper Faber/Cadu/Jeff while excluding pt_BR-edresson-low', () => {
     const ids = LOCAL_NEURAL_VOICES.map((v) => v.id);
     expect(ids).not.toContain('pt_BR-edresson-low');
+    expect(ids).toContain('kokoro:pf_dora');
+    expect(ids).toContain('kokoro:pm_alex');
+    expect(ids).toContain('kokoro:pm_santa');
     expect(ids).toContain('pt_BR-faber-medium');
+    expect(ids).toContain('pt_BR-cadu-medium');
+    expect(ids).toContain('pt_BR-jeff-medium');
     expect(BROKEN_LOCAL_VOICE_IDS.has('pt_BR-edresson-low')).toBe(true);
+  });
+
+  it('encodes Float32 PCM samples into valid RIFF/WAVE blobs at 24000 Hz and 22050 Hz', async () => {
+    const samples = new Float32Array([-1.5, -0.5, 0, 0.5, 1.5]);
+    for (const sr of [24000, 22050]) {
+      const wav = encodeFloat32PcmToWavBlob(samples, sr);
+      expect(wav.type).toBe('audio/wav');
+      const buf = new Uint8Array(await wav.arrayBuffer());
+      expect(buf.length).toBe(44 + samples.length * 2);
+      expect(String.fromCharCode(buf[0], buf[1], buf[2], buf[3])).toBe('RIFF');
+      expect(String.fromCharCode(buf[8], buf[9], buf[10], buf[11])).toBe('WAVE');
+      const view = new DataView(buf.buffer);
+      expect(view.getUint32(24, true)).toBe(sr);
+      expect(view.getInt16(44, true)).toBe(-32768);
+      expect(view.getInt16(44 + 8, true)).toBe(32767);
+    }
+  });
+
+  it('maps IPA to Kokoro vocab IDs wrapped in [0, ..., 0] and clamped to maxTokens', () => {
+    const vocab = { a: 43, b: 44, ' ': 16 };
+    const ids = mapIpaToVocabIds('a?b a b', vocab, 6);
+    expect(ids).toEqual([0, 43, 44, 16, 43, 0]);
+    expect(ids.length).toBeLessThanOrEqual(6);
+  });
+
+  it('maps NFD-normalized PT-BR IPA to Piper IDs with BOS, pad, and EOS', () => {
+    const idMap = { '^': [1], _: [0], $: [2], a: [14], '̃': [99], o: [27] };
+    const ids = mapIpaToPiperIds('ã?o', idMap);
+    expect(ids).toEqual([1, 0, 14, 0, 99, 0, 27, 0, 2]);
   });
 
   it('rejects synthesizing pt_BR-edresson-low with a clear error', async () => {
