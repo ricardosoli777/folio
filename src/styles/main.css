@@ -5295,6 +5295,9 @@ html[data-dark='true'] .pdf-hl-rect {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  max-height: 220px;
+  overflow-y: auto;
+  padding-right: 2px;
 }
 
 .local-voice-row {

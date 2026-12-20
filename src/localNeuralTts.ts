@@ -4,7 +4,7 @@ export interface LocalNeuralVoiceInfo {
   id: VoiceId;
   voiceURI: string;
   name: string;
-  lang: 'pt-BR' | 'en-US';
+  lang: 'pt-BR' | 'en-US' | 'en-GB' | 'es-MX' | 'es-ES' | 'de-DE' | 'fr-FR' | 'it-IT';
   sizeLabel: string;
 }
 
@@ -36,6 +36,48 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     name: 'Lessac (EN-US · Neural Offline)',
     lang: 'en-US',
     sizeLabel: '~63 MB'
+  },
+  {
+    id: 'en_GB-alba-medium',
+    voiceURI: 'local:en_GB-alba-medium',
+    name: 'Alba (EN-GB · Neural Offline)',
+    lang: 'en-GB',
+    sizeLabel: '~63 MB'
+  },
+  {
+    id: 'es_MX-ald-medium',
+    voiceURI: 'local:es_MX-ald-medium',
+    name: 'Ald (ES-MX · Neural Offline)',
+    lang: 'es-MX',
+    sizeLabel: '~63 MB'
+  },
+  {
+    id: 'es_ES-davefx-medium',
+    voiceURI: 'local:es_ES-davefx-medium',
+    name: 'Davefx (ES-ES · Neural Offline)',
+    lang: 'es-ES',
+    sizeLabel: '~63 MB'
+  },
+  {
+    id: 'de_DE-thorsten-medium',
+    voiceURI: 'local:de_DE-thorsten-medium',
+    name: 'Thorsten (DE-DE · Neural Offline)',
+    lang: 'de-DE',
+    sizeLabel: '~63 MB'
+  },
+  {
+    id: 'fr_FR-siwis-medium',
+    voiceURI: 'local:fr_FR-siwis-medium',
+    name: 'Siwis (FR-FR · Neural Offline)',
+    lang: 'fr-FR',
+    sizeLabel: '~63 MB'
+  },
+  {
+    id: 'it_IT-riccardo-x_low',
+    voiceURI: 'local:it_IT-riccardo-x_low',
+    name: 'Riccardo (IT-IT · Leve Offline)',
+    lang: 'it-IT',
+    sizeLabel: '~16 MB'
   }
 ];
 
