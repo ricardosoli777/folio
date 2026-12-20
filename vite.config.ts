@@ -10,7 +10,8 @@ function collectFiles(dir: string, baseDir: string, out: string[]): void {
       collectFiles(full, baseDir, out);
     } else if (entry.isFile()) {
       const rel = path.relative(baseDir, full).replace(/\\/g, '/');
-      if (rel !== 'sw.js' && !rel.endsWith('.wasm')) {
+      const baseName = path.basename(rel);
+      if (rel !== 'sw.js' && !rel.endsWith('.wasm') && !baseName.startsWith('_')) {
         out.push(`./${rel}`);
       }
     }
