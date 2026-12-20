@@ -9,6 +9,7 @@ import {
   wrapPcm16AsWav
 } from '../geminiApi';
 import {
+  applyPiperWarmthEq,
   BROKEN_LOCAL_VOICE_IDS,
   computePiperLengthScale,
   computePiperNoiseScale,
@@ -20,6 +21,7 @@ import {
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+  PIPER_TARGET_RMS,
   REMOVED_LOCAL_VOICE_IDS,
   splitPiperSentences,
   synthesizeLocalNeuralWav
@@ -216,23 +218,27 @@ describe('localNeuralTts commercial-safe Piper voices (Helena, Jeff, Tugão & Ko
     expect(faber.lengthScaleMultiplier).toBe(1.32);
     expect(faber.noiseScaleMultiplier).toBe(0.72);
     expect(faber.noiseWMultiplier).toBe(0.75);
+    expect(faber.eqProfile).toBe('faber');
 
     const cadu = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-cadu-medium')!;
     expect(cadu.lengthScaleMultiplier).toBe(1.3);
     expect(cadu.noiseScaleMultiplier).toBe(0.78);
     expect(cadu.noiseWMultiplier).toBe(0.85);
+    expect(cadu.eqProfile).toBe('cadu');
   });
 
-  it('splits sentences and long comma clauses with distinct prosody kinds and natural pauses', () => {
+  it('splits sentences and clause commas with Antônio-calibrated pauses and distinct prosody kinds', () => {
     const segs = splitPiperSentences(
-      'Quando a noite caiu, o silêncio tomou a casa. O que havia ali? Que surpresa!',
+      'Quando a noite caiu, o silêncio tomou a casa. O que havia ali? Que surpresa! Ainda assim, ele continuou lendo.',
       true
     );
     expect(segs).toEqual([
-      { text: 'Quando a noite caiu,', pauseMsAfter: 180, kind: 'comma' },
-      { text: 'o silêncio tomou a casa.', pauseMsAfter: 400, kind: 'statement' },
-      { text: 'O que havia ali?', pauseMsAfter: 520, kind: 'question' },
-      { text: 'Que surpresa!', pauseMsAfter: 660, kind: 'exclamation' }
+      { text: 'Quando a noite caiu,', pauseMsAfter: 280, kind: 'comma' },
+      { text: 'o silêncio tomou a casa.', pauseMsAfter: 680, kind: 'statement' },
+      { text: 'O que havia ali?', pauseMsAfter: 760, kind: 'question' },
+      { text: 'Que surpresa!', pauseMsAfter: 720, kind: 'exclamation' },
+      { text: 'Ainda assim,', pauseMsAfter: 280, kind: 'comma' },
+      { text: 'ele continuou lendo.', pauseMsAfter: 920, kind: 'statement' }
     ]);
 
     // Does NOT split decimal numbers (19,90) or short comma lists (um, dois, três)
@@ -240,16 +246,16 @@ describe('localNeuralTts commercial-safe Piper voices (Helena, Jeff, Tugão & Ko
     expect(noSplit).toEqual([
       {
         text: 'O preço era R$ 19,90 e contamos um, dois, três.',
-        pauseMsAfter: 640,
+        pauseMsAfter: 920,
         kind: 'statement'
       }
     ]);
 
     const qEnd = splitPiperSentences('Será mesmo?', true);
-    expect(qEnd).toEqual([{ text: 'Será mesmo?', pauseMsAfter: 700, kind: 'question' }]);
+    expect(qEnd).toEqual([{ text: 'Será mesmo?', pauseMsAfter: 980, kind: 'question' }]);
 
     const mid = splitPiperSentences('Fim da frase.', false);
-    expect(mid).toEqual([{ text: 'Fim da frase.', pauseMsAfter: 400, kind: 'statement' }]);
+    expect(mid).toEqual([{ text: 'Fim da frase.', pauseMsAfter: 680, kind: 'statement' }]);
 
     const qMod = getPiperProsodyMultipliers('question');
     const eMod = getPiperProsodyMultipliers('exclamation');
@@ -260,6 +266,49 @@ describe('localNeuralTts commercial-safe Piper voices (Helena, Jeff, Tugão & Ko
     expect(eMod.noise).toBeGreaterThan(sMod.noise);
     expect(eMod.length).toBeLessThan(sMod.length);
     expect(cMod.noise).toBeLessThan(sMod.noise);
+  });
+
+  it('applies Antônio-calibrated warmth biquad EQ and RMS matching without clipping or NaN', () => {
+    const sr = 22050;
+    const makeSine = (freq: number, amp = 0.1) => {
+      const buf = new Float32Array(sr);
+      for (let i = 0; i < sr; i++) {
+        buf[i] = Math.sin((2 * Math.PI * freq * i) / sr) * amp;
+      }
+      return buf;
+    };
+    const rmsOf = (b: Float32Array) => {
+      let sq = 0;
+      for (let i = 2000; i < b.length; i++) sq += b[i] * b[i];
+      return Math.sqrt(sq / (b.length - 2000));
+    };
+
+    // Cadu EQ must attenuate 1350 Hz nasal peak relative to 380 Hz warmth band
+    const caduLow = rmsOf(applyPiperWarmthEq(makeSine(380), sr, 'cadu', 0));
+    const caduMid = rmsOf(applyPiperWarmthEq(makeSine(1350), sr, 'cadu', 0));
+    expect(caduLow).toBeGreaterThan(caduMid * 1.6);
+
+    // Faber EQ must boost 420 Hz chest warmth relative to 100 Hz sub-bass boom
+    const faberSub = rmsOf(applyPiperWarmthEq(makeSine(100), sr, 'faber', 0));
+    const faberWarm = rmsOf(applyPiperWarmthEq(makeSine(420), sr, 'faber', 0));
+    expect(faberWarm).toBeGreaterThan(faberSub * 1.6);
+
+    // Normalization toward PIPER_TARGET_RMS stays finite and soft-capped <= 0.89
+    for (const profile of ['faber', 'cadu', 'default'] as const) {
+      const hot = applyPiperWarmthEq(makeSine(400, 0.95), sr, profile, PIPER_TARGET_RMS);
+      let peak = 0;
+      for (let i = 0; i < hot.length; i++) {
+        expect(Number.isFinite(hot[i])).toBe(true);
+        const a = Math.abs(hot[i]);
+        if (a > peak) peak = a;
+      }
+      expect(peak).toBeLessThanOrEqual(0.89);
+
+      const norm = applyPiperWarmthEq(makeSine(400, 0.08), sr, profile, PIPER_TARGET_RMS);
+      const r = rmsOf(norm);
+      expect(r).toBeGreaterThan(0.05);
+      expect(r).toBeLessThan(0.14);
+    }
   });
 
   it('concatenates PCM segments with edge fades and exact silence pauses', () => {

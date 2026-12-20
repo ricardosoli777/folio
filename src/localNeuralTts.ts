@@ -1,5 +1,6 @@
 import type { VoiceId } from '@diffusionstudio/vits-web';
 import {
+  applyPiperWarmthEq,
   computePiperLengthScale,
   computePiperNoiseScale,
   computePiperNoiseW,
@@ -10,12 +11,17 @@ import {
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+  PIPER_EQ_PRESETS,
+  PIPER_TARGET_RMS,
   splitPiperSentences,
+  type PiperEqBand,
+  type PiperEqProfile,
   type PiperProsodyKind
 } from './piperUtils';
 import type { PiperWorkerRequest, PiperWorkerResponse } from './piperWorker';
 
 export {
+  applyPiperWarmthEq,
   computePiperLengthScale,
   computePiperNoiseScale,
   computePiperNoiseW,
@@ -26,7 +32,11 @@ export {
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+  PIPER_EQ_PRESETS,
+  PIPER_TARGET_RMS,
   splitPiperSentences,
+  type PiperEqBand,
+  type PiperEqProfile,
   type PiperProsodyKind
 };
 
@@ -52,6 +62,8 @@ export interface LocalNeuralVoiceInfo {
   lengthScaleMultiplier?: number;
   noiseScaleMultiplier?: number;
   noiseWMultiplier?: number;
+  /** Optional Antônio-calibrated warmth biquad EQ preset */
+  eqProfile?: PiperEqProfile;
   /** Hugging Face repo hosting the model when engine === 'piper-custom' (default: rhasspy/piper-voices) */
   hfRepo?: string;
   /** Relative path inside hfRepo (default: rhasspy/piper-voices) when engine === 'piper-custom' */
@@ -92,7 +104,8 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     espeakLang: 'pt-br',
     lengthScaleMultiplier: 1.32,
     noiseScaleMultiplier: 0.72,
-    noiseWMultiplier: 0.75
+    noiseWMultiplier: 0.75,
+    eqProfile: 'faber'
   },
   {
     id: 'pt_BR-cadu-medium',
@@ -105,7 +118,8 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
     piperPath: 'pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx',
     lengthScaleMultiplier: 1.3,
     noiseScaleMultiplier: 0.78,
-    noiseWMultiplier: 0.85
+    noiseWMultiplier: 0.85,
+    eqProfile: 'cadu'
   },
   // --- Piper Offline EN-US / EN-GB (Public Domain / CC0 / CC BY 4.0) ---
   {
@@ -236,6 +250,7 @@ interface PendingPiperJob {
   lengthScaleMultiplier: number;
   noiseScaleMultiplier: number;
   noiseWMultiplier: number;
+  eqProfile: PiperEqProfile;
   isParagraphEnd: boolean;
   signal?: AbortSignal;
   aborted: boolean;
@@ -300,6 +315,7 @@ function pumpPiperQueue(): void {
       lengthScaleMultiplier: next.lengthScaleMultiplier,
       noiseScaleMultiplier: next.noiseScaleMultiplier,
       noiseWMultiplier: next.noiseWMultiplier,
+      eqProfile: next.eqProfile,
       isParagraphEnd: next.isParagraphEnd
     };
     worker.postMessage(payload);
@@ -649,6 +665,7 @@ export function synthesizeLocalNeuralWav(
       lengthScaleMultiplier: info?.lengthScaleMultiplier ?? PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
       noiseScaleMultiplier: info?.noiseScaleMultiplier ?? PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
       noiseWMultiplier: info?.noiseWMultiplier ?? PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+      eqProfile: info?.eqProfile ?? 'default',
       isParagraphEnd: options?.isParagraphEnd ?? true,
       signal,
       aborted: false,

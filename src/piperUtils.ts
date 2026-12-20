@@ -95,8 +95,8 @@ function splitLongClauseCommas(sentence: string): string[] {
     if (!/\s/.test(nextChar)) continue;
     const before = sentence.slice(start, i + 1).trim();
     const after = sentence.slice(i + 1).trim();
-    // Only split at meaningful clause boundaries (skip short lists like "um, dois, três")
-    if (before.length >= 18 && after.length >= 14) {
+    // Split introductory phrases ("Ainda assim,") and clauses while skipping short lists ("um, dois, três")
+    if (before.length >= 10 && after.length >= 12) {
       parts.push(before);
       start = i + 1;
     }
@@ -107,9 +107,9 @@ function splitLongClauseCommas(sentence: string): string[] {
 }
 
 /**
- * Splits a chunk into individual sentences and long comma clauses while preserving
+ * Splits a chunk into individual sentences and clause commas while preserving
  * terminal punctuation ('.', '?', '!', '…', ';', ',') so eSpeak-NG applies proper
- * intonation, and computes explicit natural silence pauses after each segment.
+ * intonation, and computes Antônio-calibrated silence pauses after each segment.
  */
 export function splitPiperSentences(text: string, isParagraphEnd = true): PiperSentenceSegment[] {
   const trimmed = text.trim();
@@ -130,7 +130,7 @@ export function splitPiperSentences(text: string, isParagraphEnd = true): PiperS
     clauseParts.forEach((piece, cIdx) => {
       const isLastClause = cIdx === clauseParts.length - 1;
       if (!isLastClause) {
-        out.push({ text: piece, pauseMsAfter: 180, kind: 'comma' });
+        out.push({ text: piece, pauseMsAfter: 280, kind: 'comma' });
         return;
       }
 
@@ -140,24 +140,184 @@ export function splitPiperSentences(text: string, isParagraphEnd = true): PiperS
 
       if (strippedClosing.endsWith('?')) {
         kind = 'question';
-        pauseMsAfter = isLastSentence && isParagraphEnd ? 700 : 520;
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 980 : 760;
       } else if (strippedClosing.endsWith('!')) {
         kind = 'exclamation';
-        pauseMsAfter = isLastSentence && isParagraphEnd ? 660 : 460;
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 940 : 720;
       } else if (strippedClosing.endsWith('.') || strippedClosing.endsWith('…')) {
         kind = 'statement';
-        pauseMsAfter = isLastSentence && isParagraphEnd ? 640 : 400;
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 920 : 680;
       } else if (strippedClosing.endsWith(';') || strippedClosing.endsWith(':')) {
         kind = 'clause';
-        pauseMsAfter = 240;
+        pauseMsAfter = 340;
       } else {
         kind = 'statement';
-        pauseMsAfter = isLastSentence && isParagraphEnd ? 520 : 140;
+        pauseMsAfter = isLastSentence && isParagraphEnd ? 620 : 160;
       }
 
       out.push({ text: piece, pauseMsAfter, kind });
     });
   });
+
+  return out;
+}
+
+export type PiperEqProfile = 'faber' | 'cadu' | 'default';
+
+export interface PiperEqBand {
+  type: 'lowshelf' | 'peaking' | 'highshelf';
+  freqHz: number;
+  gainDb: number;
+  q?: number;
+}
+
+/** Target active RMS loudness measured from pt-BR-AntonioNeural (Edge Neural). */
+export const PIPER_TARGET_RMS = 0.084;
+
+export const PIPER_EQ_PRESETS: Record<PiperEqProfile, readonly PiperEqBand[]> = {
+  // Cleans Faber's 55% sub-bass boom (<180Hz), lifts 420Hz chest warmth toward Antonio, softens harsh highs
+  faber: [
+    { type: 'lowshelf', freqHz: 180, gainDb: -3.5, q: 0.7 },
+    { type: 'peaking', freqHz: 420, gainDb: 3.5, q: 0.9 },
+    { type: 'highshelf', freqHz: 3800, gainDb: -2.5, q: 0.7 }
+  ],
+  // Lifts Cadu's 380Hz chest warmth, cuts Cadu's 20% nasal upper-mid peak (1350Hz), softens metallic highs
+  cadu: [
+    { type: 'peaking', freqHz: 380, gainDb: 3.5, q: 0.85 },
+    { type: 'peaking', freqHz: 1350, gainDb: -4.5, q: 0.9 },
+    { type: 'highshelf', freqHz: 4000, gainDb: -2.5, q: 0.7 }
+  ],
+  // Gentle warm audiobook polish for all other 12 Piper voices
+  default: [
+    { type: 'peaking', freqHz: 380, gainDb: 2.0, q: 0.9 },
+    { type: 'peaking', freqHz: 1500, gainDb: -2.0, q: 1.0 },
+    { type: 'highshelf', freqHz: 4200, gainDb: -2.0, q: 0.7 }
+  ]
+};
+
+/**
+ * Applies a standard Robert Bristow-Johnson Audio EQ Cookbook 2nd-order IIR biquad filter in place.
+ */
+function applyBiquadInPlace(buf: Float32Array, sampleRate: number, band: PiperEqBand): void {
+  if (buf.length === 0 || Math.abs(band.gainDb) < 0.01) return;
+  const safeRate = Number.isFinite(sampleRate) && sampleRate > 0 ? sampleRate : 22050;
+  const freq = Math.max(20, Math.min(safeRate * 0.45, band.freqHz));
+  const q = typeof band.q === 'number' && band.q > 0 ? band.q : 0.707;
+  const A = Math.pow(10, band.gainDb / 40);
+  const w0 = (2 * Math.PI * freq) / safeRate;
+  const cosW0 = Math.cos(w0);
+  const sinW0 = Math.sin(w0);
+  const alpha = sinW0 / (2 * q);
+
+  let b0 = 1;
+  let b1 = 0;
+  let b2 = 0;
+  let a0 = 1;
+  let a1 = 0;
+  let a2 = 0;
+
+  if (band.type === 'peaking') {
+    b0 = 1 + alpha * A;
+    b1 = -2 * cosW0;
+    b2 = 1 - alpha * A;
+    a0 = 1 + alpha / A;
+    a1 = -2 * cosW0;
+    a2 = 1 - alpha / A;
+  } else {
+    const twoSqrtAAlpha = 2 * Math.sqrt(A) * alpha;
+    if (band.type === 'lowshelf') {
+      b0 = A * (A + 1 - (A - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = 2 * A * (A - 1 - (A + 1) * cosW0);
+      b2 = A * (A + 1 - (A - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = A + 1 + (A - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = -2 * (A - 1 + (A + 1) * cosW0);
+      a2 = A + 1 + (A - 1) * cosW0 - twoSqrtAAlpha;
+    } else {
+      // highshelf
+      b0 = A * (A + 1 + (A - 1) * cosW0 + twoSqrtAAlpha);
+      b1 = -2 * A * (A - 1 + (A + 1) * cosW0);
+      b2 = A * (A + 1 + (A - 1) * cosW0 - twoSqrtAAlpha);
+      a0 = A + 1 - (A - 1) * cosW0 + twoSqrtAAlpha;
+      a1 = 2 * (A - 1 - (A + 1) * cosW0);
+      a2 = A + 1 - (A - 1) * cosW0 - twoSqrtAAlpha;
+    }
+  }
+
+  const nb0 = b0 / a0;
+  const nb1 = b1 / a0;
+  const nb2 = b2 / a0;
+  const na1 = a1 / a0;
+  const na2 = a2 / a0;
+
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+
+  for (let i = 0; i < buf.length; i++) {
+    const x0 = Number.isFinite(buf[i]) ? buf[i] : 0;
+    const y0 = nb0 * x0 + nb1 * x1 + nb2 * x2 - na1 * y1 - na2 * y2;
+    buf[i] = Number.isFinite(y0) ? y0 : 0;
+    x2 = x1;
+    x1 = x0;
+    y2 = y1;
+    y1 = buf[i];
+  }
+}
+
+/**
+ * Applies Antônio-calibrated warmth biquad EQ and gentle RMS loudness matching
+ * with a soft ceiling at 0.88 so output never clips or contains NaN/Infinity.
+ */
+export function applyPiperWarmthEq(
+  samples: Float32Array,
+  sampleRate: number,
+  profile: PiperEqProfile = 'default',
+  targetRms = PIPER_TARGET_RMS
+): Float32Array {
+  const out = new Float32Array(samples);
+  if (out.length === 0) return out;
+
+  const bands = PIPER_EQ_PRESETS[profile] ?? PIPER_EQ_PRESETS.default;
+  for (const band of bands) {
+    applyBiquadInPlace(out, sampleRate, band);
+  }
+
+  // Compute active RMS over non-silent samples (fallback to full RMS)
+  let activeSq = 0;
+  let activeCount = 0;
+  let fullSq = 0;
+  for (let i = 0; i < out.length; i++) {
+    const s = out[i];
+    const sq = s * s;
+    fullSq += sq;
+    if (Math.abs(s) > 0.008) {
+      activeSq += sq;
+      activeCount++;
+    }
+  }
+  const rms =
+    activeCount > 0 ? Math.sqrt(activeSq / activeCount) : Math.sqrt(fullSq / out.length);
+
+  if (rms > 1e-5 && Number.isFinite(targetRms) && targetRms > 0) {
+    const gain = Math.max(0.65, Math.min(2.2, targetRms / rms));
+    for (let i = 0; i < out.length; i++) {
+      out[i] *= gain;
+    }
+  }
+
+  // Soft ceiling cap at 0.88 to guarantee zero digital clipping
+  let peak = 0;
+  for (let i = 0; i < out.length; i++) {
+    const a = Math.abs(out[i]);
+    if (a > peak) peak = a;
+  }
+  if (peak > 0.88) {
+    const scale = 0.88 / peak;
+    for (let i = 0; i < out.length; i++) {
+      out[i] *= scale;
+    }
+  }
 
   return out;
 }

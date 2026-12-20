@@ -1,4 +1,5 @@
 import {
+  applyPiperWarmthEq,
   computePiperLengthScale,
   computePiperNoiseScale,
   computePiperNoiseW,
@@ -9,7 +10,8 @@ import {
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
   PIPER_DEFAULT_NOISE_W_MULTIPLIER,
-  splitPiperSentences
+  splitPiperSentences,
+  type PiperEqProfile
 } from './piperUtils';
 
 type PiperOpfsDir = 'piper-custom' | 'piper';
@@ -25,6 +27,7 @@ export type PiperWorkerRequest =
       lengthScaleMultiplier?: number;
       noiseScaleMultiplier?: number;
       noiseWMultiplier?: number;
+      eqProfile?: PiperEqProfile;
       isParagraphEnd?: boolean;
     }
   | {
@@ -302,8 +305,13 @@ async function handleSynthesize(
       const outputs = await session.run(feeds);
       const audio = outputs.output?.data as Float32Array | undefined;
       if (audio && audio.length >= 32) {
+        const polished = applyPiperWarmthEq(
+          new Float32Array(audio),
+          sampleRate,
+          req.eqProfile ?? 'default'
+        );
         renderedSegments.push({
-          samples: new Float32Array(audio),
+          samples: polished,
           pauseMsAfter: seg.pauseMsAfter
         });
       }
