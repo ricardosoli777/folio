@@ -4356,7 +4356,8 @@ class FolioApp {
         return false;
       }
       if (q) {
-        const hay = `${b.name} ${formatDisplayTitle(b.name)} ${b.subtitle ?? ''} ${b.excerpt ?? ''}`.toLowerCase();
+        const folderLabel = foldersState.assignments[b.id] ?? '';
+        const hay = `${b.name} ${formatDisplayTitle(b.name)} ${b.subtitle ?? ''} ${b.excerpt ?? ''} ${folderLabel}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -4536,19 +4537,60 @@ class FolioApp {
       });
 
       const currentFolder = foldersState.assignments[book.id] ?? '';
-      const folderBtn = document.createElement('button');
-      folderBtn.type = 'button';
-      folderBtn.className = 'book-folder-btn';
-      folderBtn.title = t('folderAssignTitle');
-      folderBtn.textContent = currentFolder ? `📁 ${currentFolder}` : t('folderNewBtn');
-      folderBtn.addEventListener('click', (e) => {
+      const folderSelect = document.createElement('select');
+      folderSelect.className = 'book-folder-select';
+      folderSelect.title = t('folderAssignTitle');
+      folderSelect.setAttribute('aria-label', t('folderAssignTitle'));
+
+      const noneOpt = document.createElement('option');
+      noneOpt.value = '';
+      noneOpt.textContent = `📁 ${t('folderNoneOption')}`;
+      folderSelect.appendChild(noneOpt);
+
+      for (const fName of foldersState.folders) {
+        const opt = document.createElement('option');
+        opt.value = fName;
+        opt.textContent = `📁 ${fName}`;
+        folderSelect.appendChild(opt);
+      }
+
+      const newOpt = document.createElement('option');
+      newOpt.value = '__new__';
+      newOpt.textContent = `+ ${t('folderNewBtn').replace(/^\+\s*/, '')}...`;
+      folderSelect.appendChild(newOpt);
+
+      folderSelect.value =
+        currentFolder && foldersState.folders.includes(currentFolder) ? currentFolder : '';
+
+      const stopBubble = (e: Event) => e.stopPropagation();
+      folderSelect.addEventListener('click', stopBubble);
+      folderSelect.addEventListener('keydown', stopBubble);
+      folderSelect.addEventListener('change', (e) => {
         e.stopPropagation();
-        const raw = window.prompt(
-          `${t('folderAssignTitle')} (${t('folderNoneOption')}: deixe vazio):`,
-          currentFolder
-        );
-        if (raw === null) return;
-        const nextFolder = raw.trim() || null;
+        const picked = folderSelect.value;
+        if (picked === '__new__') {
+          const raw = window.prompt(t('folderNewPrompt'), '');
+          const clean = raw?.trim() ?? '';
+          if (!clean) {
+            folderSelect.value =
+              currentFolder && foldersState.folders.includes(currentFolder) ? currentFolder : '';
+            return;
+          }
+          addLibraryFolder(clean);
+          assignBookFolder(book.id, clean);
+          if (this.driveSync.isConnected()) {
+            void this.driveSync.ensureSubfolder(clean);
+            if (book.driveFileId) {
+              void this.driveSync.moveFileToFolder(book.driveFileId, clean);
+            }
+          }
+          this.scheduleMetadataSync();
+          this.showToast(t('folderMovedToast', { folder: clean }));
+          void this.refreshLibrary();
+          return;
+        }
+
+        const nextFolder = picked || null;
         assignBookFolder(book.id, nextFolder);
         if (book.driveFileId && this.driveSync.isConnected()) {
           void this.driveSync.moveFileToFolder(book.driveFileId, nextFolder);
@@ -4566,7 +4608,7 @@ class FolioApp {
       actionsRow.className = 'book-card-actions';
       actionsRow.append(ctaBtn, shareBtn);
 
-      body.append(title, folderBtn, progBar, meta, actionsRow);
+      body.append(title, folderSelect, progBar, meta, actionsRow);
       card.append(coverBox, body);
 
       card.addEventListener('click', openHandler);
