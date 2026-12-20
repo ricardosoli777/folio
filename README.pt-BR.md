@@ -45,7 +45,7 @@ Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do
     </td>
     <td width="50%" align="center">
       <img src="./public/screenshots/screen-neural-tts.svg" alt="Narração Neural Offline e Google Gemini" width="100%" />
-      <br /><strong>Narração Neural Offline + Gemini (Folio Pro)</strong><br />17 vozes Piper offline (7 idiomas, Web Worker) + Edge Neural + Gemini TTS
+      <br /><strong>Narração Neural Offline + Gemini (Folio Pro)</strong><br />14 vozes Piper offline (6 idiomas, Web Worker) + Edge Neural + Gemini TTS
     </td>
   </tr>
   <tr>
@@ -192,7 +192,7 @@ A chave fica salva **apenas no IndexedDB do seu aparelho** e é enviada **direto
 - **Dicionário Multilíngue (`Dicionário`)**
   - Consulta em 1 toque pela barra de seleção de texto (ou busca manual) com suporte a **Auto, PT, EN, ES, FR, DE e IT**, definições reais em português (*Dicionário Aberto*), definições em inglês com áudio de pronúncia, redução simples de plural, sinônimos clicáveis, **cache offline de até 200 palavras** e fallback opcional com Gemini IA.
 - **Narração em Áudio Neural Offline (Piper Web Worker) + Edge Neural + Gemini TTS + Timer de Dormir**
-  - **17 vozes neurais offline seguras para uso comercial** armazenadas no aparelho via OPFS (PT-BR: *Helena, Faber, Cadu, Jeff*; PT-PT: *Tugão*; EN-US: *Kristin, Joe, Bryce*; EN-GB: *Alba, Cori*; ES-MX: *Claude, Ald*; ES-ES: *Davefx*; DE-DE: *Thorsten*; FR-FR: *Siwis*; IT-IT: *Paola, Riccardo*) rodando em um **Web Worker dedicado** (`src/piperWorker.ts`) com cache de sessão única e cadência calibrada (`length_scale * 1.18`), sem travar a tela e com pausa/parada imediata.
+  - **14 vozes neurais offline seguras para uso comercial** armazenadas no aparelho via OPFS (PT-BR: *Faber, Cadu* com ajuste suave e tranquilo; EN-US: *Kristin, Joe, Bryce*; EN-GB: *Alba, Cori*; ES-MX: *Claude, Ald*; ES-ES: *Davefx*; DE-DE: *Thorsten*; FR-FR: *Siwis*; IT-IT: *Paola, Riccardo*) rodando em um **Web Worker dedicado** (`src/piperWorker.ts`) com cache de sessão única, síntese frase a frase com pausas naturais em `.`, `?`, `!` e fim de parágrafo, e cadência calma calibrada (`length_scale` 1.24–1.32×), sem travar a tela e com pausa/parada imediata.
   - **Vozes online opcionais Edge Neural** (`/api/tts` — 10 vozes multilíngues em caráter de melhor esforço), além do **Google Gemini 3.8 Flash TTS** com a sua chave gratuita do Google AI Studio.
   - **Interrupção por voz para perguntar à IA:** pause a narração no meio da leitura, faça uma pergunta pelo microfone, ouça a resposta e retome o livro.
   - **Modo Bilíngue** (texto em inglês com áudio em português, ou vice-versa).
@@ -314,7 +314,7 @@ folio/
 │   ├── driveSync.ts             # Auto-sync Google Drive v3 (subpastas + metadados + tombstones)
 │   ├── geminiApi.ts             # Cliente direto Google Gemini no aparelho (chat + TTS 3.8 Flash)
 │   ├── i18n.ts                  # Dicionários Português (pt-BR) e Inglês (en)
-│   ├── localNeuralTts.ts        # Catálogo Piper OPFS e fila do Web Worker (17 vozes comerciais seguras)
+│   ├── localNeuralTts.ts        # Catálogo Piper OPFS e fila do Web Worker (14 vozes comerciais seguras)
 │   ├── piperUtils.ts            # Helpers puros Piper (cadência length_scale, WAV, mapa IPA)
 │   ├── piperWorker.ts           # Web Worker dedicado para síntese ONNX sem travar a tela
 │   ├── main.ts                  # Biblioteca, pastas, stats, dicionário, Salvar como e ponte Android
@@ -355,4 +355,4 @@ folio/
 
 O Folio Paper é distribuído sob a **[Licença MIT](./LICENSE)** — Copyright © 2026 Ricardo Soares.
 
-Para as licenças dos modelos de voz, atribuições obrigatórias **CC BY 4.0** (*Alba*, *Cori* / NVIDIA Hi-Fi TTS, *Siwis*), **Apache 2.0** (*Claude*), **MIT** (*Helena*) e o aviso **GNU GPLv3** referente ao `eSpeak NG` (embutido no `@diffusionstudio/piper-wasm`), consulte **[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)** (também publicado em [foliopaper.app/sobre#licencas](https://foliopaper.app/sobre#licencas)).
+Para as licenças dos modelos de voz, atribuições obrigatórias **CC BY 4.0** (*Alba*, *Cori* / NVIDIA Hi-Fi TTS, *Siwis*), **Apache 2.0** (*Claude*) e o aviso **GNU GPLv3** referente ao `eSpeak NG` (embutido no `@diffusionstudio/piper-wasm`), consulte **[THIRD_PARTY_LICENSES.md](./THIRD_PARTY_LICENSES.md)** (também publicado em [foliopaper.app/sobre#licencas](https://foliopaper.app/sobre#licencas)).

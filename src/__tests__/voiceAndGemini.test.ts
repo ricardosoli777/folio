@@ -11,11 +11,16 @@ import {
 import {
   BROKEN_LOCAL_VOICE_IDS,
   computePiperLengthScale,
+  computePiperNoiseScale,
+  computePiperNoiseW,
+  concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
   getPiperCustomUrls,
   LOCAL_NEURAL_VOICES,
   mapIpaToPiperIds,
   PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+  REMOVED_LOCAL_VOICE_IDS,
+  splitPiperSentences,
   synthesizeLocalNeuralWav
 } from '../localNeuralTts';
 import { EDGE_NEURAL_VOICES, TtsReaderController, type TtsNoticeCode } from '../ttsReader';
@@ -123,43 +128,52 @@ describe('VoiceInputController autoStopSilenceMs', () => {
   });
 });
 
-describe('localNeuralTts commercial-safe Piper voices (Kokoro removed)', () => {
-  it('excludes Kokoro, pt_BR-edresson-low, and non-commercial voices while keeping all 17 commercial-safe Piper voices', () => {
+describe('localNeuralTts commercial-safe Piper voices (Helena, Jeff, Tugão & Kokoro removed)', () => {
+  it('keeps all 14 commercial-safe Piper voices and excludes Helena, Jeff, Tugão, Kokoro, edresson, and non-commercial voices', () => {
     const ids = LOCAL_NEURAL_VOICES.map((v) => v.id);
-    expect(LOCAL_NEURAL_VOICES).toHaveLength(17);
+    expect(LOCAL_NEURAL_VOICES).toHaveLength(14);
     expect(ids.some((id) => id.startsWith('kokoro:'))).toBe(false);
     expect(ids).not.toContain('pt_BR-edresson-low');
+    expect(ids).not.toContain('pt_BR-helena-medium');
+    expect(ids).not.toContain('pt_BR-jeff-medium');
+    expect(ids).not.toContain('pt_PT-tugao-medium');
     expect(ids).not.toContain('en_US-hfc_female-medium');
     expect(ids).not.toContain('en_US-lessac-medium');
-    expect(ids).toContain('pt_BR-helena-medium');
     expect(ids).toContain('pt_BR-faber-medium');
     expect(ids).toContain('pt_BR-cadu-medium');
-    expect(ids).toContain('pt_BR-jeff-medium');
-    expect(ids).toContain('pt_PT-tugao-medium');
     expect(ids).toContain('en_US-kristin-medium');
     expect(ids).toContain('en_US-joe-medium');
     expect(ids).toContain('en_US-bryce-medium');
+    expect(ids).toContain('en_GB-alba-medium');
     expect(ids).toContain('en_GB-cori-medium');
     expect(ids).toContain('es_MX-claude-high');
+    expect(ids).toContain('es_MX-ald-medium');
+    expect(ids).toContain('es_ES-davefx-medium');
+    expect(ids).toContain('de_DE-thorsten-medium');
+    expect(ids).toContain('fr_FR-siwis-medium');
     expect(ids).toContain('it_IT-paola-medium');
+    expect(ids).toContain('it_IT-riccardo-x_low');
     expect(BROKEN_LOCAL_VOICE_IDS.has('pt_BR-edresson-low')).toBe(true);
+    expect(REMOVED_LOCAL_VOICE_IDS.has('pt_BR-helena-medium')).toBe(true);
+    expect(REMOVED_LOCAL_VOICE_IDS.has('pt_BR-jeff-medium')).toBe(true);
+    expect(REMOVED_LOCAL_VOICE_IDS.has('pt_PT-tugao-medium')).toBe(true);
   });
 
-  it('resolves custom Hugging Face repo URLs cleanly for Helena, Tugão, and vits-web voices', () => {
-    const helena = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-helena-medium')!;
-    expect(getPiperCustomUrls(helena)).toEqual({
+  it('resolves custom Hugging Face repo URLs cleanly for Cadu, Paola, and vits-web voices', () => {
+    const cadu = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-cadu-medium')!;
+    expect(getPiperCustomUrls(cadu)).toEqual({
       onnxUrl:
-        'https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/main/pt_BR-helena-medium.onnx',
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx',
       configUrl:
-        'https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium/resolve/main/pt_BR-helena-medium.onnx.json'
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx.json'
     });
 
-    const tugao = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_PT-tugao-medium')!;
-    expect(getPiperCustomUrls(tugao)).toEqual({
+    const paola = LOCAL_NEURAL_VOICES.find((v) => v.id === 'it_IT-paola-medium')!;
+    expect(getPiperCustomUrls(paola)).toEqual({
       onnxUrl:
-        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx',
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/paola/medium/it_IT-paola-medium.onnx',
       configUrl:
-        'https://huggingface.co/rhasspy/piper-voices/resolve/main/pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx.json'
+        'https://huggingface.co/rhasspy/piper-voices/resolve/main/it/it_IT/paola/medium/it_IT-paola-medium.onnx.json'
     });
 
     const faber = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-faber-medium')!;
@@ -188,17 +202,77 @@ describe('localNeuralTts commercial-safe Piper voices (Kokoro removed)', () => {
     expect(ids).toEqual([1, 0, 14, 0, 99, 0, 27, 0, 2]);
   });
 
-  it('computes calmer default Piper length_scale values safely clamped to [0.5, 2.5]', () => {
-    expect(PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER).toBeGreaterThan(1.05);
-    expect(PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER).toBe(1.18);
-    expect(computePiperLengthScale(1.0)).toBeCloseTo(1.18, 5);
-    expect(computePiperLengthScale(undefined)).toBeCloseTo(1.18, 5);
+  it('tunes Faber and Cadu slower and softer with clamped VITS helpers', () => {
+    expect(PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER).toBe(1.24);
+    expect(computePiperLengthScale(1.0)).toBeCloseTo(1.24, 5);
+    expect(computePiperLengthScale(undefined)).toBeCloseTo(1.24, 5);
     expect(computePiperLengthScale(0.1, 1.0)).toBe(0.5);
     expect(computePiperLengthScale(4.0, 1.0)).toBe(2.5);
+    expect(computePiperNoiseScale(0.667, 0.72)).toBeCloseTo(0.48024, 4);
+    expect(computePiperNoiseW(0.8, 0.75)).toBeCloseTo(0.6, 5);
+
+    const faber = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-faber-medium')!;
+    expect(faber.lengthScaleMultiplier).toBe(1.32);
+    expect(faber.noiseScaleMultiplier).toBe(0.72);
+    expect(faber.noiseWMultiplier).toBe(0.75);
+
+    const cadu = LOCAL_NEURAL_VOICES.find((v) => v.id === 'pt_BR-cadu-medium')!;
+    expect(cadu.lengthScaleMultiplier).toBe(1.3);
+    expect(cadu.noiseScaleMultiplier).toBe(0.78);
+    expect(cadu.noiseWMultiplier).toBe(0.85);
   });
 
-  it('rejects synthesizing removed Kokoro and edresson voices with a clear error', async () => {
+  it('splits sentences with natural punctuation and paragraph-end pauses', () => {
+    const segs = splitPiperSentences('Ele abriu o livro. O que havia ali? Que surpresa!', true);
+    expect(segs).toEqual([
+      { text: 'Ele abriu o livro.', pauseMsAfter: 380 },
+      { text: 'O que havia ali?', pauseMsAfter: 460 },
+      { text: 'Que surpresa!', pauseMsAfter: 600 }
+    ]);
+
+    const qEnd = splitPiperSentences('Será mesmo?', true);
+    expect(qEnd).toEqual([{ text: 'Será mesmo?', pauseMsAfter: 640 }]);
+
+    const pEnd = splitPiperSentences('Fim do parágrafo.', true);
+    expect(pEnd).toEqual([{ text: 'Fim do parágrafo.', pauseMsAfter: 580 }]);
+
+    const mid = splitPiperSentences('Fim da frase.', false);
+    expect(mid).toEqual([{ text: 'Fim da frase.', pauseMsAfter: 380 }]);
+  });
+
+  it('concatenates PCM segments with edge fades and exact silence pauses', () => {
+    const segA = new Float32Array(200).fill(0.5);
+    const segB = new Float32Array(200).fill(0.5);
+    const combined = concatAudioSegmentsWithPauses(
+      [
+        { samples: segA, pauseMsAfter: 500 },
+        { samples: segB, pauseMsAfter: 250 }
+      ],
+      1000
+    );
+    expect(combined.length).toBe(200 + 500 + 200 + 250);
+    // Edge fade starts at 0 and rises smoothly
+    expect(combined[0]).toBe(0);
+    expect(combined[50]).toBeCloseTo(0.5, 5);
+    // Silence pause between segA and segB is strictly 0
+    expect(combined[200]).toBe(0);
+    expect(combined[450]).toBe(0);
+    expect(combined[699]).toBe(0);
+    // Final paragraph pause is strictly 0
+    expect(combined[combined.length - 1]).toBe(0);
+  });
+
+  it('rejects synthesizing removed Kokoro, Helena, Jeff, Tugão, and edresson voices with a clear error', async () => {
     await expect(synthesizeLocalNeuralWav('pt_BR-edresson-low', 'Olá mundo')).rejects.toThrow(
+      'UNSUPPORTED_LOCAL_VOICE'
+    );
+    await expect(synthesizeLocalNeuralWav('pt_BR-helena-medium', 'Olá mundo')).rejects.toThrow(
+      'UNSUPPORTED_LOCAL_VOICE'
+    );
+    await expect(synthesizeLocalNeuralWav('pt_BR-jeff-medium', 'Olá mundo')).rejects.toThrow(
+      'UNSUPPORTED_LOCAL_VOICE'
+    );
+    await expect(synthesizeLocalNeuralWav('pt_PT-tugao-medium', 'Olá mundo')).rejects.toThrow(
       'UNSUPPORTED_LOCAL_VOICE'
     );
     await expect(synthesizeLocalNeuralWav('kokoro:pf_dora', 'Olá mundo')).rejects.toThrow(
@@ -491,6 +565,25 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(notices).toHaveLength(1);
     expect(notices[0].code).toBe('edge_failed');
     expect(notices[0].detail).toBe('HTTP 502 upstream');
+  });
+
+  it('migrates saved local:pt_BR-helena-medium voice to edge:pt-BR-FranciscaNeural', () => {
+    setupDomMocks();
+    localStorage.setItem(
+      'folio.tts.v1',
+      JSON.stringify({
+        rate: 1.0,
+        voiceURI: 'local:pt_BR-helena-medium',
+        geminiEnabled: false,
+        lastGeminiVoiceURI: 'gemini:Sulafat',
+        bilingualMode: 'off'
+      })
+    );
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined
+    });
+    expect(controller.getEffectiveVoiceURI('pt-BR')).toBe('edge:pt-BR-FranciscaNeural');
   });
 
   it('migrates saved local:kokoro: voice to edge:pt-BR-FranciscaNeural', () => {

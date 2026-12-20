@@ -6,9 +6,9 @@ This document lists the licenses, upstream sources, and required attributions fo
 
 ---
 
-## 1. Offline Neural Voice Models (Piper — 17 Models)
+## 1. Offline Neural Voice Models (Piper — 14 Models)
 
-All 17 downloadable offline neural voice models included in Folio Paper permit **commercial use**. Models are downloaded on demand directly to the user's device (OPFS) and are not embedded inside the app binary.
+All 14 downloadable offline neural voice models included in Folio Paper permit **commercial use**. Models are downloaded on demand directly to the user's device (OPFS) and are not embedded inside the app binary.
 
 ### CC0 1.0 Universal (Public Domain Dedication)
 
@@ -16,8 +16,6 @@ All 17 downloadable offline neural voice models included in Folio Paper permit *
 | :--- | :--- | :--- | :--- |
 | `pt_BR-faber-medium` | Faber | `pt-BR` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
 | `pt_BR-cadu-medium` | Cadu | `pt-BR` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
-| `pt_BR-jeff-medium` | Jeff | `pt-BR` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
-| `pt_PT-tugao-medium` | Tugão | `pt-PT` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
 | `en_US-joe-medium` | Joe | `en-US` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
 | `es_ES-davefx-medium` | Davefx | `es-ES` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
 | `it_IT-paola-medium` | Paola | `it-IT` | [Open Home Foundation Voice Datasets](https://github.com/OHF-Voice/voice-datasets) (`rhasspy/piper-voices`) |
@@ -31,12 +29,6 @@ All 17 downloadable offline neural voice models included in Folio Paper permit *
 | `en_US-bryce-medium` | Bryce | `en-US` | Public Domain — [LibriVox](https://librivox.org) (`rhasspy/piper-voices`) |
 | `es_MX-ald-medium` | Ald | `es-MX` | [Unlicense](https://unlicense.org) — `rmcpantoja/Ald_Mexican_Spanish_speech_dataset` (`rhasspy/piper-voices`) |
 | `it_IT-riccardo-x_low` | Riccardo | `it-IT` | [M-AILABS Speech Dataset](https://www.caito.de/2019/01/03/the-m-ailabs-speech-dataset/) (LibriVox public-domain sources; free for commercial ML use) |
-
-### MIT License
-
-| Voice ID | Display Name | Language | Source |
-| :--- | :--- | :--- | :--- |
-| `pt_BR-helena-medium` | Helena | `pt-BR` | [`brunodbarros/piper-tts-pt_BR-helena-medium`](https://huggingface.co/brunodbarros/piper-tts-pt_BR-helena-medium) (MIT License; note: training dataset is not listed in the upstream model card) |
 
 ### Apache License 2.0
 
@@ -52,7 +44,7 @@ All 17 downloadable offline neural voice models included in Folio Paper permit *
 | `en_GB-cori-medium` | Cori | `en-GB` | NVIDIA Corporation — *Hi-Fi Multi-Speaker English TTS Dataset* (Bakhturina, Lavrukhin, Ginsburg & Zhang, Interspeech 2021, [https://arxiv.org/abs/2104.01497](https://arxiv.org/abs/2104.01497)), [https://www.openslr.org/109/](https://www.openslr.org/109/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 | `fr_FR-siwis-medium` | Siwis | `fr-FR` | *SIWIS French Speech Synthesis Database* — [https://datashare.is.ed.ac.uk/handle/10283/2353](https://datashare.is.ed.ac.uk/handle/10283/2353), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). |
 
-> **Excluded models:** Non-commercial (`CC BY-NC`), research-only, copyleft (`AGPLv3`), and broken models (including `pt_BR-edresson-low`, `dii`, `miro`, `en_US-ryan-medium`, `en_US-hfc_female-medium`, `en_US-lessac-medium`, and `fr_FR-tom-medium`) are intentionally excluded from Folio Paper.
+> **Excluded / removed models:** Non-commercial (`CC BY-NC`), research-only, copyleft (`AGPLv3`), broken, and user-removed models (including `pt_BR-edresson-low`, `pt_BR-helena-medium`, `pt_BR-jeff-medium`, `pt_PT-tugao-medium`, `dii`, `miro`, `en_US-ryan-medium`, `en_US-hfc_female-medium`, `en_US-lessac-medium`, and `fr_FR-tom-medium`) are excluded from Folio Paper.
 
 ---
 

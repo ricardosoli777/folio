@@ -1,17 +1,29 @@
 import type { VoiceId } from '@diffusionstudio/vits-web';
 import {
   computePiperLengthScale,
+  computePiperNoiseScale,
+  computePiperNoiseW,
+  concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
   mapIpaToPiperIds,
-  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+  splitPiperSentences
 } from './piperUtils';
 import type { PiperWorkerRequest, PiperWorkerResponse } from './piperWorker';
 
 export {
   computePiperLengthScale,
+  computePiperNoiseScale,
+  computePiperNoiseW,
+  concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavBlob,
   mapIpaToPiperIds,
-  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+  splitPiperSentences
 };
 
 export type LocalNeuralEngine = 'piper-custom' | 'piper-vits';
@@ -22,7 +34,6 @@ export interface LocalNeuralVoiceInfo {
   name: string;
   lang:
     | 'pt-BR'
-    | 'pt-PT'
     | 'en-US'
     | 'en-GB'
     | 'es-MX'
@@ -33,6 +44,10 @@ export interface LocalNeuralVoiceInfo {
   sizeLabel: string;
   engine: LocalNeuralEngine;
   espeakLang: string;
+  /** Optional per-voice calm/smooth VITS tuning multipliers */
+  lengthScaleMultiplier?: number;
+  noiseScaleMultiplier?: number;
+  noiseWMultiplier?: number;
   /** Hugging Face repo hosting the model when engine === 'piper-custom' (default: rhasspy/piper-voices) */
   hfRepo?: string;
   /** Relative path inside hfRepo (default: rhasspy/piper-voices) when engine === 'piper-custom' */
@@ -40,6 +55,11 @@ export interface LocalNeuralVoiceInfo {
 }
 
 export const BROKEN_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set(['pt_BR-edresson-low']);
+export const REMOVED_LOCAL_VOICE_IDS: ReadonlySet<string> = new Set([
+  'pt_BR-helena-medium',
+  'pt_BR-jeff-medium',
+  'pt_PT-tugao-medium'
+]);
 
 const DEFAULT_PIPER_HF_REPO = 'rhasspy/piper-voices';
 const PIPER_CUSTOM_OPFS_DIR = 'piper-custom';
@@ -57,57 +77,31 @@ export function getPiperCustomUrls(
 }
 
 export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
-  // --- Piper Offline PT-BR (MIT / CC0 · ~60 MB each · ultra fast on CPU) ---
-  {
-    id: 'pt_BR-helena-medium',
-    voiceURI: 'local:pt_BR-helena-medium',
-    name: 'Helena (PT-BR · Feminina · Piper Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~61 MB',
-    engine: 'piper-custom',
-    espeakLang: 'pt-br',
-    hfRepo: 'brunodbarros/piper-tts-pt_BR-helena-medium',
-    piperPath: 'pt_BR-helena-medium.onnx'
-  },
+  // --- Piper Offline PT-BR (CC0 · ~60 MB each · tuned calm & smooth) ---
   {
     id: 'pt_BR-faber-medium',
     voiceURI: 'local:pt_BR-faber-medium',
-    name: 'Faber (PT-BR · Piper Offline)',
+    name: 'Faber (PT-BR · Suave · Piper Offline)',
     lang: 'pt-BR',
     sizeLabel: '~60 MB',
     engine: 'piper-vits',
-    espeakLang: 'pt-br'
+    espeakLang: 'pt-br',
+    lengthScaleMultiplier: 1.32,
+    noiseScaleMultiplier: 0.72,
+    noiseWMultiplier: 0.75
   },
   {
     id: 'pt_BR-cadu-medium',
     voiceURI: 'local:pt_BR-cadu-medium',
-    name: 'Cadu (PT-BR · Piper Offline)',
+    name: 'Cadu (PT-BR · Suave · Piper Offline)',
     lang: 'pt-BR',
     sizeLabel: '~60 MB',
     engine: 'piper-custom',
     espeakLang: 'pt-br',
-    piperPath: 'pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx'
-  },
-  {
-    id: 'pt_BR-jeff-medium',
-    voiceURI: 'local:pt_BR-jeff-medium',
-    name: 'Jeff (PT-BR · Piper Offline)',
-    lang: 'pt-BR',
-    sizeLabel: '~60 MB',
-    engine: 'piper-custom',
-    espeakLang: 'pt-br',
-    piperPath: 'pt/pt_BR/jeff/medium/pt_BR-jeff-medium.onnx'
-  },
-  // --- Piper Offline PT-PT (CC0) ---
-  {
-    id: 'pt_PT-tugao-medium',
-    voiceURI: 'local:pt_PT-tugao-medium',
-    name: 'Tugão (PT-PT · Piper Offline)',
-    lang: 'pt-PT',
-    sizeLabel: '~60 MB',
-    engine: 'piper-custom',
-    espeakLang: 'pt',
-    piperPath: 'pt/pt_PT/tug%C3%A3o/medium/pt_PT-tug%C3%A3o-medium.onnx'
+    piperPath: 'pt/pt_BR/cadu/medium/pt_BR-cadu-medium.onnx',
+    lengthScaleMultiplier: 1.3,
+    noiseScaleMultiplier: 0.78,
+    noiseWMultiplier: 0.85
   },
   // --- Piper Offline EN-US / EN-GB (Public Domain / CC0 / CC BY 4.0) ---
   {
@@ -227,7 +221,7 @@ export const LOCAL_NEURAL_VOICES: readonly LocalNeuralVoiceInfo[] = [
 const STORED_MIRROR_KEY = 'folio.tts.localStored.v1';
 
 let vitsModulePromise: Promise<typeof import('@diffusionstudio/vits-web')> | null = null;
-let legacyKokoroCleanupDone = false;
+let legacyCleanupDone = false;
 
 interface PendingPiperJob {
   id: number;
@@ -235,6 +229,10 @@ interface PendingPiperJob {
   opfsDir: 'piper-custom' | 'piper';
   espeakLang: string;
   text: string;
+  lengthScaleMultiplier: number;
+  noiseScaleMultiplier: number;
+  noiseWMultiplier: number;
+  isParagraphEnd: boolean;
   signal?: AbortSignal;
   aborted: boolean;
   cleanupAbort?: () => void;
@@ -295,7 +293,10 @@ function pumpPiperQueue(): void {
       opfsDir: next.opfsDir,
       espeakLang: next.espeakLang,
       text: next.text,
-      lengthScaleMultiplier: PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+      lengthScaleMultiplier: next.lengthScaleMultiplier,
+      noiseScaleMultiplier: next.noiseScaleMultiplier,
+      noiseWMultiplier: next.noiseWMultiplier,
+      isParagraphEnd: next.isParagraphEnd
     };
     worker.postMessage(payload);
     return;
@@ -363,7 +364,12 @@ function loadVitsModule() {
 }
 
 function isUsableLocalVoiceId(id: string): boolean {
-  return Boolean(id) && !BROKEN_LOCAL_VOICE_IDS.has(id) && !id.startsWith('kokoro:');
+  return (
+    Boolean(id) &&
+    !BROKEN_LOCAL_VOICE_IDS.has(id) &&
+    !REMOVED_LOCAL_VOICE_IDS.has(id) &&
+    !id.startsWith('kokoro:')
+  );
 }
 
 function saveStoredMirror(ids: string[]): void {
@@ -396,14 +402,18 @@ export function isLocalNeuralTtsSupported(): boolean {
   );
 }
 
-async function cleanupLegacyKokoroOpfs(): Promise<void> {
-  if (legacyKokoroCleanupDone || !isLocalNeuralTtsSupported()) return;
-  legacyKokoroCleanupDone = true;
+async function cleanupLegacyLocalOpfs(): Promise<void> {
+  if (legacyCleanupDone || !isLocalNeuralTtsSupported()) return;
+  legacyCleanupDone = true;
   try {
     const root = await navigator.storage.getDirectory();
     await root.removeEntry('kokoro', { recursive: true });
   } catch {
     // Directory did not exist or could not be removed
+  }
+  for (const removedId of REMOVED_LOCAL_VOICE_IDS) {
+    await deleteOpfsFile(PIPER_CUSTOM_OPFS_DIR, `${removedId}.onnx`);
+    await deleteOpfsFile(PIPER_CUSTOM_OPFS_DIR, `${removedId}.onnx.json`);
   }
 }
 
@@ -499,7 +509,7 @@ async function downloadToOpfsWithProgress(
 
 export async function getStoredLocalVoiceIds(): Promise<string[]> {
   if (!isLocalNeuralTtsSupported()) return [];
-  void cleanupLegacyKokoroOpfs();
+  void cleanupLegacyLocalOpfs();
   try {
     const ids = new Set<string>();
 
@@ -610,7 +620,8 @@ export async function removeLocalVoice(voiceId: string): Promise<void> {
 export function synthesizeLocalNeuralWav(
   voiceId: string,
   text: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { isParagraphEnd?: boolean }
 ): Promise<Blob> {
   if (!isUsableLocalVoiceId(voiceId)) {
     return Promise.reject(new Error('UNSUPPORTED_LOCAL_VOICE'));
@@ -631,6 +642,10 @@ export function synthesizeLocalNeuralWav(
       opfsDir,
       espeakLang,
       text,
+      lengthScaleMultiplier: info?.lengthScaleMultiplier ?? PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+      noiseScaleMultiplier: info?.noiseScaleMultiplier ?? PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
+      noiseWMultiplier: info?.noiseWMultiplier ?? PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+      isParagraphEnd: options?.isParagraphEnd ?? true,
       signal,
       aborted: false,
       resolve,

@@ -1,8 +1,14 @@
 import {
   computePiperLengthScale,
+  computePiperNoiseScale,
+  computePiperNoiseW,
+  concatAudioSegmentsWithPauses,
   encodeFloat32PcmToWavArrayBuffer,
   mapIpaToPiperIds,
-  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
+  PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER,
+  PIPER_DEFAULT_NOISE_W_MULTIPLIER,
+  splitPiperSentences
 } from './piperUtils';
 
 type PiperOpfsDir = 'piper-custom' | 'piper';
@@ -16,6 +22,9 @@ export type PiperWorkerRequest =
       espeakLang: string;
       text: string;
       lengthScaleMultiplier?: number;
+      noiseScaleMultiplier?: number;
+      noiseWMultiplier?: number;
+      isParagraphEnd?: boolean;
     }
   | {
       type: 'release';
@@ -237,38 +246,63 @@ async function handleSynthesize(
       cachedCfgMap.set(key, cfg);
     }
 
-    const ipa = await phonemizeToIpa(req.text, cfg.espeak?.voice || req.espeakLang);
-    const ids = mapIpaToPiperIds(ipa, cfg.phoneme_id_map);
-    if (ids.length <= 3) {
-      throw new Error('PIPER_EMPTY_PHONEMES');
-    }
-
     const session = await getOrCreateSession(key, ort, req.opfsDir, req.voiceId);
+    const espeakVoice = cfg.espeak?.voice || req.espeakLang;
+    const sampleRate = cfg.audio.sample_rate || 22050;
     const lengthScale = computePiperLengthScale(
       cfg.inference.length_scale,
       req.lengthScaleMultiplier ?? PIPER_DEFAULT_LENGTH_SCALE_MULTIPLIER
     );
+    const noiseScale = computePiperNoiseScale(
+      cfg.inference.noise_scale,
+      req.noiseScaleMultiplier ?? PIPER_DEFAULT_NOISE_SCALE_MULTIPLIER
+    );
+    const noiseW = computePiperNoiseW(
+      cfg.inference.noise_w,
+      req.noiseWMultiplier ?? PIPER_DEFAULT_NOISE_W_MULTIPLIER
+    );
+    const hasSpeakers = Boolean(cfg.speaker_id_map && Object.keys(cfg.speaker_id_map).length > 0);
+    const isParagraphEnd = req.isParagraphEnd ?? true;
 
-    const feeds: Record<string, import('onnxruntime-web').Tensor> = {
-      input: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
-      input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
-      scales: new ort.Tensor(
-        'float32',
-        Float32Array.from([cfg.inference.noise_scale, lengthScale, cfg.inference.noise_w]),
-        [3]
-      )
-    };
-    if (cfg.speaker_id_map && Object.keys(cfg.speaker_id_map).length > 0) {
-      feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+    const rawSegments = splitPiperSentences(req.text, isParagraphEnd);
+    const segments =
+      rawSegments.length > 0
+        ? rawSegments
+        : [{ text: req.text.trim(), pauseMsAfter: isParagraphEnd ? 520 : 140 }];
+
+    const renderedSegments: Array<{ samples: Float32Array; pauseMsAfter: number }> = [];
+
+    for (const seg of segments) {
+      if (!seg.text) continue;
+      const ipa = await phonemizeToIpa(seg.text, espeakVoice);
+      const ids = mapIpaToPiperIds(ipa, cfg.phoneme_id_map);
+      if (ids.length <= 3) continue;
+
+      const feeds: Record<string, import('onnxruntime-web').Tensor> = {
+        input: new ort.Tensor('int64', BigInt64Array.from(ids.map(BigInt)), [1, ids.length]),
+        input_lengths: new ort.Tensor('int64', BigInt64Array.from([BigInt(ids.length)]), [1]),
+        scales: new ort.Tensor('float32', Float32Array.from([noiseScale, lengthScale, noiseW]), [3])
+      };
+      if (hasSpeakers) {
+        feeds.sid = new ort.Tensor('int64', BigInt64Array.from([0n]), [1]);
+      }
+
+      const outputs = await session.run(feeds);
+      const audio = outputs.output?.data as Float32Array | undefined;
+      if (audio && audio.length >= 32) {
+        renderedSegments.push({
+          samples: new Float32Array(audio),
+          pauseMsAfter: seg.pauseMsAfter
+        });
+      }
     }
 
-    const outputs = await session.run(feeds);
-    const audio = outputs.output?.data as Float32Array | undefined;
-    if (!audio || audio.length < 32) {
+    if (renderedSegments.length === 0) {
       throw new Error('PIPER_EMPTY_AUDIO');
     }
 
-    const wavBuffer = encodeFloat32PcmToWavArrayBuffer(audio, cfg.audio.sample_rate || 22050);
+    const combined = concatAudioSegmentsWithPauses(renderedSegments, sampleRate);
+    const wavBuffer = encodeFloat32PcmToWavArrayBuffer(combined, sampleRate);
     workerScope.postMessage({ type: 'result', id: req.id, wavBuffer }, [wavBuffer]);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);

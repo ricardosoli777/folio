@@ -298,6 +298,9 @@ function loadTtsPrefs(): TtsPrefs {
     const rawVoice = typeof parsed.voiceURI === 'string' ? parsed.voiceURI : '';
     const migratedVoice =
       rawVoice === 'local:pt_BR-edresson-low' ||
+      rawVoice === 'local:pt_BR-helena-medium' ||
+      rawVoice === 'local:pt_BR-jeff-medium' ||
+      rawVoice === 'local:pt_PT-tugao-medium' ||
       rawVoice.startsWith('browser:') ||
       rawVoice.startsWith('local:kokoro:')
         ? ''
@@ -360,6 +363,7 @@ export interface TtsReaderCallbacks {
 export interface SpeechChunkItem {
   blockIdx: number;
   text: string;
+  isParagraphEnd?: boolean;
 }
 
 interface ResolvedVoiceTarget {
@@ -916,9 +920,13 @@ export class TtsReaderController {
           ? splitFirstChunkFast(block.text, firstMax, restMax)
           : splitTextForSpeech(block.text, restMax)
       ).filter((piece) => hasSpeakableText(piece));
-      for (const piece of pieces) {
-        items.push({ blockIdx: block.idx, text: piece });
-      }
+      pieces.forEach((piece, idx) => {
+        items.push({
+          blockIdx: block.idx,
+          text: piece,
+          isParagraphEnd: idx === pieces.length - 1
+        });
+      });
     }
 
     if (items.length === 0) {
@@ -946,7 +954,8 @@ export class TtsReaderController {
     blockIdx: number,
     provider: TtsProvider,
     voiceId: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    isParagraphEnd = true
   ): Promise<string> {
     let textToSpeak = text;
     const mode = this.prefs.bilingualMode;
@@ -993,7 +1002,9 @@ export class TtsReaderController {
 
     if (provider === 'local') {
       const { synthesizeLocalNeuralWav } = await import('./localNeuralTts');
-      const blob = await synthesizeLocalNeuralWav(voiceId, sanitizedSpeech || text, signal);
+      const blob = await synthesizeLocalNeuralWav(voiceId, sanitizedSpeech || text, signal, {
+        isParagraphEnd
+      });
       if (signal?.aborted) {
         throw new DOMException('Aborted', 'AbortError');
       }
@@ -1085,7 +1096,8 @@ export class TtsReaderController {
         item.blockIdx,
         provider,
         voiceId,
-        signal
+        signal,
+        item.isParagraphEnd ?? true
       );
       if (gen !== this.generation || signal.aborted) {
         URL.revokeObjectURL(url);
@@ -1147,10 +1159,12 @@ export class TtsReaderController {
       if (gen !== this.generation || nextBlocks.length === 0) return;
       const firstBlock = nextBlocks[0];
       const { firstMax, restMax } = this.getChunkSplitLimits(provider);
-      const firstPiece = splitFirstChunkFast(firstBlock.text, firstMax, restMax).find((p) =>
+      const nextPieces = splitFirstChunkFast(firstBlock.text, firstMax, restMax).filter((p) =>
         hasSpeakableText(p)
       );
+      const firstPiece = nextPieces[0];
       if (!firstPiece) return;
+      const isFirstPieceParagraphEnd = nextPieces.length === 1;
 
       const voiceId = this.resolveBilingualVoiceAndLang(
         provider,
@@ -1178,7 +1192,14 @@ export class TtsReaderController {
       const entry: { url?: string; promise: Promise<string> } = {
         promise: Promise.resolve('')
       };
-      entry.promise = this.synthesizeNeuralAudioUrl(firstPiece, firstBlock.idx, provider, voiceId)
+      entry.promise = this.synthesizeNeuralAudioUrl(
+        firstPiece,
+        firstBlock.idx,
+        provider,
+        voiceId,
+        undefined,
+        isFirstPieceParagraphEnd
+      )
         .then((url) => {
           if (!this.crossPageCache.has(crossKey)) {
             return url;
@@ -1451,7 +1472,11 @@ export class TtsReaderController {
     this.retreatPageFn = null;
     this.peekNextBlocksFn = null;
     this.callbacks.onHighlight(null);
-    this.queue = pieces.map((piece) => ({ blockIdx: -1, text: piece }));
+    this.queue = pieces.map((piece, idx) => ({
+      blockIdx: -1,
+      text: piece,
+      isParagraphEnd: idx === pieces.length - 1
+    }));
     this.cursor = 0;
     this.registerMediaSessionHandlers();
     this.syncMediaSessionMetadata();
