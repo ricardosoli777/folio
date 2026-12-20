@@ -472,6 +472,7 @@ public class MainActivity extends Activity {
         }
         String lower = clean.toLowerCase(Locale.ROOT);
         if (!lower.endsWith(".pdf")
+                && !lower.endsWith(".epub")
                 && !lower.endsWith(".xml")
                 && !lower.endsWith(".docx")
                 && !lower.endsWith(".xlsx")
@@ -484,6 +485,7 @@ public class MainActivity extends Activity {
 
     private String extensionForMime(String mimeType) {
         String lower = mimeType.toLowerCase(Locale.ROOT);
+        if (lower.contains("epub")) return ".epub";
         if (lower.contains("xml")) return ".xml";
         if (lower.contains("wordprocessingml")) return ".docx";
         if (lower.contains("spreadsheetml")) return ".xlsx";

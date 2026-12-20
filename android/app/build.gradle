@@ -2,7 +2,8 @@ plugins {
     id 'com.android.application'
 }
 
-def appHost = (System.getenv("FOLIO_APP_HOST") ?: "your-folio.vercel.app").trim()
+def rawAppHost = (System.getenv("FOLIO_APP_HOST") ?: "").trim().replaceFirst('^https?://', '').replaceFirst('/.*$', '')
+def appHost = rawAppHost.isEmpty() ? "foliopaper.app" : rawAppHost
 def ksFile = file("keystore.p12")
 def ksPassword = (System.getenv("ANDROID_KEYSTORE_PASSWORD") ?: "").trim()
 def ksAlias = (System.getenv("ANDROID_KEY_ALIAS") ?: "").trim()
@@ -16,8 +17,8 @@ android {
         applicationId 'app.folio.reader'
         minSdk 24
         targetSdk 36
-        versionCode 4
-        versionName "1.1.0"
+        versionCode 5
+        versionName "1.2.0"
 
         buildConfigField "String", "FOLIO_APP_HOST", "\"${appHost}\""
         manifestPlaceholders = [folioHost: appHost]
@@ -60,6 +61,7 @@ android {
 
 dependencies {
     implementation 'com.google.androidbrowserhelper:androidbrowserhelper:2.8.0'
-    implementation 'androidx.browser:browser:1.8.0'
+    implementation 'com.google.androidbrowserhelper:billing:1.2.0'
+    implementation 'androidx.browser:browser:1.10.0'
     implementation 'androidx.core:core:1.15.0'
 }

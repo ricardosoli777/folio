@@ -72,16 +72,16 @@ Todos os arquivos enviados ficam arquivados localmente no seu aparelho dentro do
 
 ---
 
-## Guia de Instalação Passo a Passo (Suba o Seu Próprio Folio na Vercel)
+## Guia de Hospedagem Passo a Passo (Cloudflare Pages)
 
-Siga o passo a passo abaixo para colocar o **seu próprio Folio** no ar dentro da sua conta na Vercel e instalá-lo como aplicativo no PC e no celular.
+A versão oficial em produção roda na **Cloudflare Pages** em **[https://foliopaper.app](https://foliopaper.app)**. Siga os passos abaixo se quiser publicar uma cópia própria na Cloudflare Pages e instalá-la como app no PC e no celular.
 
 ### O que você precisa ter antes de começar
 
 1. **Acesso ao repositório no GitHub:** [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio)
-2. **Uma conta gratuita na Vercel:** crie em [vercel.com/signup](https://vercel.com/signup)
+2. **Uma conta gratuita na Cloudflare:** crie em [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up)
 3. **Uma destas ferramentas no computador:**
-   - **Antigravity**, **Claude Code** ou **Codex** *(recomendado — você abre os arquivos em um novo terminal/sessão e pede para a própria IA fazer o deploy e te guiar passo a passo)*
+   - **Antigravity**, **Claude Code** ou **Codex** *(recomendado — abra a pasta do projeto em uma nova sessão e peça orientação passo a passo)*
    - Ou **PowerShell** / Terminal *(com Node.js 18+ e Git instalados)*
 
 ---
@@ -102,64 +102,46 @@ Escolha uma das duas formas para ter a pasta do Folio no seu computador:
 
 ---
 
-### Passo 2 — Criar sua Conta Gratuita na Vercel
+### Passo 2 — Publicar o Folio Paper na Cloudflare Pages
 
-1. Acesse [vercel.com/signup](https://vercel.com/signup).
-2. Crie sua conta gratuitamente (você pode entrar direto com GitHub ou Google no plano **Hobby** gratuito).
+#### Opção A — Integração Git no Painel da Cloudflare *(Recomendado)*
 
----
+1. Faça **Fork** de [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio) na sua conta do GitHub.
+2. Acesse [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages → Create → Pages → Connect to Git**.
+3. Selecione o repositório `folio` e configure:
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+4. Clique em **Save and Deploy**. Todo push na branch `main` publica automaticamente no seu endereço `*.pages.dev` (ou domínio próprio, como `foliopaper.app`).
 
-### Passo 3 — Subir o Folio para a sua Conta na Vercel
-
-#### Opção A — Instalação Guiada por IA (Antigravity, Claude Code ou Codex) *(Recomendado)*
-
-Se você não quiser lidar com comandos técnicos sozinho, deixe a inteligência artificial conduzir o processo:
-
-1. Abra a pasta **`folio`** que você baixou dentro do **Antigravity**, **Claude Code** ou **Codex** (em um **novo terminal / nova conversa**).
-2. Copie e envie exatamente esta mensagem para a IA:
-   > **"Me ajude a subir este projeto do Folio na minha conta da Vercel passo a passo. Verifique o Node.js e a CLI da Vercel, instale as dependências, me oriente a fazer login na minha conta da Vercel e faça o deploy em produção para gerar a minha URL."**
-3. Siga as orientações da própria IA: ela vai verificar o ambiente, abrir a confirmação de login da Vercel no seu navegador quando necessário e entregar a **URL final do seu aplicativo** (ex.: `https://seu-folio.vercel.app`).
-
-#### Opção B — Subindo Manualmente pelo PowerShell / Terminal
-
-Se preferir executar os comandos direto no **PowerShell** (ou Terminal) dentro da pasta `folio`:
+#### Opção B — Deploy Manual via Wrangler CLI
 
 ```bash
-# 1. Instalar as dependências do projeto
+# 1. Instalar dependências e gerar build
 npm install
+npm run build
 
-# 2. Entrar na sua conta da Vercel (vai abrir o navegador para autorizar)
-npx vercel login
-
-# 3. Vincular e publicar o Folio em produção na sua conta
-npx vercel --prod
+# 2. Entrar na Cloudflare e publicar dist/
+npx wrangler login
+npx wrangler pages deploy dist --project-name=foliopaper
 ```
-
-Ao final do comando `npx vercel --prod`, a Vercel mostra no terminal a **URL do seu aplicativo no ar** (ex.: `https://seu-folio.vercel.app`).
-
-#### Opção C — Publicando Direto pelo Site da Vercel (Sem Terminal)
-
-1. No repositório [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio), clique em **Fork** para copiar o projeto para o seu GitHub.
-2. Entre em [vercel.com/new](https://vercel.com/new), selecione o seu repositório `folio` e clique em **Deploy**.
-3. Em poucos segundos a Vercel disponibiliza a **URL** do seu app.
 
 ---
 
-## Depois de Instalado: Baixar o App (PWA) no PC e no Celular
+## Depois de Publicado: Instalar o App (PWA) no PC e no Celular
 
-Assim que o deploy terminar, a **Vercel disponibiliza a sua URL** (ex.: `https://seu-folio.vercel.app`). Agora basta abrir essa URL no navegador do seu computador ou do celular e instalar o aplicativo:
+Abra **`https://foliopaper.app`** (ou sua URL da Cloudflare Pages) no navegador do computador ou celular para instalar o Folio Paper como aplicativo offline:
 
 ### Android (Chrome / Edge)
-1. Abra a **URL da Vercel** no **Chrome** (ou Edge) do celular.
+1. Abra a **URL** no **Chrome** (ou Edge) do celular.
 2. Toque em **Folio ▾** no topo esquerdo → **Instalar App** *(ou no menu **⋮ → Instalar aplicativo / Adicionar à tela inicial**)*.
-3. Pronto! O Folio passa a funcionar como aplicativo offline na sua tela inicial e aparece no menu **Compartilhar** do celular para abrir arquivos `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv` direto do WhatsApp, e-mail ou gerenciador de arquivos.
+3. Pronto! O Folio Paper passa a funcionar como aplicativo offline na sua tela inicial e aparece no menu **Compartilhar** do celular para abrir arquivos `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv` direto do WhatsApp, e-mail ou gerenciador de arquivos.
 
 ### iPhone / iPad (Safari)
-1. Abra a **URL da Vercel** no **Safari**.
+1. Abra a **URL** no **Safari**.
 2. Toque no ícone de **Compartilhar** (`□↑`) → **Adicionar à Tela de Início**.
 
 ### Computador — Windows / macOS / Linux (Chrome ou Edge)
-1. Abra a **URL da Vercel** no **Chrome** ou **Edge**.
+1. Abra a **URL** no **Chrome** ou **Edge**.
 2. Clique em **Instalar App** no cabeçalho (ou no ícone de instalação dentro da barra de endereços).
 3. Nos sistemas compatíveis, você também pode clicar com o botão direito em qualquer `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` ou `.csv` → **Abrir com → Folio** (podendo definir como leitor padrão).
 
@@ -241,9 +223,9 @@ Cada usuário conecta a própria conta Google para salvar livros, pastas e grifo
 1. Acesse o [Google Cloud Console](https://console.cloud.google.com/) e crie ou selecione um projeto.
 2. Em **APIs e Serviços → Biblioteca**, ative a **Google Drive API**.
 3. Configure a **Tela de permissão OAuth** como **Externo**, adicione o escopo `https://www.googleapis.com/auth/drive.file` e publique o app (ou cadastre usuários de teste).
-4. Em **Credenciais → + Criar credenciais → ID do cliente OAuth** (**Aplicativo da Web**), adicione suas URLs em **Origens JavaScript autorizadas** (ex.: `https://seu-folio.vercel.app` e `http://localhost:5173`). Deixe **URIs de redirecionamento** em branco.
-5. Salve o **Client ID** como `VITE_GOOGLE_CLIENT_ID` nas **Environment Variables** da Vercel (ou cole dentro do botão **Drive** no próprio aplicativo).
-6. *(Recomendado para login permanente sem re-conectar a cada 1h)* Salve também o **Client Secret** como `GOOGLE_CLIENT_SECRET` (criptografado, *Production*) na Vercel. O Folio passa a usar `/api/drive-auth` com refresh tokens selados em AES-256-GCM; se não for definido, funciona normalmente no modo apenas navegador.
+4. Em **Credenciais → + Criar credenciais → ID do cliente OAuth** (**Aplicativo da Web**), adicione suas URLs em **Origens JavaScript autorizadas** (ex.: `https://foliopaper.app` e `http://localhost:5173`). Deixe **URIs de redirecionamento** em branco.
+5. Salve o **Client ID** como `VITE_GOOGLE_CLIENT_ID` em **Cloudflare Pages → Settings → Variables and Secrets** (ou cole dentro do botão **Drive** no próprio aplicativo).
+6. *(Recomendado para login permanente sem re-conectar a cada 1h)* Salve também o **Client Secret** como `GOOGLE_CLIENT_SECRET` (criptografado, *Production*) na **Cloudflare Pages**. O Folio Paper passa a usar `/api/drive-auth` com refresh tokens selados em AES-256-GCM; se não for definido, funciona normalmente no modo apenas navegador.
 
 ---
 
@@ -251,12 +233,11 @@ Cada usuário conecta a própria conta Google para salvar livros, pastas e grifo
 
 No Android, o PWA cobre quase tudo, mas o wrapper nativo opcional em `android/` (`targetSdk 36`) permite que o **Folio** apareça diretamente na lista **"Abrir com / Sempre"** do sistema para `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls` e `.csv`:
 
-- **`MainActivity`** abre a biblioteca principal via Chrome **Trusted Web Activity (TWA)** em tela cheia (mantendo login do Google Drive, Media Session, Google Play Billing e atualizações automáticas da Vercel).
+- **`MainActivity`** abre `https://foliopaper.app` via Chrome **Trusted Web Activity (TWA)** em tela cheia (mantendo login do Google Drive, Media Session, **Google Play Billing 8.3** via `FolioDelegationService` e atualizações automáticas da Cloudflare Pages).
 - **`QuickReaderActivity`** abre qualquer arquivo tocado ou compartilhado direto em uma **segunda tela dedicada**, lendo o arquivo em blocos (`FolioNativeReader`) e usando o seletor nativo **Salvar como** do Android (`ACTION_CREATE_DOCUMENT`).
-- **Política de Privacidade:** página bilíngue pronta para a Play Store em `/privacy.html` (`public/privacy.html`).
+- **Política de Privacidade, Termos e Licenças:** páginas bilíngues em `/privacy`, `/terms` e `/sobre#licencas`.
 
-Para compilar o seu próprio APK assinado **e** o pacote `.aab` da Google Play pelo GitHub Actions, execute o workflow **Build Android APK & Play Store AAB** (`.github/workflows/build-android-apk.yml`) configurando os Secrets:
-- `FOLIO_APP_HOST` *(seu domínio da Vercel sem `https://`)*
+Para compilar o APK assinado **e** o pacote `.aab` da Google Play (`FolioPaper-PlayStore.aab`) pelo GitHub Actions, execute o workflow **Build Android APK & Play Store AAB** (`.github/workflows/build-android-apk.yml`, domínio padrão `foliopaper.app`) configurando os Secrets:
 - `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 ---
@@ -358,7 +339,7 @@ folio/
 ├── README.md                    # Documentação em Inglês
 ├── README.pt-BR.md              # Documentação em Português (BR)
 ├── tsconfig.json
-├── vercel.json                  # Cabeçalhos de segurança HTTP, cache PWA e rotas SPA na Vercel
+├── vercel.json                  # Config opcional legada Vercel (produção roda na Cloudflare Pages)
 └── vite.config.ts               # Configuração Vite + geração do SW Cache-First
 ```
 

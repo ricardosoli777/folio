@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Folio — Leitor Offline de Documentos",
-  "short_name": "Folio",
-  "description": "Leitor offline em papel de livro para PDF, XML (NF-e), Word e Excel no celular e no PC.",
+  "name": "Folio Paper — Leitor Offline de Documentos",
+  "short_name": "Folio Paper",
+  "description": "Leitor offline em papel de livro para PDF, EPUB, Word, Excel e XML/NF-e no celular e no PC.",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

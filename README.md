@@ -72,16 +72,16 @@ Every imported file is archived locally on your device inside **IndexedDB** (`fo
 
 ---
 
-## Step-by-Step Installation Guide (Your Own Folio on Vercel)
+## Step-by-Step Hosting Guide (Cloudflare Pages)
 
-Follow these steps to publish your own private copy of Folio on Vercel and install it as an app on your PC and phone.
+The official production deployment runs on **Cloudflare Pages** at **[https://foliopaper.app](https://foliopaper.app)**. Follow these steps if you want to deploy your own private copy on Cloudflare Pages and install it as a PWA on desktop and mobile.
 
 ### What You Need Before Starting
 
 1. **Access to this GitHub repository:** [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio)
-2. **A free Vercel account:** sign up at [vercel.com/signup](https://vercel.com/signup)
+2. **A free Cloudflare account:** sign up at [dash.cloudflare.com/sign-up](https://dash.cloudflare.com/sign-up)
 3. **One of these tools on your computer:**
-   - **Antigravity**, **Claude Code**, or **Codex** *(recommended — open the project folder in a new terminal/session and let the AI walk you through every step)*
+   - **Antigravity**, **Claude Code**, or **Codex** *(recommended — open the project folder in a new session and let the AI guide you)*
    - Or **PowerShell** / Terminal *(with Node.js 18+ and Git installed)*
 
 ---
@@ -102,64 +102,46 @@ Choose one of the two ways below to get the files onto your computer:
 
 ---
 
-### Step 2 — Create Your Free Vercel Account
+### Step 2 — Deploy Folio Paper to Cloudflare Pages
 
-1. Go to [vercel.com/signup](https://vercel.com/signup).
-2. Sign up using GitHub, Google, or email (the free **Hobby** plan is enough).
+#### Option A — Git Integration on Cloudflare Dashboard *(Recommended)*
 
----
+1. Fork [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio) to your GitHub account.
+2. Open [dash.cloudflare.com](https://dash.cloudflare.com) → **Workers & Pages → Create → Pages → Connect to Git**.
+3. Select your `folio` repository, set:
+   - **Build command:** `npm run build`
+   - **Build output directory:** `dist`
+4. Click **Save and Deploy**. Every push to `main` automatically deploys to your `*.pages.dev` URL (and custom domain, such as `foliopaper.app`).
 
-### Step 3 — Deploy Folio to Your Vercel Account
-
-#### Option A — Guided Setup with AI (Antigravity, Claude Code, or Codex) *(Recommended)*
-
-If you don't want to memorize commands, let an AI coding assistant deploy Folio to your Vercel account and guide you interactively:
-
-1. Open the extracted **`folio`** folder inside **Antigravity**, **Claude Code**, or **Codex** (in a **new terminal / session**).
-2. Copy and send this prompt to the AI:
-   > **"Help me deploy this Folio project to my Vercel account step by step. Check my Node.js and Vercel CLI setup, install the dependencies, guide me through logging into my Vercel account, and publish Folio to production so I get my live URL."**
-3. Follow the instructions shown by the AI—it will run the setup checks, ask you to confirm login in your browser for Vercel, deploy the project, and hand back your finished **Vercel URL** (for example, `https://your-folio.vercel.app`).
-
-#### Option B — Manual Deploy via PowerShell / Terminal
-
-If you prefer running the commands yourself in **PowerShell** (or Terminal) inside the `folio` folder:
+#### Option B — Manual Deploy via Wrangler CLI
 
 ```bash
-# 1. Install project dependencies
+# 1. Install project dependencies and build
 npm install
+npm run build
 
-# 2. Log in to your Vercel account (opens your browser to authorize)
-npx vercel login
-
-# 3. Link and deploy Folio to production on your Vercel account
-npx vercel --prod
+# 2. Log in to Cloudflare and deploy dist/
+npx wrangler login
+npx wrangler pages deploy dist --project-name=foliopaper
 ```
-
-At the end of `npx vercel --prod`, Vercel outputs your live **Production URL** (for example, `https://your-folio.vercel.app`).
-
-#### Option C — One-Click Import on the Vercel Website (No Terminal)
-
-1. Click **Fork** at the top right of [`https://github.com/ricardosoli777/folio`](https://github.com/ricardosoli777/folio) to copy it to your GitHub account.
-2. Open [vercel.com/new](https://vercel.com/new), select your forked `folio` repository, and click **Deploy**.
-3. Wait a few seconds until Vercel displays your live **URL**.
 
 ---
 
-## After Installation: Download & Use Folio as a PWA App
+## After Deployment: Install Folio Paper as a PWA App
 
-Once Vercel finishes deploying, it gives you your own **URL** (e.g., `https://your-folio.vercel.app`). Open that URL in your browser on desktop or mobile to install Folio as a standalone offline app:
+Open **`https://foliopaper.app`** (or your own Cloudflare Pages URL) in your browser on desktop or mobile to install Folio Paper as a standalone offline app:
 
 ### Android (Chrome / Edge)
-1. Open your Vercel **URL** in **Chrome** (or Edge).
+1. Open your **URL** in **Chrome** (or Edge).
 2. Tap **Folio ▾** in the top-left header → **Install App** *(or tap browser menu **⋮ → Install app / Add to Home screen**)*.
-3. Folio installs as a real app on your home screen, works offline, and appears in Android's **Share** sheet for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv` files.
+3. Folio Paper installs as a real app on your home screen, works offline, and appears in Android's **Share** sheet for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv` files.
 
 ### iPhone / iPad (Safari)
-1. Open your Vercel **URL** in **Safari**.
+1. Open your **URL** in **Safari**.
 2. Tap the **Share** button (`□↑`) → **Add to Home Screen**.
 
 ### Windows / macOS / Linux (Chrome or Edge)
-1. Open your Vercel **URL** in **Chrome** or **Edge**.
+1. Open your **URL** in **Chrome** or **Edge**.
 2. Click **Install App** in the top menu (or the install icon in the browser address bar).
 3. On supported desktop systems, you can right-click any `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, or `.csv` file → **Open with → Folio** (and optionally set Folio as your default reader).
 
@@ -241,9 +223,9 @@ Each user can connect their own **Google Drive** (inside a private `Folio/` fold
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) and create or select a project.
 2. Open **APIs & Services → Library** and enable **Google Drive API**.
 3. Configure **Google Auth Platform / OAuth consent screen** as **External** with scope `https://www.googleapis.com/auth/drive.file` and publish the app (or add test users).
-4. Under **Credentials → + Create Credentials → OAuth client ID** (**Web application**), add your URLs under **Authorized JavaScript origins** (e.g., `https://your-folio.vercel.app`, `http://localhost:5173`). Leave **Authorized redirect URIs** empty.
-5. Save the generated Client ID as `VITE_GOOGLE_CLIENT_ID` in Vercel **Environment Variables** (or paste it directly inside Folio's **Drive** modal).
-6. *(Recommended for permanent auto-sync without hourly re-login)* Also save the **Client Secret** as `GOOGLE_CLIENT_SECRET` (Encrypted, Production) in Vercel **Environment Variables**. Folio will automatically use `/api/drive-auth` with AES-256-GCM sealed refresh tokens; if omitted, it falls back gracefully to browser-only sign-in.
+4. Under **Credentials → + Create Credentials → OAuth client ID** (**Web application**), add your URLs under **Authorized JavaScript origins** (e.g., `https://foliopaper.app`, `http://localhost:5173`). Leave **Authorized redirect URIs** empty.
+5. Save the generated Client ID as `VITE_GOOGLE_CLIENT_ID` in **Cloudflare Pages → Settings → Variables and Secrets** (or paste it directly inside Folio's **Drive** modal).
+6. *(Recommended for permanent auto-sync without hourly re-login)* Also save the **Client Secret** as `GOOGLE_CLIENT_SECRET` (Encrypted, Production) in **Cloudflare Pages**. Folio Paper will automatically use `/api/drive-auth` with AES-256-GCM sealed refresh tokens; if omitted, it falls back gracefully to browser-only sign-in.
 
 ---
 
@@ -251,12 +233,11 @@ Each user can connect their own **Google Drive** (inside a private `Folio/` fold
 
 Installing the PWA covers almost everything on Android, while the optional native Android wrapper in `android/` (`targetSdk 36`) lets **Folio** appear directly in Android's **Open with / Always** default reader menu for `.pdf`, `.epub`, `.xml`, `.docx`, `.xlsx`, `.xls`, and `.csv`:
 
-- **`MainActivity`** launches your Folio deployment in full-screen Chrome **Trusted Web Activity (TWA)** (preserving Google Drive OAuth, Media Session, Play Billing Digital Goods API, and automatic Vercel updates).
+- **`MainActivity`** launches `https://foliopaper.app` in full-screen Chrome **Trusted Web Activity (TWA)** (preserving Google Drive OAuth, Media Session, **Google Play Billing 8.3** via `FolioDelegationService`, and automatic Cloudflare Pages updates).
 - **`QuickReaderActivity`** opens tapped/shared local files directly in a dedicated warm-paper second screen using pull-based chunked loading (`FolioNativeReader`) and Android's native **Save As** picker (`ACTION_CREATE_DOCUMENT`).
-- **Privacy Policy:** bilingual Google Play-compliant policy hosted at `/privacy.html` (`public/privacy.html`).
+- **Privacy Policy, Terms & Licenses:** bilingual pages hosted at `/privacy`, `/terms`, and `/sobre#licencas`.
 
-To build your own signed APK **and** Play Store `.aab` bundle on GitHub Actions, run the **Build Android APK & Play Store AAB** workflow (`.github/workflows/build-android-apk.yml`) with these repository secrets:
-- `FOLIO_APP_HOST` *(your Vercel domain without `https://`)*
+To build your signed APK **and** Play Store `.aab` bundle (`FolioPaper-PlayStore.aab`) on GitHub Actions, run the **Build Android APK & Play Store AAB** workflow (`.github/workflows/build-android-apk.yml`, default host `foliopaper.app`) with these repository secrets:
 - `ANDROID_KEYSTORE_B64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`
 
 ---
@@ -358,7 +339,7 @@ folio/
 ├── README.md                    # English documentation
 ├── README.pt-BR.md              # Portuguese (BR) documentation
 ├── tsconfig.json
-├── vercel.json                  # Security headers, PWA cache rules & SPA rewrites
+├── vercel.json                  # Optional legacy Vercel config (production runs on Cloudflare Pages)
 └── vite.config.ts               # Vite config + instant Cache-First SW generator plugin
 ```
 

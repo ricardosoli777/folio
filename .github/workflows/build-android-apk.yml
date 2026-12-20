@@ -2,6 +2,11 @@ name: Build Android APK & Play Store AAB
 
 on:
   workflow_dispatch:
+    inputs:
+      app_host:
+        description: 'Production host without https://'
+        required: false
+        default: 'foliopaper.app'
 
 jobs:
   build-apk:
@@ -33,30 +38,31 @@ jobs:
 
       - name: Build signed release APK and Play Store AAB
         env:
-          FOLIO_APP_HOST: ${{ secrets.FOLIO_APP_HOST }}
+          FOLIO_APP_HOST: ${{ inputs.app_host || 'foliopaper.app' }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
+          echo "Building signed APK and Play Store AAB for https://$FOLIO_APP_HOST"
           gradle -p android assembleRelease bundleRelease --no-daemon
-          cp android/app/build/outputs/apk/release/app-release.apk Folio-Android.apk
-          cp android/app/build/outputs/bundle/release/app-release.aab Folio-PlayStore.aab
+          cp android/app/build/outputs/apk/release/app-release.apk FolioPaper-Android.apk
+          cp android/app/build/outputs/bundle/release/app-release.aab FolioPaper-PlayStore.aab
 
       - name: Verify APK signature
         run: |
           APKSIGNER="$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner | sort -V | tail -n 1)"
-          "$APKSIGNER" verify --print-certs Folio-Android.apk
+          "$APKSIGNER" verify --print-certs FolioPaper-Android.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Folio-Android-APK
-          path: Folio-Android.apk
+          name: FolioPaper-Android-APK
+          path: FolioPaper-Android.apk
           retention-days: 30
 
       - name: Upload Play Store AAB artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Folio-PlayStore-AAB
-          path: Folio-PlayStore.aab
+          name: FolioPaper-PlayStore-AAB
+          path: FolioPaper-PlayStore.aab
           retention-days: 30
