@@ -10,7 +10,9 @@ import type {
   AppearanceSettings,
   DocFormat,
   FontFamilyId,
+  PageMarginId,
   ReadingEngine,
+  TextAlignId,
   ThemeId,
   ViewMode
 } from '../types';
@@ -40,6 +42,11 @@ export class AppearanceController {
 
   private sliderLineHeight = document.getElementById('slider-line-height') as HTMLInputElement;
   private outLineHeight = document.getElementById('out-line-height')!;
+  private sliderParaSpacing = document.getElementById('slider-para-spacing') as HTMLInputElement;
+  private outParaSpacing = document.getElementById('out-para-spacing')!;
+  private rowParaSpacing = document.getElementById('row-para-spacing')!;
+  private rowPageMargin = document.getElementById('row-page-margin')!;
+  private rowTextAlign = document.getElementById('row-text-align')!;
   private sliderWarmth = document.getElementById('slider-warmth') as HTMLInputElement;
   private outWarmth = document.getElementById('out-warmth')!;
   private sliderBrightness = document.getElementById('slider-brightness') as HTMLInputElement;
@@ -222,6 +229,57 @@ export class AppearanceController {
     this.sliderLineHeight.addEventListener('input', () => {
       this.update({ lineHeight: Number(this.sliderLineHeight.value) });
     });
+    this.sliderParaSpacing.addEventListener('input', () => {
+      this.update({ paragraphSpacing: Number(this.sliderParaSpacing.value) });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-page-margin]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const pageMargin = btn.dataset.pageMargin as PageMarginId;
+        if (pageMargin === 'narrow' || pageMargin === 'normal' || pageMargin === 'wide') {
+          this.update({ pageMargin });
+        }
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-text-align]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const textAlign = btn.dataset.textAlign as TextAlignId;
+        if (textAlign === 'justify' || textAlign === 'left') {
+          this.update({ textAlign });
+        }
+      });
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-comfort-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const preset = btn.dataset.comfortPreset;
+        if (preset === 'day') {
+          this.update({
+            theme: 'polen',
+            brightness: 1.0,
+            contrast: 1.06,
+            warmth: 0.03,
+            lineHeight: 1.68
+          });
+        } else if (preset === 'night') {
+          this.update({
+            theme: 'noturno',
+            brightness: 0.86,
+            contrast: 1.02,
+            warmth: 0,
+            lineHeight: 1.75
+          });
+        } else if (preset === 'study') {
+          this.update({
+            theme: 'eink',
+            brightness: 0.96,
+            contrast: 1.12,
+            warmth: 0.02,
+            lineHeight: 1.62,
+            textAlign: 'left',
+            pageMargin: 'normal'
+          });
+        }
+      });
+    });
     this.sliderWarmth.addEventListener('input', () => {
       this.update({ warmth: Number(this.sliderWarmth.value) });
     });
@@ -266,7 +324,11 @@ export class AppearanceController {
     this.pdfViewModesRow.hidden = !isPdf || isReflow;
     this.sizeSection.hidden = isPdf && !isReflow;
     this.fontSection.hidden = isStructured || (isPdf && !isReflow);
-    this.lineHeightRow.hidden = isStructured || (isPdf && !isReflow);
+    const hideReflowFine = isStructured || (isPdf && !isReflow);
+    this.lineHeightRow.hidden = hideReflowFine;
+    this.rowParaSpacing.hidden = hideReflowFine;
+    this.rowPageMargin.hidden = hideReflowFine;
+    this.rowTextAlign.hidden = hideReflowFine;
     this.translateSection.hidden = fmt !== 'pdf' && fmt !== 'word' && fmt !== 'epub';
     this.rowLiveTranslate.hidden = fmt !== 'pdf';
     this.aiSection.hidden = fmt !== 'pdf' && fmt !== 'word' && fmt !== 'epub';
@@ -297,6 +359,17 @@ export class AppearanceController {
 
     this.sliderLineHeight.value = String(this.settings.lineHeight);
     this.outLineHeight.textContent = this.settings.lineHeight.toFixed(2);
+
+    const paraGap = this.settings.paragraphSpacing ?? 0.6;
+    this.sliderParaSpacing.value = String(paraGap);
+    this.outParaSpacing.textContent = `${paraGap.toFixed(1)}em`;
+
+    document.querySelectorAll<HTMLButtonElement>('[data-page-margin]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.pageMargin === (this.settings.pageMargin ?? 'normal'));
+    });
+    document.querySelectorAll<HTMLButtonElement>('[data-text-align]').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.textAlign === (this.settings.textAlign ?? 'justify'));
+    });
 
     this.sliderWarmth.value = String(this.settings.warmth);
     this.outWarmth.textContent = `${Math.round((this.settings.warmth / 0.28) * 100)}%`;

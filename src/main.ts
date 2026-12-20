@@ -10,6 +10,17 @@ import '@fontsource/inter/latin-700.css';
 import '@fontsource/atkinson-hyperlegible/latin-400.css';
 import '@fontsource/atkinson-hyperlegible/latin-700.css';
 import '@fontsource/atkinson-hyperlegible/latin-400-italic.css';
+import '@fontsource/lora/latin-400.css';
+import '@fontsource/lora/latin-700.css';
+import '@fontsource/lora/latin-400-italic.css';
+import '@fontsource/merriweather/latin-400.css';
+import '@fontsource/merriweather/latin-700.css';
+import '@fontsource/merriweather/latin-400-italic.css';
+import '@fontsource/crimson-pro/latin-400.css';
+import '@fontsource/crimson-pro/latin-700.css';
+import '@fontsource/crimson-pro/latin-400-italic.css';
+import '@fontsource/lexend/latin-400.css';
+import '@fontsource/lexend/latin-700.css';
 import './styles/main.css';
 
 import {

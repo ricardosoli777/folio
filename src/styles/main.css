@@ -1554,7 +1554,7 @@ html[data-dark='true'] .page-curl-fold {
   max-width: min(68ch, 100%);
   height: 100%;
   margin: 0 auto;
-  padding: clamp(14px, 2.2vh, 26px) clamp(16px, 4vw, 40px)
+  padding: clamp(14px, 2.2vh, 26px) var(--reading-margin-x, clamp(16px, 4vw, 40px))
     calc(16px + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
@@ -1567,7 +1567,7 @@ html[data-dark='true'] .page-curl-fold {
   font-size: var(--reading-font-size);
   line-height: var(--reading-line-height);
   color: var(--ui-text);
-  text-align: justify;
+  text-align: var(--reading-text-align, justify);
   text-justify: inter-word;
   letter-spacing: 0.004em;
   font-kerning: normal;
@@ -1653,8 +1653,8 @@ html[data-dark='false'] .reflow-leaf-body {
 }
 
 .reflow-para {
-  margin: 0 0 0.55em;
-  text-align: justify;
+  margin: 0 0 var(--reading-paragraph-gap, 0.6em);
+  text-align: var(--reading-text-align, justify);
 }
 
 .reflow-para.continuation {
@@ -2749,6 +2749,35 @@ html[data-dark='false'] .reflow-leaf-body {
   text-overflow: ellipsis;
 }
 
+.comfort-presets {
+  margin-bottom: 10px;
+}
+
+.comfort-seg-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--ui-text);
+}
+
+.comfort-seg-row .segmented.compact {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.comfort-seg-row .segmented.compact .seg-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .slider-row {
   display: grid;
   grid-template-columns: 1fr 110px 44px;
@@ -3796,7 +3825,7 @@ html[data-dark='true'] .tts-speaking {
   }
 
   .reflow-para {
-    margin: 0 0 0.48em;
+    margin: 0 0 var(--reading-paragraph-gap, 0.55em);
   }
 
   .nfe-parties-grid {

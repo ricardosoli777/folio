@@ -58,6 +58,34 @@ export const FONT_OPTIONS: FontOption[] = [
     subtitleKey: 'fontAtkinsonSub',
     stack: "'Atkinson Hyperlegible', Verdana, sans-serif",
     sample: 'Aa'
+  },
+  {
+    id: 'lora',
+    name: 'Lora',
+    subtitleKey: 'fontLoraSub',
+    stack: "'Lora', Georgia, serif",
+    sample: 'Aa'
+  },
+  {
+    id: 'merriweather',
+    name: 'Merriweather',
+    subtitleKey: 'fontMerriweatherSub',
+    stack: "'Merriweather', Georgia, serif",
+    sample: 'Aa'
+  },
+  {
+    id: 'crimson',
+    name: 'Crimson Pro',
+    subtitleKey: 'fontCrimsonSub',
+    stack: "'Crimson Pro', Georgia, serif",
+    sample: 'Aa'
+  },
+  {
+    id: 'lexend',
+    name: 'Lexend',
+    subtitleKey: 'fontLexendSub',
+    stack: "'Lexend', system-ui, sans-serif",
+    sample: 'Aa'
   }
 ];
 
@@ -182,6 +210,88 @@ export const PAPER_THEMES: Record<ThemeId, PaperTheme> = {
     isDark: false,
     themeColor: '#F3F1EC',
     swatchInk: '#242426'
+  },
+  salvia: {
+    id: 'salvia',
+    nameKey: 'themeSalviaName',
+    subtitleKey: 'themeSalviaSub',
+    paperBg: '#DCE5DA',
+    homeBg: '#E3EAE1',
+    deskBg: '#CFDACA',
+    uiBg: 'rgba(224, 233, 222, 0.96)',
+    uiSurface: '#D3DDD1',
+    uiBorder: 'rgba(46, 74, 52, 0.14)',
+    uiText: '#212D24',
+    uiMuted: '#536557',
+    accent: '#3E6347',
+    accentText: '#F4F8F4',
+    canvasBlend: 'multiply',
+    canvasFilter: 'contrast(var(--ink-contrast))',
+    isDark: false,
+    themeColor: '#DCE5DA',
+    swatchInk: '#212D24'
+  },
+  kraft: {
+    id: 'kraft',
+    nameKey: 'themeKraftName',
+    subtitleKey: 'themeKraftSub',
+    paperBg: '#D8C3A5',
+    homeBg: '#DFCCB2',
+    deskBg: '#C8B293',
+    uiBg: 'rgba(220, 200, 172, 0.96)',
+    uiSurface: '#CEB898',
+    uiBorder: 'rgba(84, 56, 28, 0.18)',
+    uiText: '#2D2014',
+    uiMuted: '#654C34',
+    accent: '#6F3F1D',
+    accentText: '#FAF1E6',
+    canvasBlend: 'multiply',
+    canvasFilter: 'contrast(var(--ink-contrast))',
+    isDark: false,
+    themeColor: '#D8C3A5',
+    swatchInk: '#2D2014'
+  },
+  azulnoite: {
+    id: 'azulnoite',
+    nameKey: 'themeAzulnoiteName',
+    subtitleKey: 'themeAzulnoiteSub',
+    paperBg: '#121B28',
+    homeBg: '#0E1520',
+    deskBg: '#0A1019',
+    uiBg: 'rgba(18, 27, 40, 0.96)',
+    uiSurface: '#1A2637',
+    uiBorder: 'rgba(180, 204, 232, 0.12)',
+    uiText: '#D2DCE8',
+    uiMuted: '#8FA3BC',
+    accent: '#6FA3D9',
+    accentText: '#0E1520',
+    canvasBlend: 'normal',
+    canvasFilter:
+      'invert(0.88) hue-rotate(180deg) brightness(0.9) contrast(var(--ink-contrast))',
+    isDark: true,
+    themeColor: '#121B28',
+    swatchInk: '#D2DCE8'
+  },
+  oled: {
+    id: 'oled',
+    nameKey: 'themeOledName',
+    subtitleKey: 'themeOledSub',
+    paperBg: '#000000',
+    homeBg: '#050505',
+    deskBg: '#000000',
+    uiBg: 'rgba(10, 10, 10, 0.96)',
+    uiSurface: '#141414',
+    uiBorder: 'rgba(220, 212, 198, 0.12)',
+    uiText: '#C8C2B8',
+    uiMuted: '#8B857C',
+    accent: '#C89263',
+    accentText: '#120E0A',
+    canvasBlend: 'normal',
+    canvasFilter:
+      'invert(0.92) hue-rotate(180deg) brightness(0.85) contrast(var(--ink-contrast))',
+    isDark: true,
+    themeColor: '#000000',
+    swatchInk: '#C8C2B8'
   }
 };
 
@@ -190,8 +300,12 @@ export const THEME_ORDER: ThemeId[] = [
   'eink',
   'sepia',
   'marfim',
+  'salvia',
+  'kraft',
+  'original',
   'noturno',
-  'original'
+  'azulnoite',
+  'oled'
 ];
 
 export const DEFAULT_APPEARANCE: AppearanceSettings = {
@@ -204,6 +318,9 @@ export const DEFAULT_APPEARANCE: AppearanceSettings = {
   brightness: 0.96,
   contrast: 1,
   texture: true,
+  pageMargin: 'normal',
+  textAlign: 'justify',
+  paragraphSpacing: 0.6,
   viewMode: 'single',
   zoomMode: 'fit-page',
   customScale: 1
@@ -244,6 +361,16 @@ export function applyAppearanceToDocument(settings: AppearanceSettings): void {
   root.style.setProperty('--reading-font', getFontStack(settings.fontFamily));
   root.style.setProperty('--reading-font-size', `${settings.fontSize}px`);
   root.style.setProperty('--reading-line-height', String(settings.lineHeight));
+
+  const marginCss =
+    settings.pageMargin === 'narrow'
+      ? 'clamp(10px, 2vw, 20px)'
+      : settings.pageMargin === 'wide'
+        ? 'clamp(26px, 8vw, 80px)'
+        : 'clamp(16px, 4vw, 40px)';
+  root.style.setProperty('--reading-margin-x', marginCss);
+  root.style.setProperty('--reading-text-align', settings.textAlign === 'left' ? 'left' : 'justify');
+  root.style.setProperty('--reading-paragraph-gap', `${settings.paragraphSpacing ?? 0.6}em`);
 
   root.dataset.theme = theme.id;
   root.dataset.dark = theme.isDark ? 'true' : 'false';

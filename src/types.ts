@@ -3,10 +3,24 @@ export type ThemeId =
   | 'marfim'
   | 'sepia'
   | 'eink'
+  | 'salvia'
+  | 'kraft'
   | 'noturno'
+  | 'azulnoite'
+  | 'oled'
   | 'original';
 
-export type FontFamilyId = 'literata' | 'garamond' | 'inter' | 'atkinson';
+export type FontFamilyId =
+  | 'literata'
+  | 'garamond'
+  | 'inter'
+  | 'atkinson'
+  | 'lora'
+  | 'merriweather'
+  | 'crimson'
+  | 'lexend';
+export type PageMarginId = 'narrow' | 'normal' | 'wide';
+export type TextAlignId = 'justify' | 'left';
 export type ReadingEngine = 'reflow' | 'pdf';
 export type ViewMode = 'scroll' | 'single' | 'spread';
 export type ZoomMode = 'fit-width' | 'fit-page' | 'custom';
@@ -40,6 +54,9 @@ export interface AppearanceSettings {
   brightness: number;
   contrast: number;
   texture: boolean;
+  pageMargin: PageMarginId;
+  textAlign: TextAlignId;
+  paragraphSpacing: number;
   viewMode: ViewMode;
   zoomMode: ZoomMode;
   customScale: number;

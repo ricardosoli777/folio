@@ -174,7 +174,7 @@ export class ReaderController {
     const stage = this.ensureBookStage();
     const box = this.measureReflowLeafBox(stage);
     const settings = this.getSettings();
-    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}:${settings.pageMargin}:${settings.textAlign}:${settings.paragraphSpacing}`;
 
     const leaves = this.paginator.paginate(1, blocks, box.width, box.height, fontKey);
     this.currentLeaves = leaves;
@@ -214,7 +214,10 @@ export class ReaderController {
       if (
         changedKeys.includes('fontSize') ||
         changedKeys.includes('fontFamily') ||
-        changedKeys.includes('lineHeight')
+        changedKeys.includes('lineHeight') ||
+        changedKeys.includes('pageMargin') ||
+        changedKeys.includes('textAlign') ||
+        changedKeys.includes('paragraphSpacing')
       ) {
         this.repaginateWordPreservingRatio();
       }
@@ -239,7 +242,10 @@ export class ReaderController {
       settings.readingEngine === 'reflow' &&
       (changedKeys.includes('fontSize') ||
         changedKeys.includes('fontFamily') ||
-        changedKeys.includes('lineHeight'))
+        changedKeys.includes('lineHeight') ||
+        changedKeys.includes('pageMargin') ||
+        changedKeys.includes('textAlign') ||
+        changedKeys.includes('paragraphSpacing'))
     ) {
       const ratio =
         this.currentLeaves.length > 1
@@ -613,7 +619,7 @@ export class ReaderController {
     const stage = this.ensureBookStage();
     const box = this.measureReflowLeafBox(stage);
     const settings = this.getSettings();
-    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+    const fontKey = `word:${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}:${settings.pageMargin}:${settings.textAlign}:${settings.paragraphSpacing}`;
     this.paginator.clearCache();
 
     const leaves = this.paginator.paginate(1, this.wordBlocks, box.width, box.height, fontKey);
@@ -1292,7 +1298,7 @@ export class ReaderController {
     this.currentPage = pageNum;
     const settings = this.getSettings();
     const box = this.measureReflowLeafBox(stage);
-    const fontKey = `${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}`;
+    const fontKey = `${settings.fontFamily}:${settings.fontSize}:${settings.lineHeight}:${settings.pageMargin}:${settings.textAlign}:${settings.paragraphSpacing}`;
 
     const leafEl = this.createLeafShell('reflow-leaf');
     const column = document.createElement('div');

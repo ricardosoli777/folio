@@ -830,11 +830,36 @@
 
         <div class="appearance-section">
           <span class="section-label" data-i18n="sectionFineTune">Conforto Fino</span>
+          <div class="size-presets comfort-presets">
+            <button type="button" class="preset-chip" data-comfort-preset="day" data-i18n="comfortPresetDay">Dia / Sol</button>
+            <button type="button" class="preset-chip" data-comfort-preset="night" data-i18n="comfortPresetNight">Noite</button>
+            <button type="button" class="preset-chip" data-comfort-preset="study" data-i18n="comfortPresetStudy">Estudo</button>
+          </div>
           <label class="slider-row" id="row-line-height">
             <span data-i18n="lineHeightLabel">Espaçamento entre linhas</span>
             <input type="range" id="slider-line-height" min="1.45" max="2.1" step="0.05" />
             <output id="out-line-height">1.75</output>
           </label>
+          <label class="slider-row" id="row-para-spacing">
+            <span data-i18n="paraSpacingLabel">Espaço entre parágrafos</span>
+            <input type="range" id="slider-para-spacing" min="0.3" max="1.4" step="0.1" />
+            <output id="out-para-spacing">0.6em</output>
+          </label>
+          <div class="comfort-seg-row" id="row-page-margin">
+            <span data-i18n="pageMarginLabel">Margens laterais</span>
+            <div class="segmented compact">
+              <button type="button" class="seg-btn" data-page-margin="narrow" data-i18n="marginNarrow">Estreita</button>
+              <button type="button" class="seg-btn" data-page-margin="normal" data-i18n="marginNormal">Normal</button>
+              <button type="button" class="seg-btn" data-page-margin="wide" data-i18n="marginWide">Larga</button>
+            </div>
+          </div>
+          <div class="comfort-seg-row" id="row-text-align">
+            <span data-i18n="textAlignLabel">Alinhamento</span>
+            <div class="segmented compact">
+              <button type="button" class="seg-btn" data-text-align="justify" data-i18n="alignJustify">Justificado</button>
+              <button type="button" class="seg-btn" data-text-align="left" data-i18n="alignLeft">Esquerda</button>
+            </div>
+          </div>
           <label class="slider-row">
             <span data-i18n="warmthLabel">Calor da folha</span>
             <input type="range" id="slider-warmth" min="0" max="0.28" step="0.01" />

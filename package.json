@@ -12,9 +12,13 @@
   "dependencies": {
     "@diffusionstudio/vits-web": "^1.0.3",
     "@fontsource/atkinson-hyperlegible": "^5.0.0",
+    "@fontsource/crimson-pro": "^5.3.1",
     "@fontsource/eb-garamond": "^5.0.0",
     "@fontsource/inter": "^5.0.0",
+    "@fontsource/lexend": "^5.3.1",
     "@fontsource/literata": "^5.0.0",
+    "@fontsource/lora": "^5.3.1",
+    "@fontsource/merriweather": "^5.3.1",
     "jszip": "^3.10.2",
     "mammoth": "^1.9.0",
     "msedge-tts": "^2.1.1",
