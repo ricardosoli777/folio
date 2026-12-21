@@ -102,6 +102,24 @@ export function getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
     : 'edge:pt-BR-FranciscaNeural';
 }
 
+export function resolveBilingualEdgeVoiceId(baseVoiceId: string, mode: TtsBilingualMode): string {
+  if (mode === 'off') {
+    return baseVoiceId;
+  }
+
+  if (mode === 'en-to-pt') {
+    if (/^pt-/i.test(baseVoiceId)) {
+      return baseVoiceId;
+    }
+    return /brian/i.test(baseVoiceId) ? 'pt-BR-AntonioNeural' : 'pt-BR-FranciscaNeural';
+  }
+
+  if (/^en-/i.test(baseVoiceId)) {
+    return baseVoiceId;
+  }
+  return /antonio/i.test(baseVoiceId) ? 'en-US-BrianMultilingualNeural' : 'en-US-AvaMultilingualNeural';
+}
+
 export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
   { voiceURI: 'gemini:Sulafat', name: 'Sulafat · calorosa (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
   { voiceURI: 'gemini:Aoede', name: 'Aoede · leve (Gemini 3.8 Flash)', lang: 'multi', provider: 'gemini' },
@@ -473,13 +491,13 @@ export class TtsReaderController {
 
     if (mode === 'en-to-pt') {
       return {
-        voiceId: provider === 'edge' ? 'pt-BR-FranciscaNeural' : baseVoiceId,
+        voiceId: provider === 'edge' ? resolveBilingualEdgeVoiceId(baseVoiceId, mode) : baseVoiceId,
         targetLang: 'pt-BR'
       };
     }
 
     return {
-      voiceId: provider === 'edge' ? 'en-US-AvaMultilingualNeural' : baseVoiceId,
+      voiceId: provider === 'edge' ? resolveBilingualEdgeVoiceId(baseVoiceId, mode) : baseVoiceId,
       targetLang: 'en-US'
     };
   }
