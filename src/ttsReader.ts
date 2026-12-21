@@ -87,8 +87,8 @@ export const EDGE_NEURAL_VOICES: readonly TtsVoiceOption[] = [
   { voiceURI: 'edge:pt-BR-FranciscaNeural', name: 'Francisca (PT-BR · Edge Neural)', lang: 'pt-BR', provider: 'edge' },
   { voiceURI: 'edge:pt-BR-AntonioNeural', name: 'Antônio (PT-BR · Edge Neural)', lang: 'pt-BR', provider: 'edge' },
   { voiceURI: 'edge:pt-BR-ThalitaMultilingualNeural', name: 'Thalita (PT-BR · Multilíngue Neural)', lang: 'pt-BR', provider: 'edge' },
-  { voiceURI: 'edge:en-US-AvaMultilingualNeural', name: 'Ava (EN-US · Edge Neural)', lang: 'en-US', provider: 'edge' },
-  { voiceURI: 'edge:en-US-BrianMultilingualNeural', name: 'Brian (EN-US · Edge Neural)', lang: 'en-US', provider: 'edge' },
+  { voiceURI: 'edge:en-US-AvaMultilingualNeural', name: 'Ava (EN-US · Multilíngue Neural)', lang: 'en-US', provider: 'edge' },
+  { voiceURI: 'edge:en-US-BrianMultilingualNeural', name: 'Brian (EN-US · Multilíngue Neural)', lang: 'en-US', provider: 'edge' },
   { voiceURI: 'edge:es-MX-DaliaNeural', name: 'Dalia (ES-MX · Edge Neural)', lang: 'es-MX', provider: 'edge' },
   { voiceURI: 'edge:es-ES-ElviraNeural', name: 'Elvira (ES-ES · Edge Neural)', lang: 'es-ES', provider: 'edge' },
   { voiceURI: 'edge:fr-FR-DeniseNeural', name: 'Denise (FR-FR · Edge Neural)', lang: 'fr-FR', provider: 'edge' },
@@ -100,24 +100,6 @@ export function getDefaultEdgeVoiceURI(preferredLangPrefix?: string): string {
   return (preferredLangPrefix || '').toLowerCase().startsWith('en')
     ? 'edge:en-US-AvaMultilingualNeural'
     : 'edge:pt-BR-FranciscaNeural';
-}
-
-export function resolveBilingualEdgeVoiceId(baseVoiceId: string, mode: TtsBilingualMode): string {
-  if (mode === 'off') {
-    return baseVoiceId;
-  }
-
-  if (mode === 'en-to-pt') {
-    if (/^pt-/i.test(baseVoiceId)) {
-      return baseVoiceId;
-    }
-    return /brian/i.test(baseVoiceId) ? 'pt-BR-AntonioNeural' : 'pt-BR-FranciscaNeural';
-  }
-
-  if (/^en-/i.test(baseVoiceId)) {
-    return baseVoiceId;
-  }
-  return /antonio/i.test(baseVoiceId) ? 'en-US-BrianMultilingualNeural' : 'en-US-AvaMultilingualNeural';
 }
 
 export const GEMINI_NEURAL_VOICES: readonly TtsVoiceOption[] = [
@@ -479,7 +461,7 @@ export class TtsReaderController {
   }
 
   private resolveBilingualVoiceAndLang(
-    provider: TtsProvider,
+    _provider: TtsProvider,
     baseVoiceId: string,
     itemBlockIdx: number,
     defaultLang: string
@@ -489,16 +471,9 @@ export class TtsReaderController {
       return { voiceId: baseVoiceId, targetLang: defaultLang };
     }
 
-    if (mode === 'en-to-pt') {
-      return {
-        voiceId: provider === 'edge' ? resolveBilingualEdgeVoiceId(baseVoiceId, mode) : baseVoiceId,
-        targetLang: 'pt-BR'
-      };
-    }
-
     return {
-      voiceId: provider === 'edge' ? resolveBilingualEdgeVoiceId(baseVoiceId, mode) : baseVoiceId,
-      targetLang: 'en-US'
+      voiceId: baseVoiceId,
+      targetLang: mode === 'en-to-pt' ? 'pt-BR' : 'en-US'
     };
   }
 

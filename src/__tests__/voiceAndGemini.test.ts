@@ -29,7 +29,6 @@ import {
 import {
   EDGE_NEURAL_VOICES,
   GEMINI_NEURAL_VOICES,
-  resolveBilingualEdgeVoiceId,
   TtsReaderController,
   type TtsNoticeCode
 } from '../ttsReader';
@@ -618,30 +617,21 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     expect(uris).toContain('edge:pt-BR-ThalitaMultilingualNeural');
   });
 
-  it('preserves compatible or gender-matched Edge voices in bilingual mode', () => {
-    expect(resolveBilingualEdgeVoiceId('pt-BR-AntonioNeural', 'en-to-pt')).toBe('pt-BR-AntonioNeural');
-    expect(resolveBilingualEdgeVoiceId('pt-BR-ThalitaMultilingualNeural', 'en-to-pt')).toBe('pt-BR-ThalitaMultilingualNeural');
-    expect(resolveBilingualEdgeVoiceId('en-US-BrianMultilingualNeural', 'en-to-pt')).toBe('pt-BR-AntonioNeural');
-    expect(resolveBilingualEdgeVoiceId('en-US-AvaMultilingualNeural', 'en-to-pt')).toBe('pt-BR-FranciscaNeural');
-    expect(resolveBilingualEdgeVoiceId('en-US-BrianMultilingualNeural', 'pt-to-en')).toBe('en-US-BrianMultilingualNeural');
-    expect(resolveBilingualEdgeVoiceId('pt-BR-AntonioNeural', 'pt-to-en')).toBe('en-US-BrianMultilingualNeural');
-    expect(resolveBilingualEdgeVoiceId('pt-BR-FranciscaNeural', 'pt-to-en')).toBe('en-US-AvaMultilingualNeural');
-    expect(resolveBilingualEdgeVoiceId('pt-BR-AntonioNeural', 'off')).toBe('pt-BR-AntonioNeural');
-  });
-
-  it('sends pt-BR-AntonioNeural to /api/tts in en-to-pt bilingual mode when Antônio is selected', async () => {
+  it('always obeys exact selected Edge voices in en-to-pt bilingual mode including mid-session switches', async () => {
     setupDomMocks();
     const fakeMp3 = new Uint8Array(256);
     fakeMp3[0] = 0xff;
     fakeMp3[1] = 0xf3;
     fakeMp3[2] = 0x44;
     fakeMp3[3] = 0xc4;
-    const fetchMock = vi.fn().mockResolvedValue(
-      new Response(fakeMp3.buffer, {
+    const sentPayloads: Array<{ voice?: string; text?: string }> = [];
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body || '{}')));
+      return new Response(fakeMp3.buffer.slice(0), {
         status: 200,
         headers: { 'Content-Type': 'audio/mpeg' }
-      })
-    );
+      });
+    });
     vi.stubGlobal('fetch', fetchMock);
 
     const controller = new TtsReaderController({
@@ -658,12 +648,67 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     );
     await new Promise((resolve) => setTimeout(resolve, 30));
 
-    expect(fetchMock).toHaveBeenCalled();
-    const ttsCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/api/tts'));
-    expect(ttsCall).toBeTruthy();
-    const body = JSON.parse(String(ttsCall?.[1]?.body || '{}'));
-    expect(body.voice).toBe('pt-BR-AntonioNeural');
-    expect(body.text).toBe('Olá mundo.');
+    controller.setVoice('edge:en-US-AvaMultilingualNeural');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    controller.setVoice('edge:pt-BR-ThalitaMultilingualNeural');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(sentPayloads.map((p) => p.voice)).toEqual([
+      'pt-BR-AntonioNeural',
+      'en-US-AvaMultilingualNeural',
+      'pt-BR-ThalitaMultilingualNeural'
+    ]);
+    expect(sentPayloads.every((p) => p.text === 'Olá mundo.')).toBe(true);
+  });
+
+  it('always obeys exact selected Edge voices in pt-to-en bilingual mode including mid-session switches', async () => {
+    setupDomMocks();
+    const fakeMp3 = new Uint8Array(256);
+    fakeMp3[0] = 0xff;
+    fakeMp3[1] = 0xf3;
+    fakeMp3[2] = 0x44;
+    fakeMp3[3] = 0xc4;
+    const sentPayloads: Array<{ voice?: string; text?: string }> = [];
+    const fetchMock = vi.fn().mockImplementation(async (_url, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body || '{}')));
+      return new Response(fakeMp3.buffer.slice(0), {
+        status: 200,
+        headers: { 'Content-Type': 'audio/mpeg' }
+      });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const controller = new TtsReaderController({
+      onStateChange: () => undefined,
+      onHighlight: () => undefined,
+      translateSpeechText: async () => 'Hello world.'
+    });
+    controller.setVoice('edge:pt-BR-AntonioNeural');
+    controller.setBilingualMode('pt-to-en');
+
+    await controller.togglePlayPause(
+      async () => [{ idx: 0, text: 'Olá mundo.' }],
+      async () => false
+    );
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    controller.setVoice('edge:pt-BR-ThalitaMultilingualNeural');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    controller.setVoice('edge:en-US-BrianMultilingualNeural');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    controller.setVoice('edge:en-US-AvaMultilingualNeural');
+    await new Promise((resolve) => setTimeout(resolve, 30));
+
+    expect(sentPayloads.map((p) => p.voice)).toEqual([
+      'pt-BR-AntonioNeural',
+      'pt-BR-ThalitaMultilingualNeural',
+      'en-US-BrianMultilingualNeural',
+      'en-US-AvaMultilingualNeural'
+    ]);
+    expect(sentPayloads.every((p) => p.text === 'Hello world.')).toBe(true);
   });
 
   it('migrates saved browser: voice to edge:pt-BR-FranciscaNeural and never invokes speechSynthesis', () => {

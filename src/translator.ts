@@ -453,6 +453,29 @@ export function hasCachedTranslator(direction: TranslationDirection = 'en-to-pt'
   return cachedSessions.has(direction);
 }
 
+function awaitWithAbort<T>(promise: Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (!signal) return promise;
+  if (signal.aborted) {
+    return Promise.reject(new DOMException('Translation aborted', 'AbortError'));
+  }
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      reject(new DOMException('Translation aborted', 'AbortError'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort);
+        resolve(value);
+      },
+      (err) => {
+        signal.removeEventListener('abort', onAbort);
+        reject(err);
+      }
+    );
+  });
+}
+
 /**
  * Returns a cached bidirectional translator session or initializes one locally.
  * Invoke directly inside a click/change user-gesture so Chrome's Translator API
@@ -463,6 +486,7 @@ export async function createLocalTranslator(
   onProgress: (p: TranslatorProgress) => void,
   signal?: AbortSignal
 ): Promise<LocalTranslationSession> {
+  checkAborted(signal);
   const existing = cachedSessions.get(direction);
   if (existing) {
     onProgress({ phase: 'preparing', percent: 100, engine: existing.engine });
@@ -471,16 +495,14 @@ export async function createLocalTranslator(
 
   const pending = pendingSessionPromises.get(direction);
   if (pending) {
-    const session = await pending;
-    checkAborted(signal);
-    return session;
+    return awaitWithAbort(pending, signal);
   }
 
   onProgress({ phase: 'preparing', percent: 0 });
 
   const initTask = (async (): Promise<LocalTranslationSession> => {
     try {
-      const chromeSession = await tryChromeBuiltInTranslator(direction, onProgress, signal);
+      const chromeSession = await tryChromeBuiltInTranslator(direction, onProgress);
       if (chromeSession) {
         cachedSessions.set(direction, chromeSession);
         return chromeSession;
@@ -491,19 +513,18 @@ export async function createLocalTranslator(
       }
     }
 
-    const fallbackSession = await createUniversalBrowserTranslator(direction, onProgress, signal);
+    const fallbackSession = await createUniversalBrowserTranslator(direction, onProgress);
     cachedSessions.set(direction, fallbackSession);
     return fallbackSession;
   })();
 
   pendingSessionPromises.set(direction, initTask);
-  try {
-    return await initTask;
-  } finally {
+  initTask.finally(() => {
     if (pendingSessionPromises.get(direction) === initTask) {
       pendingSessionPromises.delete(direction);
     }
-  }
+  });
+  return awaitWithAbort(initTask, signal);
 }
 
 export async function createEnToPtTranslator(

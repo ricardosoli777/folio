@@ -863,6 +863,11 @@ class FolioApp {
         const raw = btn.dataset.ttsBilingual;
         const mode: TtsBilingualMode =
           raw === 'en-to-pt' || raw === 'pt-to-en' ? raw : 'off';
+
+        if (mode !== 'off' && !hasCachedTranslator(mode)) {
+          void createLocalTranslator(mode, () => undefined).catch(() => undefined);
+        }
+
         this.tts.setBilingualMode(mode);
         this.syncTtsBilingualChips(mode);
 
@@ -879,10 +884,6 @@ class FolioApp {
           this.showToast(t('ttsBilingualPtEnToast'));
         } else {
           this.showToast(t('ttsBilingualOffToast'));
-        }
-
-        if (mode !== 'off' && !hasCachedTranslator(mode)) {
-          void createLocalTranslator(mode, () => undefined).catch(() => undefined);
         }
       });
     });
