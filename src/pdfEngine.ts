@@ -15,6 +15,9 @@ export interface PageVisualMetrics {
   shortItemRatio: number;
   medianWordsPerLine: number;
   rawItemCount: number;
+  tableLikeLineCount?: number;
+  multiCellLineCount?: number;
+  multiCellLineRatio?: number;
 }
 
 export function shouldRenderPageVisually(m: PageVisualMetrics): boolean {
@@ -27,6 +30,14 @@ export function shouldRenderPageVisually(m: PageVisualMetrics): boolean {
   }
   if (m.totalImageAreaRatio >= 0.12 || m.sizableImageCount >= 2) return true;
   if (m.vectorGraphicOps >= 25 && m.totalChars < 450) return true;
+
+  const tableLines = m.tableLikeLineCount ?? 0;
+  const multiCellLines = m.multiCellLineCount ?? 0;
+  const multiCellRatio = m.multiCellLineRatio ?? 0;
+  if (tableLines >= 3) return true;
+  if (multiCellLines >= 5 && multiCellRatio >= 0.3) return true;
+  if (m.vectorGraphicOps >= 6 && multiCellLines >= 3) return true;
+
   if (
     m.distinctXColumns >= 4 &&
     m.shortItemRatio >= 0.72 &&
@@ -36,6 +47,96 @@ export function shouldRenderPageVisually(m: PageVisualMetrics): boolean {
     return true;
   }
   return false;
+}
+
+export interface TextLayoutMetrics {
+  distinctXColumns: number;
+  shortItemRatio: number;
+  medianWordsPerLine: number;
+  rawItemCount: number;
+  tableLikeLineCount: number;
+  multiCellLineCount: number;
+  multiCellLineRatio: number;
+}
+
+export function analyzeTextLayoutMetrics(
+  rawItems: RawTextItem[],
+  pageW: number
+): TextLayoutMetrics {
+  const nonEmptyItems = rawItems.filter((it) => it.str.trim().length > 0);
+  const rawItemCount = nonEmptyItems.length;
+  const shortItems = nonEmptyItems.filter((it) => it.str.trim().length <= 28);
+  const shortItemRatio = rawItemCount > 0 ? shortItems.length / rawItemCount : 0;
+
+  const binWidth = Math.max(24, pageW * 0.08);
+  const xBins = new Map<number, number>();
+  for (const item of shortItems) {
+    const bucket = Math.round(item.x / binWidth);
+    xBins.set(bucket, (xBins.get(bucket) ?? 0) + 1);
+  }
+  let distinctXColumns = 0;
+  for (const count of xBins.values()) {
+    if (count >= 2) distinctXColumns++;
+  }
+
+  const lineGroups: Array<{ y: number; maxHeight: number; words: number; items: RawTextItem[] }> = [];
+  const sortedByY = [...nonEmptyItems].sort((a, b) => b.y - a.y);
+  for (const item of sortedByY) {
+    const wordCount = item.str.trim().split(/\s+/).filter(Boolean).length;
+    const itemH = Math.max(8, item.height || 10);
+    const existing = lineGroups.find(
+      (g) => Math.abs(g.y - item.y) <= Math.max(4, Math.min(g.maxHeight, itemH) * 0.45)
+    );
+    if (existing) {
+      existing.words += wordCount;
+      existing.maxHeight = Math.max(existing.maxHeight, itemH);
+      existing.items.push(item);
+    } else {
+      lineGroups.push({ y: item.y, maxHeight: itemH, words: wordCount, items: [item] });
+    }
+  }
+
+  let tableLikeLineCount = 0;
+  let multiCellLineCount = 0;
+
+  for (const group of lineGroups) {
+    if (group.items.length < 2) continue;
+    const ordered = [...group.items].sort((a, b) => a.x - b.x);
+    const lineFontH = group.maxHeight || 10;
+    const tableGap = Math.max(pageW * 0.04, lineFontH * 2.5);
+    const colGap = Math.max(pageW * 0.055, lineFontH * 3.0);
+
+    let cells3 = 1;
+    let cells2 = 1;
+    let prevEnd = ordered[0].x + Math.max(0, ordered[0].width);
+
+    for (let i = 1; i < ordered.length; i++) {
+      const it = ordered[i];
+      const gap = it.x - prevEnd;
+      if (gap >= tableGap) cells3++;
+      if (gap >= colGap) cells2++;
+      prevEnd = Math.max(prevEnd, it.x + Math.max(0, it.width));
+    }
+
+    if (cells3 >= 3) tableLikeLineCount++;
+    if (cells2 >= 2) multiCellLineCount++;
+  }
+
+  const wordCounts = lineGroups.map((g) => g.words).sort((a, b) => a - b);
+  const medianWordsPerLine =
+    wordCounts.length > 0 ? wordCounts[Math.floor(wordCounts.length / 2)] : 0;
+  const multiCellLineRatio =
+    lineGroups.length > 0 ? multiCellLineCount / lineGroups.length : 0;
+
+  return {
+    distinctXColumns,
+    shortItemRatio,
+    medianWordsPerLine,
+    rawItemCount,
+    tableLikeLineCount,
+    multiCellLineCount,
+    multiCellLineRatio
+  };
 }
 
 function multiplyMatrix(m1: number[], m2: number[]): number[] {
@@ -145,6 +246,36 @@ async function inspectPageVisualMetrics(
         if (areaRatio >= 0.015) {
           sizableImageCount++;
         }
+      } else if (fn === ops.constructPath && Array.isArray(args)) {
+        const paintOp = args[0];
+        if (typeof paintOp === 'number' && vectorOps.has(paintOp)) {
+          const minMax = args[2] as ArrayLike<number> | undefined;
+          let isFullPageFill = false;
+          if (minMax && typeof minMax.length === 'number' && minMax.length >= 4) {
+            const bboxW = Math.abs(minMax[2] - minMax[0]);
+            const bboxH = Math.abs(minMax[3] - minMax[1]);
+            const scaleX = Math.hypot(ctm[0], ctm[1]);
+            const scaleY = Math.hypot(ctm[2], ctm[3]);
+            const area = bboxW * scaleX * bboxH * scaleY;
+            if (area >= pageArea * 0.92) {
+              isFullPageFill = true;
+            }
+          }
+          if (!isFullPageFill) {
+            vectorGraphicOps++;
+          }
+        } else if (Array.isArray(paintOp)) {
+          let hasPainted = false;
+          for (const subOp of paintOp) {
+            if (typeof subOp === 'number' && vectorOps.has(subOp)) {
+              hasPainted = true;
+              break;
+            }
+          }
+          if (hasPainted) {
+            vectorGraphicOps++;
+          }
+        }
       } else if (vectorOps.has(fn)) {
         vectorGraphicOps++;
       }
@@ -155,36 +286,7 @@ async function inspectPageVisualMetrics(
     vectorGraphicOps = 0;
   }
 
-  const nonEmptyItems = rawItems.filter((it) => it.str.trim().length > 0);
-  const rawItemCount = nonEmptyItems.length;
-  const shortItems = nonEmptyItems.filter((it) => it.str.trim().length <= 28);
-  const shortItemRatio = rawItemCount > 0 ? shortItems.length / rawItemCount : 0;
-
-  const binWidth = Math.max(24, pageW * 0.08);
-  const xBins = new Map<number, number>();
-  for (const item of shortItems) {
-    const bucket = Math.round(item.x / binWidth);
-    xBins.set(bucket, (xBins.get(bucket) ?? 0) + 1);
-  }
-  let distinctXColumns = 0;
-  for (const count of xBins.values()) {
-    if (count >= 2) distinctXColumns++;
-  }
-
-  const lineGroups: Array<{ y: number; words: number }> = [];
-  const sortedByY = [...nonEmptyItems].sort((a, b) => b.y - a.y);
-  for (const item of sortedByY) {
-    const wordCount = item.str.trim().split(/\s+/).filter(Boolean).length;
-    const existing = lineGroups.find((g) => Math.abs(g.y - item.y) <= 6);
-    if (existing) {
-      existing.words += wordCount;
-    } else {
-      lineGroups.push({ y: item.y, words: wordCount });
-    }
-  }
-  const wordCounts = lineGroups.map((g) => g.words).sort((a, b) => a - b);
-  const medianWordsPerLine =
-    wordCounts.length > 0 ? wordCounts[Math.floor(wordCounts.length / 2)] : 0;
+  const layout = analyzeTextLayoutMetrics(rawItems, pageW);
 
   return {
     pageNum,
@@ -192,10 +294,7 @@ async function inspectPageVisualMetrics(
     totalImageAreaRatio,
     sizableImageCount,
     vectorGraphicOps,
-    distinctXColumns,
-    shortItemRatio,
-    medianWordsPerLine,
-    rawItemCount
+    ...layout
   };
 }
 
@@ -241,7 +340,7 @@ export function buildReflowBlocksFromItems(
     if (last && Math.abs(last.y - item.y) <= Math.max(last.fontSize, item.height) * 0.45) {
       const gap = item.x - last.xEnd;
       const needsSpace =
-        gap > item.height * 0.16 &&
+        (gap > item.height * 0.16 || gap < -item.height * 0.5) &&
         !last.text.endsWith(' ') &&
         !trimmed.startsWith(' ') &&
         !/^[,.;:!?)}\]]/.test(trimmed);
