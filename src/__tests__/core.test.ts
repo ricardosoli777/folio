@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { cleanDictWord } from '../dictionary';
 import { parseCsvRows } from '../docEngines/excelEngine';
@@ -125,5 +127,40 @@ describe('readingStats', () => {
     expect(summary.totalHighlights).toBe(1);
     expect(summary.totalMinutes).toBe(3);
     expect(summary.streakDays).toBe(1);
+  });
+});
+
+describe('manifest.webmanifest file_handlers and icons', () => {
+  it('defines valid PNG icons including 48x48 and 256x256 on file_handlers without combined purposes', () => {
+    const publicDir = path.resolve(process.cwd(), 'public');
+    const manifestPath = path.join(publicDir, 'manifest.webmanifest');
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as {
+      icons: Array<{ src: string; sizes?: string; type?: string; purpose?: string }>;
+      file_handlers: Array<{
+        name?: string;
+        accept: Record<string, string[]>;
+        icons?: Array<{ src: string; sizes?: string; type?: string }>;
+      }>;
+    };
+
+    expect(manifest.icons.length).toBeGreaterThanOrEqual(5);
+    for (const icon of manifest.icons) {
+      expect(icon.purpose).not.toBe('any maskable');
+      const rel = icon.src.replace(/^\.?\//, '');
+      expect(fs.existsSync(path.join(publicDir, rel))).toBe(true);
+    }
+
+    const handler = manifest.file_handlers[0];
+    expect(handler.name).toBeTruthy();
+    expect(handler.accept['application/pdf']).toContain('.pdf');
+    expect(handler.icons && handler.icons.length).toBeGreaterThanOrEqual(2);
+    const sizes = (handler.icons ?? []).map((i) => i.sizes);
+    expect(sizes).toContain('48x48');
+    expect(sizes).toContain('256x256');
+    for (const icon of handler.icons ?? []) {
+      expect(icon.type).toBe('image/png');
+      const rel = icon.src.replace(/^\.?\//, '');
+      expect(fs.existsSync(path.join(publicDir, rel))).toBe(true);
+    }
   });
 });
