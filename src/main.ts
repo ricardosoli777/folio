@@ -2218,7 +2218,7 @@ class FolioApp {
           }
         });
       }
-      if (!existing && !loadLibraryFolders().assignments[record.id]) {
+      if (!existing && !this.getEffectiveBookFolder(record.id, loadLibraryFolders())) {
         void this.autoCategorizeBookFolder(record);
       }
     }
@@ -4615,6 +4615,14 @@ class FolioApp {
     return card;
   }
 
+  private getEffectiveBookFolder(
+    bookId: string,
+    foldersState: LibraryFoldersState
+  ): string | null {
+    const assigned = foldersState.assignments[bookId] ?? '';
+    return assigned && foldersState.folders.includes(assigned) ? assigned : null;
+  }
+
   private renderFolderBar(foldersState: LibraryFoldersState): void {
     this.folderBar.innerHTML = '';
 
@@ -4627,6 +4635,43 @@ class FolioApp {
       this.renderCurrentLibraryView();
     });
     this.folderBar.appendChild(allBtn);
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'folder-chip add-btn';
+    addBtn.textContent = t('folderNewBtn');
+    addBtn.addEventListener('click', () => {
+      const raw = window.prompt(t('folderNewPrompt'), '');
+      const clean = raw?.trim() ?? '';
+      if (!clean) return;
+      addLibraryFolder(clean);
+      if (this.driveSync.isConnected()) {
+        void this.driveSync.ensureSubfolder(clean);
+      }
+      this.scheduleMetadataSync();
+      void this.refreshLibrary();
+    });
+    this.folderBar.appendChild(addBtn);
+
+    if (this.cachedBooks.length > 0) {
+      const uncategorizedCount = this.cachedBooks.filter(
+        (b) => !this.getEffectiveBookFolder(b.id, foldersState)
+      ).length;
+      const aiBtn = document.createElement('button');
+      aiBtn.type = 'button';
+      aiBtn.className = 'folder-chip ai-organize-btn';
+      aiBtn.textContent = this.aiOrganizingFolders
+        ? t('folderAutoRunningBtn')
+        : uncategorizedCount > 0
+          ? `${t('folderAutoBtn')} (${uncategorizedCount})`
+          : t('folderAutoBtn');
+      aiBtn.title = t('folderAutoBtnTitle');
+      aiBtn.disabled = this.aiOrganizingFolders;
+      aiBtn.addEventListener('click', () => {
+        void this.organizeUncategorizedBooksWithAi();
+      });
+      this.folderBar.appendChild(aiBtn);
+    }
 
     for (const folder of foldersState.folders) {
       const chip = document.createElement('button');
@@ -4657,38 +4702,6 @@ class FolioApp {
       });
       this.folderBar.appendChild(chip);
     }
-
-    const addBtn = document.createElement('button');
-    addBtn.type = 'button';
-    addBtn.className = 'folder-chip add-btn';
-    addBtn.textContent = t('folderNewBtn');
-    addBtn.addEventListener('click', () => {
-      const raw = window.prompt(t('folderNewPrompt'), '');
-      const clean = raw?.trim() ?? '';
-      if (!clean) return;
-      addLibraryFolder(clean);
-      if (this.driveSync.isConnected()) {
-        void this.driveSync.ensureSubfolder(clean);
-      }
-      this.scheduleMetadataSync();
-      void this.refreshLibrary();
-    });
-    this.folderBar.appendChild(addBtn);
-
-    if (this.cachedBooks.some((b) => !foldersState.assignments[b.id])) {
-      const aiBtn = document.createElement('button');
-      aiBtn.type = 'button';
-      aiBtn.className = 'folder-chip ai-organize-btn';
-      aiBtn.textContent = this.aiOrganizingFolders
-        ? t('folderAutoRunningBtn')
-        : t('folderAutoBtn');
-      aiBtn.title = t('folderAutoBtnTitle');
-      aiBtn.disabled = this.aiOrganizingFolders;
-      aiBtn.addEventListener('click', () => {
-        void this.organizeUncategorizedBooksWithAi();
-      });
-      this.folderBar.appendChild(aiBtn);
-    }
   }
 
   private async autoCategorizeBookFolder(
@@ -4698,7 +4711,7 @@ class FolioApp {
     >,
     silentToast = false
   ): Promise<string | null> {
-    if (loadLibraryFolders().assignments[record.id]) return null;
+    if (this.getEffectiveBookFolder(record.id, loadLibraryFolders())) return null;
     const apiKey = await getSavedGeminiKey();
     if (!apiKey || !looksLikeGeminiKey(apiKey)) return null;
 
@@ -4717,7 +4730,7 @@ class FolioApp {
         signal: controller.signal
       });
       if (!folder) return null;
-      if (loadLibraryFolders().assignments[record.id]) return null;
+      if (this.getEffectiveBookFolder(record.id, loadLibraryFolders())) return null;
 
       assignBookFolder(record.id, folder);
 
@@ -4752,12 +4765,17 @@ class FolioApp {
       return;
     }
 
+    const targets = this.cachedBooks.filter(
+      (b) => !this.getEffectiveBookFolder(b.id, loadLibraryFolders())
+    );
+    if (targets.length === 0) {
+      this.showToast(t('folderAutoAllOrganizedToast'));
+      return;
+    }
+
     this.aiOrganizingFolders = true;
     this.renderCurrentLibraryView();
     try {
-      const targets = this.cachedBooks.filter(
-        (b) => !loadLibraryFolders().assignments[b.id]
-      );
       let movedCount = 0;
       for (const book of targets) {
         const assigned = await this.autoCategorizeBookFolder(book, true);
@@ -4765,7 +4783,7 @@ class FolioApp {
       }
       if (movedCount > 0) {
         this.showToast(t('folderAutoBatchDoneToast', { count: movedCount }));
-      } else if (targets.length > 0) {
+      } else {
         this.showToast(t('folderAutoErrorToast'));
       }
     } finally {

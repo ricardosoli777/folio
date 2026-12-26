@@ -576,6 +576,7 @@ const PT_BR = {
   folderAutoBatchDoneToast: '✨ {count} livro(s) organizado(s) em pastas',
   folderAutoNeedKeyToast: 'Configure sua chave da API do Gemini em Aa para organizar com IA.',
   folderAutoErrorToast: 'Não foi possível organizar com IA agora.',
+  folderAutoAllOrganizedToast: 'Todos os livros já estão organizados em pastas.',
 
   // PDF Sign & Fill
   signBtnTitle: 'Assinar / Preencher PDF',
@@ -1168,6 +1169,7 @@ const EN: Record<I18nKey, string> = {
   folderAutoBatchDoneToast: '✨ {count} book(s) organized into folders',
   folderAutoNeedKeyToast: 'Add your Gemini API key in Aa to organize with AI.',
   folderAutoErrorToast: 'Could not organize folders with AI right now.',
+  folderAutoAllOrganizedToast: 'All books are already organized into folders.',
 
   // PDF Sign & Fill
   signBtnTitle: 'Sign / Fill PDF',
