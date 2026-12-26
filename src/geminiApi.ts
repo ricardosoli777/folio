@@ -531,3 +531,107 @@ export async function geminiSpeech(params: {
 
   throw lastErr instanceof Error ? lastErr : new GeminiApiError('REQUEST_FAILED');
 }
+
+const FOLDER_PLACEHOLDER_KEYS = new Set([
+  'none',
+  'null',
+  'n/a',
+  'n a',
+  'na',
+  'sem pasta',
+  'nenhuma',
+  'no folder',
+  'unknown',
+  'desconhecido'
+]);
+
+function normalizeFolderKey(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function sanitizeFolderSuggestion(
+  raw: string,
+  existingFolders: readonly string[]
+): string | null {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line) => line.replace(/^```[a-z]*\s*/i, '').replace(/```$/i, '').trim())
+    .filter(Boolean);
+  if (lines.length === 0) return null;
+
+  let clean = lines[0]
+    .replace(/^[\-*•\d.)]+\s+/, '')
+    .replace(/^(?:pasta|folder|categoria|category|nicho|niche)\s*[:\-–—]\s*/i, '')
+    .replace(/^["'`“”‘’]+|["'`“”‘’]+$/g, '')
+    .replace(/[\\/:*?"<>|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/[.,;:!?]+$/g, '')
+    .trim();
+
+  if (clean.length > 36) {
+    clean = clean.slice(0, 36).trim();
+  }
+  if (clean.length < 2) return null;
+
+  const key = normalizeFolderKey(clean);
+  if (!key || FOLDER_PLACEHOLDER_KEYS.has(key)) return null;
+
+  for (const existing of existingFolders) {
+    if (normalizeFolderKey(existing) === key) {
+      return existing;
+    }
+  }
+
+  return clean;
+}
+
+export async function suggestBookFolderWithGemini(params: {
+  apiKey: string;
+  title: string;
+  format: string;
+  subtitle?: string;
+  excerpt?: string;
+  isNfe?: boolean;
+  existingFolders: readonly string[];
+  locale: 'pt-BR' | 'en';
+  signal?: AbortSignal;
+}): Promise<string | null> {
+  const targetLang = params.locale === 'en' ? 'English' : 'Brazilian Portuguese';
+  const examples =
+    params.locale === 'en'
+      ? 'Religion, Copywriting, Digital Marketing, Self-Help, Health, Finance, Literature, Technology, Quotes, Invoices, Business, Study'
+      : 'Religiosidade, Copywriting, Marketing Digital, Autoajuda, Saúde, Finanças, Literatura, Tecnologia, Orçamentos, Notas Fiscais, Negócios, Estudos';
+
+  const systemInstruction = [
+    `Classify a book or document into ONE broad, clean library folder name (1 to 3 words, Title Case) in ${targetLang}.`,
+    'Rule 1: If ANY folder in "Existing folders" fits the document topic or niche (including close synonyms, e.g., Bible -> Religiosidade if Religiosidade exists), return that EXACT existing folder name verbatim.',
+    `Rule 2: Otherwise create ONE clean broad category name (examples: ${examples}).`,
+    'Rule 3: Output ONLY the folder name — no explanation, no quotes, no punctuation.'
+  ].join('\n');
+
+  const formatLabel = params.isNfe ? `${params.format.toUpperCase()} (NF-e)` : params.format.toUpperCase();
+  const existingList =
+    params.existingFolders.length > 0 ? params.existingFolders.join(', ') : '(none)';
+  const parts = [`Title: ${params.title.trim()}`, `Format: ${formatLabel}`];
+  if (params.subtitle?.trim()) {
+    parts.push(`Subtitle: ${params.subtitle.trim().slice(0, 100)}`);
+  }
+  if (params.excerpt?.trim()) {
+    parts.push(`Excerpt: ${params.excerpt.trim().slice(0, 180)}`);
+  }
+  parts.push(`Existing folders: ${existingList}`);
+
+  const result = await geminiChat({
+    apiKey: params.apiKey,
+    systemInstruction,
+    userMessage: parts.join('\n'),
+    signal: params.signal
+  });
+
+  return sanitizeFolderSuggestion(result.text, params.existingFolders);
+}

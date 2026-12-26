@@ -4246,6 +4246,22 @@ body.reading-mode.tts-bar-docked .workspace {
   background: transparent;
 }
 
+.folder-chip.ai-organize-btn {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--ui-border));
+  color: var(--accent);
+  background: transparent;
+}
+
+.folder-chip.ai-organize-btn:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+}
+
+.folder-chip.ai-organize-btn:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+
 .folder-chip-del {
   display: inline-flex;
   align-items: center;

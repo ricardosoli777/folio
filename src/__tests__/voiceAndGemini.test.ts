@@ -6,6 +6,8 @@ import {
   GEMINI_GENERATE_CONTENT_TTS_MODEL,
   GEMINI_TTS_MODELS,
   geminiSpeech,
+  sanitizeFolderSuggestion,
+  suggestBookFolderWithGemini,
   wrapPcm16AsWav
 } from '../geminiApi';
 import {
@@ -857,5 +859,61 @@ describe('TtsReaderController stops instead of falling back to robotic speechSyn
     const audioEl = (controller as unknown as { audioEl: { src: string; paused: boolean } }).audioEl;
     expect(audioEl.paused).toBe(true);
     expect(audioEl.src).toBe('blob:mock-chunk-1');
+  });
+});
+
+describe('Gemini automatic book folder categorization', () => {
+  it('sanitizes prefixes/quotes/punctuation and reuses existing folders case- and accent-insensitively', () => {
+    const existing = ['Religiosidade', 'Saúde', 'Copywriting'];
+    expect(sanitizeFolderSuggestion('Pasta: "religiosidade".', existing)).toBe('Religiosidade');
+    expect(sanitizeFolderSuggestion('- saude', existing)).toBe('Saúde');
+    expect(sanitizeFolderSuggestion('  Marketing Digital!  ', existing)).toBe('Marketing Digital');
+    expect(sanitizeFolderSuggestion('Sem pasta', existing)).toBeNull();
+    expect(sanitizeFolderSuggestion('None', existing)).toBeNull();
+    expect(sanitizeFolderSuggestion('N/A', existing)).toBeNull();
+    expect(sanitizeFolderSuggestion('   ', existing)).toBeNull();
+  });
+
+  it('sends book title and existing folders to Gemini and resolves exact existing or new folder', async () => {
+    const sentBodies: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation(async (_url, init) => {
+        const bodyStr = String(init?.body || '');
+        sentBodies.push(bodyStr);
+        const isBible = bodyStr.includes('Bíblia Sagrada');
+        const reply = isBible ? 'religiosidade' : '"Copywriting"';
+        return new Response(
+          JSON.stringify({
+            outputs: [{ type: 'text', text: reply }]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      })
+    );
+
+    const existing = ['Religiosidade', 'Finanças'];
+    const bibleFolder = await suggestBookFolderWithGemini({
+      apiKey: 'AIzaSyFakeKeyForUnitTest123456',
+      title: 'Bíblia Sagrada',
+      format: 'pdf',
+      existingFolders: existing,
+      locale: 'pt-BR'
+    });
+    expect(bibleFolder).toBe('Religiosidade');
+    expect(sentBodies[0]).toContain('Bíblia Sagrada');
+    expect(sentBodies[0]).toContain('Religiosidade, Finanças');
+
+    const copyFolder = await suggestBookFolderWithGemini({
+      apiKey: 'AIzaSyFakeKeyForUnitTest123456',
+      title: 'Breakthrough Advertising',
+      format: 'epub',
+      subtitle: 'Eugene Schwartz',
+      existingFolders: existing,
+      locale: 'pt-BR'
+    });
+    expect(copyFolder).toBe('Copywriting');
+    expect(sentBodies[1]).toContain('Breakthrough Advertising');
+    expect(sentBodies[1]).toContain('Eugene Schwartz');
   });
 });

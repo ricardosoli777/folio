@@ -31,7 +31,12 @@ import {
   type ExplainChatMessage,
   type ExplainMode
 } from './aiExplain';
-import { getSavedGeminiKey, looksLikeGeminiKey, saveGeminiKey } from './geminiApi';
+import {
+  getSavedGeminiKey,
+  looksLikeGeminiKey,
+  saveGeminiKey,
+  suggestBookFolderWithGemini
+} from './geminiApi';
 import {
   cleanDictWord,
   lookupWord,
@@ -320,6 +325,7 @@ class FolioApp {
   private lastDriveSyncAt = 0;
   private driveSyncInFlight = false;
   private metadataSyncTimer: number | null = null;
+  private aiOrganizingFolders = false;
   private folderBar = document.getElementById('folder-bar')!;
   private btnTtsBarSleep = document.getElementById('btn-tts-bar-sleep') as HTMLButtonElement;
   private btnSheetAiRecap = document.getElementById('btn-sheet-ai-recap') as HTMLButtonElement;
@@ -2201,12 +2207,19 @@ class FolioApp {
               this.activeDriveFileId = driveId;
             }
             await setBookDriveFileId(record.id, driveId);
+            const latestFolder = loadLibraryFolders().assignments[record.id] ?? null;
+            if (latestFolder && latestFolder !== folderName) {
+              void this.driveSync.moveFileToFolder(driveId, latestFolder);
+            }
             this.showToast(t('driveUploadedToast'));
             if (this.libraryView && !this.libraryView.hidden) {
               void this.refreshLibrary();
             }
           }
         });
+      }
+      if (!existing && !loadLibraryFolders().assignments[record.id]) {
+        void this.autoCategorizeBookFolder(record);
       }
     }
 
@@ -4661,6 +4674,104 @@ class FolioApp {
       void this.refreshLibrary();
     });
     this.folderBar.appendChild(addBtn);
+
+    if (this.cachedBooks.some((b) => !foldersState.assignments[b.id])) {
+      const aiBtn = document.createElement('button');
+      aiBtn.type = 'button';
+      aiBtn.className = 'folder-chip ai-organize-btn';
+      aiBtn.textContent = this.aiOrganizingFolders
+        ? t('folderAutoRunningBtn')
+        : t('folderAutoBtn');
+      aiBtn.title = t('folderAutoBtnTitle');
+      aiBtn.disabled = this.aiOrganizingFolders;
+      aiBtn.addEventListener('click', () => {
+        void this.organizeUncategorizedBooksWithAi();
+      });
+      this.folderBar.appendChild(aiBtn);
+    }
+  }
+
+  private async autoCategorizeBookFolder(
+    record: Pick<
+      StoredBook,
+      'id' | 'name' | 'format' | 'subtitle' | 'excerpt' | 'isNfe' | 'driveFileId'
+    >,
+    silentToast = false
+  ): Promise<string | null> {
+    if (loadLibraryFolders().assignments[record.id]) return null;
+    const apiKey = await getSavedGeminiKey();
+    if (!apiKey || !looksLikeGeminiKey(apiKey)) return null;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 12_000);
+    try {
+      const folder = await suggestBookFolderWithGemini({
+        apiKey,
+        title: formatDisplayTitle(record.name),
+        format: record.format ?? 'pdf',
+        subtitle: record.subtitle,
+        excerpt: record.excerpt,
+        isNfe: record.isNfe,
+        existingFolders: loadLibraryFolders().folders,
+        locale: getLocale(),
+        signal: controller.signal
+      });
+      if (!folder) return null;
+      if (loadLibraryFolders().assignments[record.id]) return null;
+
+      assignBookFolder(record.id, folder);
+
+      if (this.driveSync.isConnected()) {
+        void this.driveSync.ensureSubfolder(folder);
+        const driveId = record.driveFileId || (await getArchivedBook(record.id))?.driveFileId;
+        if (driveId) {
+          void this.driveSync.moveFileToFolder(driveId, folder);
+        }
+        this.scheduleMetadataSync();
+      }
+
+      if (!silentToast) {
+        this.showToast(t('folderAutoAssignedToast', { folder }));
+      }
+      if (this.libraryView && !this.libraryView.hidden) {
+        void this.refreshLibrary();
+      }
+      return folder;
+    } catch {
+      return null;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  private async organizeUncategorizedBooksWithAi(): Promise<void> {
+    if (this.aiOrganizingFolders) return;
+    const apiKey = await getSavedGeminiKey();
+    if (!apiKey || !looksLikeGeminiKey(apiKey)) {
+      this.showToast(t('folderAutoNeedKeyToast'));
+      return;
+    }
+
+    this.aiOrganizingFolders = true;
+    this.renderCurrentLibraryView();
+    try {
+      const targets = this.cachedBooks.filter(
+        (b) => !loadLibraryFolders().assignments[b.id]
+      );
+      let movedCount = 0;
+      for (const book of targets) {
+        const assigned = await this.autoCategorizeBookFolder(book, true);
+        if (assigned) movedCount++;
+      }
+      if (movedCount > 0) {
+        this.showToast(t('folderAutoBatchDoneToast', { count: movedCount }));
+      } else if (targets.length > 0) {
+        this.showToast(t('folderAutoErrorToast'));
+      }
+    } finally {
+      this.aiOrganizingFolders = false;
+      await this.refreshLibrary();
+    }
   }
 
   private openDictionaryModal(rawText = ''): void {

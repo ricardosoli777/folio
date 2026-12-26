@@ -569,6 +569,13 @@ const PT_BR = {
   folderMovedToast: 'Movido para "{folder}"',
   folderRemovedToast: 'Removido da pasta',
   folderDeleteConfirm: 'Excluir a pasta "{folder}"? Os arquivos não serão apagados.',
+  folderAutoBtn: '✨ Organizar',
+  folderAutoRunningBtn: '✨ Organizando...',
+  folderAutoBtnTitle: 'Classificar livros sem pasta automaticamente com IA (Gemini)',
+  folderAutoAssignedToast: '✨ Organizado na pasta "{folder}"',
+  folderAutoBatchDoneToast: '✨ {count} livro(s) organizado(s) em pastas',
+  folderAutoNeedKeyToast: 'Configure sua chave da API do Gemini em Aa para organizar com IA.',
+  folderAutoErrorToast: 'Não foi possível organizar com IA agora.',
 
   // PDF Sign & Fill
   signBtnTitle: 'Assinar / Preencher PDF',
@@ -1154,6 +1161,13 @@ const EN: Record<I18nKey, string> = {
   folderMovedToast: 'Moved to "{folder}"',
   folderRemovedToast: 'Removed from folder',
   folderDeleteConfirm: 'Delete folder "{folder}"? Your files will not be deleted.',
+  folderAutoBtn: '✨ Organize',
+  folderAutoRunningBtn: '✨ Organizing...',
+  folderAutoBtnTitle: 'Auto-sort uncategorized books into folders with AI (Gemini)',
+  folderAutoAssignedToast: '✨ Organized into "{folder}"',
+  folderAutoBatchDoneToast: '✨ {count} book(s) organized into folders',
+  folderAutoNeedKeyToast: 'Add your Gemini API key in Aa to organize with AI.',
+  folderAutoErrorToast: 'Could not organize folders with AI right now.',
 
   // PDF Sign & Fill
   signBtnTitle: 'Sign / Fill PDF',
