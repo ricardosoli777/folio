@@ -151,8 +151,9 @@ html[data-dark='true'] body.reading-mode .topbar {
   padding: 4px 0;
   font-family: var(--reading-font);
   font-weight: 700;
-  font-size: 19px;
+  font-size: clamp(16px, 4.2vw, 19px);
   letter-spacing: -0.02em;
+  white-space: nowrap;
 }
 
 .brand-menu-btn {
@@ -232,22 +233,12 @@ html[data-dark='true'] body.reading-mode .topbar {
 }
 
 .brand-mark {
-  width: 24px;
-  height: 24px;
+  width: 28px;
+  height: 28px;
   border-radius: 7px;
-  background: var(--accent);
-  position: relative;
+  display: block;
   flex-shrink: 0;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.18);
-}
-
-.brand-mark::after {
-  content: '';
-  position: absolute;
-  inset: 5px 5px;
-  border-radius: 2px;
-  background: var(--paper-bg);
-  box-shadow: inset 4px 0 0 rgba(0, 0, 0, 0.1);
+  object-fit: contain;
 }
 
 .doc-meta {

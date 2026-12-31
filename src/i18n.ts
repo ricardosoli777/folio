@@ -3,8 +3,8 @@ export type Locale = 'pt-BR' | 'en';
 const LOCALE_STORAGE_KEY = 'folio.locale.v1';
 
 const PT_BR = {
-  appTitle: 'Folio — Leitor Offline de Documentos',
-  brandName: 'Folio',
+  appTitle: 'Folio Paper — Leitor Offline de Documentos',
+  brandName: 'Folio Paper',
   langLabel: 'Idioma',
   langPt: 'Português (BR)',
   langEn: 'English',
@@ -612,8 +612,8 @@ const PT_BR = {
 export type I18nKey = keyof typeof PT_BR;
 
 const EN: Record<I18nKey, string> = {
-  appTitle: 'Folio — Offline Document Reader',
-  brandName: 'Folio',
+  appTitle: 'Folio Paper — Offline Document Reader',
+  brandName: 'Folio Paper',
   langLabel: 'Language',
   langPt: 'Português (BR)',
   langEn: 'English',
